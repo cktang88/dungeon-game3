@@ -16,7 +16,7 @@
 ```
 occupation { path: "cop", title: "Patrol Marshal", employer: "accord-marshals", rank: 2, wage: 110 }
 ```
-A player may hold one primary occupation plus side paths stored in `side_paths[]` (rank only, no wage, or a smaller wage for part-time). The Dividend (~20 cyc/day, pod, food, care) continues regardless; nobody starves, so careers are about status, access, cycles and meaning.
+A player may hold one primary occupation plus side paths stored in `player.flags.side_paths` (rank only, no wage, or a smaller wage for part-time). The Dividend (~20 cyc/day, pod, food, care) continues regardless; nobody starves, so careers are about status, access, cycles and meaning.
 
 **The ladder `#ladder`.** Every path has ranks 0-5:
 - **0 Outsider**: hanging around, unpaid or paid per task. **1 Entry**: someone vouches for you. **2 Established**: you can do the job alone. **3 Respected**: you lead others or own something. **4 Power**: you shape a faction's choices. **5 Apex**: the city (and some Minds) know your name.
@@ -27,7 +27,7 @@ A player may hold one primary occupation plus side paths stored in `side_paths[]
 **Every road leads to the factions and the mystery.** By rank 2 every path should have put the player in a room with at least two faction ids. By rank 3 the path should have surfaced a clue tied to the TIDELINE thread or the vanishings and Echoes. Each entry's *Mystery intersection* line shows the natural seam; use it, then follow lore/design-principles.md's Three Clue Rule.
 
 **Inventing a new path `#new-path`.** The player wants to be a tailor, a cradle-tech, a bounty-hunter of runaway forks, a heron-keeper? Build an entry on the fly with the same template:
-1. **Fantasy** in one line. 2. **Three ways in** within walking distance of Kettle Street or one session's travel. 3. **Ladder 0-5**: titles, wage from the bands above, one concrete milestone per rank. 4. **Factions**: pick two that care (one patron, one rival) and one NPC with a name. 5. **Core verbs**: three to five things done each turn. 6. **Heat**: who objects. 7. **Three signature scenes**. 8. **Mystery seam**: what in this job touches the drowned city, MERIDIAN, memory, the hum, or missing people? 9. **Late game**: what does the top of this look like when Minds can do the work better? (Answer: humans are paid for *signature, presence, provenance, taste or trust*.) Save the new entry in `custom_paths[]` so it stays consistent.
+1. **Fantasy** in one line. 2. **Three ways in** within walking distance of Kettle Street or one session's travel. 3. **Ladder 0-5**: titles, wage from the bands above, one concrete milestone per rank. 4. **Factions**: pick two that care (one patron, one rival) and one NPC with a name. 5. **Core verbs**: three to five things done each turn. 6. **Heat**: who objects. 7. **Three signature scenes**. 8. **Mystery seam**: what in this job touches the drowned city, MERIDIAN, memory, the hum, or missing people? 9. **Late game**: what does the top of this look like when Minds can do the work better? (Answer: humans are paid for *signature, presence, provenance, taste or trust*.) Save the new entry as a document at careers/<slug>.md (write()) so it stays consistent and searchable.
 
 ---
 
