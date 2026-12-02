@@ -60,6 +60,7 @@ export function newGame(): GameState {
     version: 2,
     player: {
       name: "",
+      pronouns: "they/them",
       background: "",
       hp: 10,
       maxHp: 10,

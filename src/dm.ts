@@ -84,6 +84,7 @@ export class DungeonMaster {
     const nonZero = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
     const sheet = {
       name: p.name || "(not yet created)",
+      pronouns: p.pronouns,
       background: p.background,
       hp: `${p.hp}/${p.maxHp}`,
       cycles: p.credits,

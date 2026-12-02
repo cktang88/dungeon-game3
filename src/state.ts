@@ -28,6 +28,7 @@ export interface Asset {
 
 export interface Player {
   name: string;
+  pronouns: string; // as the player gave them; "they/them" until stated
   background: string;
   hp: number;
   maxHp: number;
@@ -182,6 +183,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   const p = state.player as unknown as Record<string, unknown> & Player;
   p.name = typeof p.name === "string" ? p.name : String(p.name ?? "");
   p.background = typeof p.background === "string" ? p.background : String(p.background ?? "");
+  p.pronouns = typeof p.pronouns === "string" && p.pronouns.trim() ? p.pronouns : "they/them";
   p.maxHp = Math.max(1, Math.round(fin(p.maxHp, 10)));
   p.hp = Math.min(p.maxHp, Math.max(0, Math.round(fin(p.hp, p.maxHp))));
   p.credits = Math.max(0, Math.round(fin(p.credits, 0)));

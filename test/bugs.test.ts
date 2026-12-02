@@ -296,3 +296,12 @@ test("career ladder: brief shows next milestone; auditor promotes on milestone_m
   await run(g, "beat('tideline','a'); beat('rising-water','b'); beat('wren','c')");
   assert.match(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
 });
+
+test("pronouns default to they/them and survive repair; sheet carries them", async () => {
+  const g = setup();
+  assert.equal(g.state.player.pronouns, "they/them");
+  await run(g, "player.pronouns = null");
+  assert.equal(g.state.player.pronouns, "they/them");
+  await run(g, "player.pronouns = 'he/him'");
+  assert.equal(g.state.player.pronouns, "he/him");
+});

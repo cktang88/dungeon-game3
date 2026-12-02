@@ -49,7 +49,8 @@ export async function planLadder(client: Pick<Anthropic, "messages">, world: Wor
     rank: 0,
     firstRung: raw.first_rung ? { who: String(raw.first_rung.who ?? ""), where: String(raw.first_rung.where ?? ""), task: String(raw.first_rung.task ?? "") } : null,
   };
-  const slug = ladder.path.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "custom";
+  const slug = ladder.path.replace(/^.*\//, "").replace(/\.md$/, "").replace(/^path-/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "custom";
+  ladder.path = slug;
   world.write(
     `careers/${slug}.md`,
     `---\ntype: career\nname: ${ladder.title}\nfaction: ${ladder.employer}\n---\n# ${ladder.title}\n${ranks.map((x) => `- rank ${x.rank} **${x.title}** (${x.wage} cyc/day)${x.milestone ? `: ${x.milestone}` : ""}`).join("\n")}\n## First rung\n${ladder.firstRung ? `${ladder.firstRung.who}, at ${ladder.firstRung.where}: ${ladder.firstRung.task}` : "-"}`,
