@@ -2,7 +2,7 @@
  * Opening state of the world: the player, faction clocks and story threads.
  * Prose for every faction lives in lore/factions.md; this is the machine side.
  */
-import { FACTIONS, type Clock, type GameState, type Thread } from "./state.js";
+import { FACTIONS, seedRegistry, type Clock, type GameState, type Thread } from "./state.js";
 
 const clock = (c: Omit<Clock, "filled"> & { filled?: number }): Clock => ({ filled: 0, ...c });
 
@@ -78,7 +78,7 @@ export function newGame(): GameState {
       reputation: Object.fromEntries(FACTIONS.map((f) => [f, 0])),
       heat: {},
       renown: 0,
-      frontier: { depth: 0, layer: 0 },
+      frontier: {},
       clues: {},
       arc: { compass: { mercy: 0, honesty: 0, loyalty: 0, means: 0 }, moments: [] },
       flags: {},
@@ -87,7 +87,7 @@ export function newGame(): GameState {
     mode: { kind: "creation" },
     clock: { day: 1, minute: 23 * 60 + 40 },
     turn: 0,
-    sim: { clocks: seedClocks(), threads: seedThreads(), events: [], tension: 3, quiet: 0, reveals: {}, nextId: 1, sceneTurns: 0, sceneLoc: "", offscreen: [] },
+    sim: { registry: seedRegistry(), clocks: seedClocks(), threads: seedThreads(), events: [], tension: 3, quiet: 0, reveals: {}, nextId: 1, sceneTurns: 0, sceneLoc: "", offscreen: [] },
     recent: [],
   };
 }

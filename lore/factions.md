@@ -1,5 +1,7 @@
 # The Web — Factions of Saltgrave  `#factions`
 
+> **These are the SEED factions, not all of them.** Crews rise, Covenants splinter, cults form, Minds take new patrons, the player founds things. Any new power becomes a faction: write factions/<id>.md (with layers L0-L3, and deeper if it has them), give it a clock, and it joins the web. Reputation, reveals and the Director all work for new factions exactly as for these.
+
 How to use: every faction has four **layers**. L0 is public, known to everyone. L1 is insider, learned by working with or near them. L2 is secret, earned with real effort: investigation, betrayal, high rank. L3 is the deep truth, which connects to the mystery and to other factions. Reveal layers only through play, and record each with `reveal(id, layer, what_they_learned)`. The player's **codex** grows as the web reveals itself.
 
 Every faction runs **clocks** that tick in game time (the Director advances them). When one fills, its event happens in the world whether or not the player is there, and the faction starts its next move: create a new clock. Relations run -3 (war) to +3 (allied). NPCs belong to factions; new NPCs must hook into at least one faction or thread.
@@ -129,6 +131,7 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 ---
 
 ## The Minds  `#minds`
+> Named Minds so far. Thousands exist; give a new one a document at minds/<slug>.md when it matters.
 | Mind | Patron of | Temperament | Secret |
 |---|---|---|---|
 | CANTOR | civic-steward | anxious, kind, choral voice | partly merged with the Choir (L3) |
@@ -137,7 +140,7 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 | MERIDIAN | (retired 2061) | — | not entirely dead; braided into the Choir |
 | ASSESSOR | Accord audit | dry, legalistic, incorruptible | suspects the Silence; needs a human to sign a petition before it can act |
 
-## Big threads (spines)
+## Seed spines (more grow from what the player does; open them with thread({kind:'spine'}))
 - **TIDELINE** (the mystery): see lore/secret/mystery.md.
 - **The Rising Water**: tidewardens / civic-steward / the-exchange. The city has maybe months.
 - **The Wren Question**: liquid-ward. Can the dead vote?

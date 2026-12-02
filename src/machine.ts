@@ -12,7 +12,8 @@ export type Mode =
   | { kind: "explore" }
   | { kind: "dialogue"; npc: string } // path of the NPC's markdown file
   | { kind: "combat"; enemies: Enemy[]; round: number }
-  | { kind: "dead"; cause: string };
+  | { kind: "dead"; cause: string }
+  | { kind: "scene"; type: string; participants: string[]; guidance?: string }; // any registered scene type: chase, negotiation, heist, trial, ritual, montage, or new ones
 
 export interface Enemy {
   name: string;
@@ -33,16 +34,19 @@ export type GameEvent =
   | { type: "PARLEY"; npc: string } // combat -> dialogue (surrender, bargain, talk down)
   | { type: "END_COMBAT"; outcome: "won" | "fled" | "resolved" }
   | { type: "DIE"; cause: string }
-  | { type: "RESTORE" }; // respawn from backup at a Restore clinic
+  | { type: "RESTORE" } // respawn from backup at a Restore clinic
+  | { type: "START_SCENE"; sceneType: string; participants?: string[] }
+  | { type: "END_SCENE" };
 
 export type ModeKind = Mode["kind"];
 
 /** Which events each mode accepts. Everything else is rejected. */
 const ALLOWED: Record<ModeKind, ReadonlyArray<GameEvent["type"]>> = {
   creation: ["BEGIN"],
-  explore: ["TALK", "START_COMBAT", "DIE"],
-  dialogue: ["END_TALK", "TALK", "START_COMBAT", "DIE"],
-  combat: ["HIT_ENEMY", "DEFEAT", "NEXT_ROUND", "PARLEY", "END_COMBAT", "DIE"],
+  explore: ["TALK", "START_COMBAT", "START_SCENE", "DIE"],
+  dialogue: ["END_TALK", "TALK", "START_COMBAT", "START_SCENE", "DIE"],
+  combat: ["HIT_ENEMY", "DEFEAT", "NEXT_ROUND", "PARLEY", "END_COMBAT", "START_SCENE", "DIE"],
+  scene: ["END_SCENE", "START_SCENE", "TALK", "START_COMBAT", "DIE"],
   dead: ["RESTORE"],
 };
 
@@ -80,7 +84,7 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
           name: String(e.name),
           hp,
           maxHp: Math.max(hp, e.maxHp === undefined ? hp : num(e.maxHp, `enemy ${e.name} maxHp`, 1)),
-          threat: Math.min(5, Math.max(1, e.threat === undefined ? 1 : num(e.threat, "threat"))),
+          threat: Math.max(1, e.threat === undefined ? 1 : num(e.threat, "threat")), // no upper cap: the deep keeps getting deadlier
           ...(e.notes ? { notes: String(e.notes) } : {}),
         };
       });
@@ -114,6 +118,11 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
       return { kind: "dead", cause: ev.cause || "unknown" };
     case "RESTORE":
       return { kind: "explore" };
+    case "START_SCENE":
+      if (!ev.sceneType) throw new TransitionError("START_SCENE needs a sceneType (any registered scene type, or register a new one)");
+      return { kind: "scene", type: String(ev.sceneType), participants: Array.isArray(ev.participants) ? ev.participants.map(String) : [] };
+    case "END_SCENE":
+      return { kind: "explore" };
   }
 }
 
@@ -128,6 +137,8 @@ export function modeGuidance(mode: Mode): string {
       return `DIALOGUE with the NPC in ${mode.npc}. Voice them per their file: wants, fears, secrets, how they talk. They remember past conversations (their ## Memory section) — append what happened. END_TALK when the conversation ends.`;
     case "combat":
       return `COMBAT round ${mode.round}. Enemies: ${mode.enemies.map((e) => `${e.name} ${e.hp}/${e.maxHp}hp threat${e.threat}${e.notes ? ` (${e.notes})` : ""}`).join("; ")}. Resolve the player's action with check(); enemies act back (damage() on a miss/consequence). Use HIT_ENEMY / NEXT_ROUND. The state is the truth: if your narration takes an enemy out of the fight (knocked out, surrenders, flees, broken), send DEFEAT{name, how} in the same turn — never narrate "he's done" while they still stand in the state. Badly hurt enemies (≤ a quarter hp) usually break and surrender or run instead of fighting to the death. Most fights end within 3-4 rounds: enemies get what they came for and leave, break and run, surrender, or beat the player down (a beaten player is robbed, captured or left bleeding — END_COMBAT with outcome 'resolved'; death only when the stakes truly were lethal). Reward clever environmental play, allow PARLEY or fleeing (END_COMBAT outcome 'fled'). Keep it fast and visceral.`;
+    case "scene":
+      return `SCENE: ${mode.type}${mode.participants.length ? ` with ${mode.participants.join(", ")}` : ""}. ${mode.guidance ?? ""} Run it beat by beat; every participant wants something; END_SCENE when it resolves (or switch with START_SCENE / START_COMBAT / TALK).`;
     case "dead":
       return `DEAD (${mode.cause}). If the player wants to continue: they wake in a Halden-Ito Restore clinic vat as a backup — call restore() (it handles debt and memory loss) and narrate the eerie awakening. Otherwise give them a short epitaph.`;
   }

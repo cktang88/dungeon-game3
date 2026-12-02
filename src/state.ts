@@ -34,9 +34,9 @@ export interface Player {
   maxHp: number;
   credits: number; // "cycles" in fiction
   debt: number;
-  stats: Record<Stat, number>;
+  stats: Record<string, number>; // seeded with STATS; any registered stat can be added
   location: string;
-  realm: "physical" | "manifold";
+  realm: string; // seeded: physical, manifold; any registered realm
   covenant: string; // faction id of primary Covenant
   occupation: Occupation | null;
   assets: Asset[];
@@ -46,7 +46,7 @@ export interface Player {
   reputation: Record<string, number>; // faction id -> -3..3
   heat: Record<string, number>; // jurisdiction/faction -> 0..5 law/enemy attention
   renown: number; // overall standing; tiers in RENOWN_TIERS
-  frontier: { depth: number; layer: number }; // deepest physical depth (<=0), furthest Manifold layer (>=0)
+  frontier: Record<string, number>; // realm -> deepest level reached (0 = surface), grows without limit
   clues: Record<string, string>;
   arc: Arc;
   flags: Record<string, unknown>;
@@ -61,7 +61,7 @@ export interface Clock {
   segments: number;
   filled: number;
   perDay: number; // expected ticks per in-game day (Director rolls)
-  visibility: "hidden" | "rumored" | "known";
+  visibility: string; // hidden | rumored | known (unknown values are treated as hidden)
   onFill: string; // what happens when it fills
   done?: boolean;
 }
@@ -70,7 +70,7 @@ export interface Clock {
 export interface Thread {
   id: string;
   title: string;
-  kind: "spine" | "faction" | "personal" | "path";
+  kind: string; // seeded kinds: spine, faction, personal, path; any registered kind
   status: "active" | "dormant" | "resolved" | "failed";
   stage: number;
   next: string; // the next beat that could happen
@@ -81,6 +81,7 @@ export interface Thread {
 }
 
 export interface WorldEvent {
+  archived?: boolean; // written to the permanent world history (history.md)
   id: string;
   when: string;
   source: string; // clock id, faction, or "dm"
@@ -152,6 +153,7 @@ export interface Sim {
   sceneLoc: string;
   offscreen: string[]; // recent off-screen clock movements, for foreshadowing
   career?: Career | null;
+  registry: Registry;
   replan?: string | null; // set when a career milestone was achieved; the planner re-plans in the background
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
@@ -171,6 +173,69 @@ export interface GameState {
   recent: Array<{ player: string; dm: string }>;
 }
 
+// ---------------------------------------------------------------------------
+// Registry: every list the game starts with is a SEED, never the whole set.
+// The DM extends any kind with register(); first use of an unknown faction,
+// stat, thread kind, realm or scene type auto-registers it.
+// ---------------------------------------------------------------------------
+export const REG_KINDS = ["factions", "stats", "threadKinds", "realms", "sceneTypes", "tiers"] as const;
+export type RegKind = (typeof REG_KINDS)[number];
+export interface RegEntry {
+  id: string;
+  name: string;
+  desc?: string;
+  origin: "seed" | "dm" | "player";
+  meta?: Record<string, unknown>;
+}
+export type Registry = Record<RegKind, Record<string, RegEntry>>;
+
+const STAT_DESC: Record<Stat, string> = {
+  body: "strength, endurance, brute force, swimming",
+  reflex: "speed, aim, dodging, sneaking, driving",
+  tech: "hacking, crafting, repairing, permissions, medicine",
+  wits: "noticing, deducing, remembering, navigating",
+  nerve: "courage, resisting fear or pain, keeping calm, intimidation",
+  charm: "persuading, lying, charming, reading people",
+};
+
+export function seedRegistry(): Registry {
+  const seed = (id: string, name: string, desc?: string, meta?: Record<string, unknown>): RegEntry => ({ id, name, origin: "seed", ...(desc ? { desc } : {}), ...(meta ? { meta } : {}) });
+  const by = (xs: RegEntry[]) => Object.fromEntries(xs.map((x) => [x.id, x]));
+  return {
+    factions: by(FACTIONS.map((f) => seed(f, f, "seed faction (lore/factions.md)", { maxLayer: 3 }))),
+    stats: by(STATS.map((s) => seed(s, s, STAT_DESC[s]))),
+    threadKinds: by([
+      seed("spine", "spine", "a main storyline", { spotlight: "other", resolveRenown: 25 }),
+      seed("faction", "faction", "a faction's plot", { spotlight: "other", resolveRenown: 8 }),
+      seed("personal", "personal", "the player's personal story", { spotlight: "path", resolveRenown: 8 }),
+      seed("path", "path", "the player's ambition / career", { spotlight: "path", resolveRenown: 12 }),
+    ]),
+    realms: by([
+      seed("physical", "Saltgrave (physical)", "the city and the drowned strata below; depth counts down", { axis: "depth" }),
+      seed("manifold", "the Manifold", "the virtual universe; layers count outward (M0, M1, ...)", { axis: "layer" }),
+    ]),
+    sceneTypes: by([
+      seed("chase", "chase", "pursuit: positions shift each beat; terrain matters; ends caught, lost or cornered"),
+      seed("negotiation", "negotiation", "several parties bargain: each has a want, a walk-away point and leverage; track concessions"),
+      seed("heist", "heist", "plan → approach → complication → improvise → exit; reward preparation, punish loose ends"),
+      seed("trial", "trial", "a hearing before a judge, a Mind, a clan or an assembly: testimony, evidence, a verdict with consequences"),
+      seed("ritual", "ritual", "a ceremony with stakes: rules, witnesses, something answers"),
+      seed("montage", "montage", "compressed time: several beats of progress and one complication"),
+    ]),
+    tiers: by(RENOWN_TIERS.map((t, i) => seed(`t${i}`, t.name, t.reach, { min: t.min }))),
+  };
+}
+
+/** Add (or update) a registry entry. Returns the entry. */
+export function register(state: GameState, kind: RegKind, e: { id: string; name?: string; desc?: string; meta?: Record<string, unknown> }, origin: RegEntry["origin"] = "dm"): RegEntry {
+  const reg = state.sim.registry[kind];
+  const id = String(e.id).trim();
+  if (!id) throw new Error(`register(${kind}): id required`);
+  const prev = reg[id];
+  reg[id] = { id, name: String(e.name ?? prev?.name ?? id), origin: prev?.origin ?? origin, ...(e.desc ?? prev?.desc ? { desc: String(e.desc ?? prev?.desc) } : {}), meta: { ...(prev?.meta ?? {}), ...(e.meta ?? {}) } };
+  return reg[id];
+}
+
 export const RENOWN_TIERS = [
   { min: 0, name: "Nobody", reach: "your street, your friends" },
   { min: 10, name: "Local", reach: "your district knows your name; small favors, small enemies" },
@@ -180,12 +245,29 @@ export const RENOWN_TIERS = [
   { min: 300, name: "Legendary", reach: "you can change what Saltgrave is; the Accord itself is in play" },
 ] as const;
 
-export function tierOf(renown: number) {
+/** Renown tier from the registry (seed tiers + any the DM named). Past the last, tiers keep going. */
+export function tierOf(renown: number, reg?: Registry) {
+  const tiers = (reg ? Object.values(reg.tiers) : RENOWN_TIERS.map((t, i) => ({ id: `t${i}`, name: t.name, desc: t.reach, meta: { min: t.min } })))
+    .map((t) => ({ name: t.name, reach: t.desc ?? "", min: Number(t.meta?.min ?? 0) }))
+    .sort((a, b) => a.min - b.min);
   let t = 0;
-  RENOWN_TIERS.forEach((x, i) => {
+  tiers.forEach((x, i) => {
     if (renown >= x.min) t = i;
   });
-  return { tier: t, ...RENOWN_TIERS[t] };
+  const top = tiers[tiers.length - 1];
+  // Beyond the highest named tier, standing keeps compounding: every doubling is a new, unnamed tier.
+  if (t === tiers.length - 1 && top.min > 0 && renown >= top.min * 2) {
+    const beyond = Math.floor(Math.log2(renown / top.min));
+    return { tier: t + beyond, name: `${top.name} ${"+".repeat(beyond)}`, reach: `beyond anything the city has a word for — name this tier with register('tiers', {id, name, desc, meta:{min: ${top.min * 2 ** beyond}}})`, min: top.min * 2 ** beyond };
+  }
+  return { tier: t, ...tiers[t] };
+}
+
+/** Next tier threshold (for progress bars), or null if beyond the named ones. */
+export function nextTierMin(renown: number, reg?: Registry): number | null {
+  const mins = (reg ? Object.values(reg.tiers).map((t) => Number(t.meta?.min ?? 0)) : RENOWN_TIERS.map((t) => t.min)).sort((a, b) => a - b);
+  const n = mins.find((m) => m > renown);
+  return n ?? (mins.length ? Math.max(...mins) * 2 ** (Math.floor(Math.log2(Math.max(1, renown / Math.max(1, Math.max(...mins))))) + 1) : null);
 }
 
 export const FACTIONS = [
@@ -224,6 +306,23 @@ const numMap = (v: unknown, lo: number, hi: number): Record<string, number> =>
  * can never brick a campaign.
  */
 export function repairState(state: GameState, defaults: { location: string }): void {
+  // registry first: everything else validates against it
+  if (!isObj(state.sim)) (state as unknown as Record<string, unknown>).sim = {};
+  const seedReg = seedRegistry();
+  const curReg: Record<string, unknown> = isObj((state.sim as unknown as Record<string, unknown>).registry) ? ((state.sim as unknown as Record<string, unknown>).registry as Record<string, unknown>) : {};
+  const reg = {} as Registry;
+  for (const k of REG_KINDS) {
+    const cur: Record<string, unknown> = isObj(curReg[k]) ? (curReg[k] as Record<string, unknown>) : {};
+    const entries = Object.values(cur)
+      .filter((e): e is Record<string, unknown> => isObj(e) && Boolean(e.id))
+      .map((e) => ({ id: String(e.id), name: String(e.name ?? e.id), origin: (["seed", "dm", "player"] as const).includes(e.origin as "seed") ? (e.origin as RegEntry["origin"]) : "dm", ...(e.desc ? { desc: String(e.desc) } : {}), meta: isObj(e.meta) ? e.meta : {} }));
+    reg[k] = { ...seedReg[k], ...Object.fromEntries(entries.map((e) => [e.id, e])) };
+  }
+  (state.sim as unknown as Record<string, unknown>).registry = reg;
+  const auto = (kind: RegKind, id: string, desc: string) => {
+    if (id && !reg[kind][id]) reg[kind][id] = { id, name: id, origin: "dm", desc, meta: {} };
+  };
+
   const p = state.player as unknown as Record<string, unknown> & Player;
   p.name = typeof p.name === "string" ? p.name : String(p.name ?? "");
   p.background = typeof p.background === "string" ? p.background : String(p.background ?? "");
@@ -235,9 +334,11 @@ export function repairState(state: GameState, defaults: { location: string }): v
   p.renown = Math.max(0, Math.round(fin(p.renown, 0)));
   p.restores = Math.max(0, Math.round(fin(p.restores, 0)));
   const stats: Record<string, unknown> = isObj(p.stats) ? p.stats : {};
-  p.stats = Object.fromEntries(STATS.map((s) => [s, Math.max(-2, Math.min(5, Math.round(fin(stats[s], 0))))])) as Record<Stat, number>;
+  for (const [k, v] of Object.entries(stats)) if (Number.isFinite(Number(v))) auto("stats", k, "added in play");
+  p.stats = Object.fromEntries(Object.keys(reg.stats).map((s) => [s, Math.max(-2, Math.min(5, Math.round(fin(stats[s], 0))))]));
   p.location = typeof p.location === "string" && p.location ? p.location : defaults.location;
-  p.realm = p.realm === "manifold" ? "manifold" : "physical";
+  p.realm = typeof p.realm === "string" && p.realm.trim() ? p.realm.trim() : "physical";
+  auto("realms", p.realm, "discovered in play");
   p.covenant = typeof p.covenant === "string" ? p.covenant : "liquid-ward";
   if (p.occupation !== null) {
     const o = isObj(p.occupation) ? p.occupation : null;
@@ -259,10 +360,18 @@ export function repairState(state: GameState, defaults: { location: string }): v
     .map((i) => ({ name: String(i.name), qty: Math.round(fin(i.qty, 1)), ...(i.notes ? { notes: String(i.notes) } : {}) }))
     .filter((i) => i.qty > 0);
   for (const k of ["augments", "conditions"] as const) p[k] = (Array.isArray(p[k]) ? p[k] : []).filter((x) => x != null).map(String);
-  p.reputation = { ...Object.fromEntries(FACTIONS.map((f) => [f, 0])), ...numMap(p.reputation, -3, 3) };
+  const rep = numMap(p.reputation, -3, 3);
+  for (const f of Object.keys(rep)) auto("factions", f, "emerged in play");
+  p.reputation = { ...Object.fromEntries(Object.keys(reg.factions).map((f) => [f, 0])), ...rep };
   p.heat = numMap(p.heat, 0, 5);
   const fr: Record<string, unknown> = isObj(p.frontier) ? p.frontier : {};
-  p.frontier = { depth: Math.min(0, Math.round(fin(fr.depth, 0))), layer: Math.max(0, Math.round(fin(fr.layer, 0))) };
+  const frontier: Record<string, number> = {};
+  for (const [k, v] of Object.entries(fr)) {
+    // migrate the old {depth, layer} shape
+    const key = k === "depth" ? "physical" : k === "layer" ? "manifold" : k;
+    frontier[key] = Math.max(frontier[key] ?? 0, Math.abs(Math.round(fin(v, 0))));
+  }
+  p.frontier = frontier;
   p.clues = isObj(p.clues) ? Object.fromEntries(Object.entries(p.clues).map(([k, v]) => [k, String(v)])) : {};
   p.flags = isObj(p.flags) ? p.flags : {};
   const arc: Record<string, unknown> = isObj(p.arc) ? p.arc : {};
@@ -296,7 +405,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
         segments,
         filled: Math.max(0, Math.min(segments, Math.round(fin(k.filled, 0)))),
         perDay: Math.max(0, fin(k.perDay, 0.4)),
-        visibility: (["hidden", "rumored", "known"] as const).includes(k.visibility) ? k.visibility : "hidden",
+        visibility: typeof k.visibility === "string" && k.visibility ? k.visibility : "hidden",
         onFill: String(k.onFill ?? `${k.name ?? k.id} comes to pass`),
       };
     });
@@ -306,7 +415,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
       ...t,
       id: String(t.id),
       title: String(t.title ?? t.id),
-      kind: (["spine", "faction", "personal", "path"] as const).includes(t.kind) ? t.kind : "personal",
+      kind: typeof t.kind === "string" && t.kind ? t.kind : "personal",
       status: (["active", "dormant", "resolved", "failed"] as const).includes(t.status) ? t.status : "active",
       stage: Math.max(0, Math.round(fin(t.stage, 0))),
       next: String(t.next ?? ""),
@@ -318,7 +427,10 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.events = (Array.isArray(s.events) ? s.events : []).filter((e) => isObj(e) && e.id && e.text);
   s.tension = Math.max(0, Math.min(10, fin(s.tension, 3)));
   s.quiet = Math.max(0, Math.round(fin(s.quiet, 0)));
-  s.reveals = numMap(s.reveals, 0, 3);
+  s.reveals = numMap(s.reveals, 0, 99);
+  for (const f of Object.keys(s.reveals)) auto("factions", f, "revealed in play");
+  for (const t of s.threads) auto("threadKinds", t.kind, "a kind of story that emerged in play");
+  for (const c of s.clocks) auto("factions", c.faction, "acts through its own clock");
   s.nextId = Math.max(1, Math.round(fin(s.nextId, s.events.length + 1)));
   s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
   s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";

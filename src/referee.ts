@@ -32,24 +32,33 @@ const INTENTS = {
   other: "anything else",
 } as const;
 
+const STAT_FALLBACK: Record<string, string> = {
+  body: "strength, endurance, brute force, swimming",
+  reflex: "speed, aim, dodging, sneaking, driving",
+  tech: "hacking, crafting, repairing, permissions, medicine",
+  wits: "noticing, deducing, remembering, navigating",
+  nerve: "courage, resisting fear or pain, keeping calm, intimidation",
+  charm: "persuading, lying, charming, reading people",
+};
+
+/** The stat question is built from the live stat registry, so new stats get suggested too. */
+function questionsFor(scene: RefereeScene) {
+  const stats = scene.stats && Object.keys(scene.stats).length ? scene.stats : STAT_FALLBACK;
+  return {
+    ...QUESTIONS,
+    stat: {
+      type: "choice",
+      instructions: "If this action's outcome were uncertain, which stat would govern it?",
+      criteria: { ...stats, none: "no stat applies; the outcome is not in doubt" },
+    },
+  };
+}
+
 const QUESTIONS = {
   intent: {
     type: "choice",
     instructions: "What is the player primarily trying to do in PLAYER_ACTION?",
     criteria: INTENTS,
-  },
-  stat: {
-    type: "choice",
-    instructions: "If this action's outcome were uncertain, which stat would govern it?",
-    criteria: {
-      body: "strength, endurance, brute force, swimming",
-      reflex: "speed, aim, dodging, sneaking, driving",
-      tech: "hacking, crafting, repairing, electronics, medicine",
-      wits: "noticing, deducing, remembering, navigating",
-      nerve: "courage, resisting fear or pain, keeping calm, intimidation",
-      charm: "persuading, lying, charming, reading people",
-      none: "no stat applies; the outcome is not in doubt",
-    } satisfies Record<(typeof STATS)[number] | "none", string>,
   },
   risk: {
     type: "score",
@@ -91,6 +100,7 @@ export interface RefereeVerdict {
 }
 
 export interface RefereeScene {
+  stats?: Record<string, string>; // registered stats: id -> what it covers
   mode: string;
   locationName: string;
   locationText: string;
@@ -125,19 +135,19 @@ export async function referee(action: string, scene: RefereeScene): Promise<Refe
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { Authorization: `Bearer ${OPENROUTER_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: REFEREE_MODEL, state, questions: QUESTIONS }),
+      body: JSON.stringify({ model: REFEREE_MODEL, state, questions: questionsFor(scene) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as { answers?: Record<string, Answer> };
-    return parseVerdict(body.answers ?? {}, Date.now() - started);
+    return parseVerdict(body.answers ?? {}, Date.now() - started, Object.keys(scene.stats ?? STAT_FALLBACK));
   } catch {
     return null;
   }
 }
 
 /** Read typed answers defensively: refusal / missing / wrong type = unanswered. */
-export function parseVerdict(a: Record<string, Answer>, ms: number): RefereeVerdict {
+export function parseVerdict(a: Record<string, Answer>, ms: number, stats: readonly string[] = STATS): RefereeVerdict {
   const choice = (k: string) => (a[k]?.type === "choice" ? (a[k] as { choice: string }).choice : undefined);
   const finite = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
   const score = (k: string) => (a[k]?.type === "score" ? finite((a[k] as { score: unknown }).score) : undefined);
@@ -150,7 +160,7 @@ export function parseVerdict(a: Record<string, Answer>, ms: number): RefereeVerd
     dictating: noul("dictating"),
     ms,
   };
-  const realStat = (STATS as readonly string[]).includes(v.stat ?? "");
+  const realStat = stats.includes(v.stat ?? "");
   v.suggestedDc = v.risk === undefined || !realStat ? null : dcFor(v.risk);
   return v;
 }

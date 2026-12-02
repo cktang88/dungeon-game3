@@ -164,15 +164,67 @@ test("#14 clock(): defaults survive explicit undefined; bad segments rejected; s
   assert.equal(typeof g.state.sim.clocks[0].perDay, "number");
 });
 
-test("#15/#16 reveal clamps layer; resolve/beat on finished threads rejected", async () => {
+test("#15/#16 reveal can go deeper than L3 but never re-awards; resolve/beat on finished threads rejected", async () => {
   const g = setup();
   await run(g, "reveal('halden-ito', 4, 'a'); reveal('halden-ito', 4, 'b'); reveal('halden-ito', 4, 'c')");
-  assert.equal(g.state.player.renown, 6);
+  assert.equal(g.state.sim.reveals["halden-ito"], 4);
+  assert.equal(g.state.player.renown, 8, "awarded once for L4");
+  assert.equal(g.state.sim.registry.factions["halden-ito"].meta?.maxLayer, 4);
   assert.equal((await run(g, "resolve('tideline', 'done')")).ok, true);
   const renown = g.state.player.renown;
   assert.equal((await run(g, "resolve('tideline', 'again')")).ok, false);
   assert.equal((await run(g, "beat('tideline', 'more')")).ok, false);
   assert.equal(g.state.player.renown, renown);
+});
+
+test("registry: every seeded list is extensible and survives repair/save", async () => {
+  const g = setup();
+  // new faction via rep(), keeps rep through repair; auditor accepts it too
+  await run(g, "rep('the-heron-court', 2)");
+  assert.equal(g.state.player.reputation["the-heron-court"], 2);
+  assert.ok(g.state.sim.registry.factions["the-heron-court"]);
+  // new stat: survives repair, check() works
+  const r = await run(g, "register('stats', {id:'faith', desc:'belief that moves people'}); player.stats.faith = 3; return check('faith', 5).total >= 4");
+  assert.equal(r.ok, true, r.output);
+  assert.equal(g.state.player.stats.faith, 3);
+  // new realm + unlimited frontier
+  await run(g, "write('locations/choir/inside.md', '---\\ntype: location\\nrealm: inside-the-choir\\ndepth: 12\\n---\\n# Inside'); move('locations/choir/inside.md')");
+  assert.equal(g.state.player.realm, "inside-the-choir");
+  assert.equal(g.state.player.frontier["inside-the-choir"], 12);
+  // new thread kind keeps its kind; resolve renown from registry
+  await run(g, "thread({id:'rival', title:'The Rival', kind:'rivalry', next:'they strike back'})");
+  assert.equal(g.state.sim.threads.find((t) => t.id === "rival")?.kind, "rivalry");
+  // scene mode with a new scene type
+  const sc = await run(g, "send({type:'START_SCENE', sceneType:'auction', participants:['npcs/zed.md','npcs/auntie-wen.md']}); return mode");
+  assert.equal(sc.ok, true, sc.output);
+  assert.equal(g.state.mode.kind, "scene");
+  assert.ok(g.state.sim.registry.sceneTypes.auction);
+  await run(g, "send({type:'END_SCENE'})");
+  // threat has no upper cap
+  const t = await run(g, "send({type:'START_COMBAT', enemies:[{name:'Deep thing', hp:40, threat:9}]}); return mode.enemies[0].threat");
+  assert.match(t.output, /return:\n9/);
+  // all of it survives a save + reload
+  g.save();
+  g.world.close();
+  const again = openGame(g.dir);
+  assert.equal(again.state.player.stats.faith, 3);
+  assert.equal(again.state.player.reputation["the-heron-court"], 2);
+  assert.ok(again.state.sim.registry.realms["inside-the-choir"]);
+});
+
+test("links: any document path joins the graph (minds/, species/, crews/ ...)", () => {
+  const g = setup();
+  g.world.write("minds/tallow.md", "# Tallow\nPatron of crews/night-ferry.md and species/heron-folk.md");
+  assert.deepEqual(g.world.links("minds/tallow.md").out.sort(), ["crews/night-ferry.md", "species/heron-folk.md"]);
+});
+
+test("old saves migrate: {depth, layer} frontier and missing registry", () => {
+  const g = setup();
+  (g.state.player as any).frontier = { depth: -3, layer: 2 };
+  delete (g.state.sim as any).registry;
+  g.save();
+  assert.deepEqual(g.state.player.frontier, { physical: 3, manifold: 2 });
+  assert.ok(Object.keys(g.state.sim.registry.factions).length >= 15);
 });
 
 test("#17/#22 write(null) rejected; search limit clamped", async () => {

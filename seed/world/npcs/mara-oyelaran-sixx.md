@@ -1,7 +1,7 @@
 ---
 type: npc
 name: Mara Oyelaran-Sixx
-faction: lantern-saints
+faction: lantern-compact
 location: locations/saltgrave/lamplight.md
 disposition: wary
 ---

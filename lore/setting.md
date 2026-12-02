@@ -29,7 +29,7 @@ You wake in **Saltgrave**, a coastal city built over the drowned ruins of Port M
 - A federated virtual universe of **billions of shards**: worlds with their own physics, laws, economies, time-rates and customs. Some are tiny rooms; some are galaxies.
 - Population: most of humanity spends most of its time here. **Transcribed** people (uploads) live here full-time, some running 50× faster than baseline and some 1000× slower. Embodied people **dive** in through a cradle (deep immersion, body asleep) or **glance** in through lenses (light overlay).
 - **Economy**: the Manifold economy dwarfs the physical one. The currency is **cycles** (cyc), which is literally compute time and the one thing every mind needs. Also traded: provenance, attention, reputation, delegated votes, shard-land, titles, rare experiences, and **authentic memories**, which matter because synthetic anything is free and therefore worthless.
-- **Manifold depth bands** (the second infinite dungeon: "out" instead of "down"):
+- **Manifold depth bands** (the second infinite dungeon: "out" instead of "down"; bands past M6 are generated in play, and bestiary.md's band names are alternate local names for the same layers):
   | Layer | Name | Feel |
   |---|---|---|
   | M0 | **The Commons** | curated public shards: plazas, markets, schools, Covenant capitals. Safe, crowded, policed. |
@@ -56,6 +56,7 @@ You wake in **Saltgrave**, a coastal city built over the drowned ruins of Port M
 - The two dungeons **mirror** each other: what's at depth -4 below the city is the physical body of what's at M4/M5 in the Manifold. Deep explorers eventually notice.
 
 ## Covenants (governments as subscriptions) `#covenants`
+> Seed Covenants. More exist and more are founded: splinters, Manifold-only Covenants, the player's own. Invent them as play needs.
 Everyone subscribes to at least one Covenant, which sets their laws, benefits, courts and police. Covenants overlap on the same streets and in the same shards. Switching is legal but slow, and leaving can be expensive. Full detail and hidden layers are in lore/factions.md.
 - **Civic Steward**: CANTOR-administered welfare democracy. Default for most. Gentle, safe, total.
 - **Halden-Ito Charter**: citizenship-as-shareholding. The memory-trade house that sells Recall (memories) and Restore (backups).

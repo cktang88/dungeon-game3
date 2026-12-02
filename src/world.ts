@@ -54,7 +54,8 @@ export interface SearchOptions {
 }
 
 const LORE = "lore/";
-const PATH_RE = /\b(?:locations|npcs|items|factions|orgs|events|threads|careers|shards|places|people)\/[\w\-./]+?\.md\b/g;
+// Any relative path to a markdown document links (minds/, species/, crews/ ... as the world invents them).
+const PATH_RE = /\b[a-z0-9][\w-]*(?:\/[\w.-]+)+?\.md\b/gi;
 
 export interface Meta {
   type?: string;

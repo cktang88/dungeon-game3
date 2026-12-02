@@ -51,6 +51,7 @@ CURRENT JOB: ${JSON.stringify(p.occupation)}
 CAREER SO FAR: ${JSON.stringify(state.sim.career?.history ?? [])}
 MORAL COMPASS: ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}; defining moments: ${JSON.stringify(p.arc.moments.slice(-4))}
 REPUTATION: ${JSON.stringify(Object.fromEntries(Object.entries(p.reputation).filter(([, v]) => v)))}
+KNOWN FACTIONS / ORGS (employers can also be any crew or org they've joined or founded): ${Object.keys(state.sim.registry.factions).join(", ")}
 WHAT THEY'VE BEEN DOING (recent actions):
 ${recent || "(just started)"}
 ${extra}

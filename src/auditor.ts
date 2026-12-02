@@ -13,7 +13,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
-import { FACTIONS, type GameState } from "./state.js";
+import type { GameState } from "./state.js";
 import type { World } from "./world.js";
 
 interface Delta {
@@ -40,7 +40,7 @@ Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
 - "moment": if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
-Faction ids: ${FACTIONS.join(", ")}. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
+Use known faction ids when they fit (listed in the state below); a clearly new group may be named with a new short-kebab-case id. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
 
 export async function audit(
   client: Pick<Anthropic, "messages">,
@@ -56,6 +56,7 @@ export async function audit(
     conditions: p.conditions,
     occupation: p.occupation,
     ambition: p.flags.ambition ?? null,
+    known_factions: Object.keys(state.sim.registry.factions),
     career_position: state.sim.career?.position ?? null,
     career_branches: state.sim.career?.branches.map((b) => ({ id: b.id, direction: b.direction, milestone: b.milestone })) ?? [],
   };
@@ -103,7 +104,9 @@ export async function audit(
   }
   for (const h of arr<{ who?: unknown; delta?: unknown }>(d.heat)) if (h?.who && clamp(h.delta)) safely(() => api.heat(String(h.who), clamp(h.delta)));
   for (const r2 of arr<{ faction?: unknown; delta?: unknown }>(d.rep)) {
-    if (FACTIONS.includes(r2?.faction as (typeof FACTIONS)[number]) && clamp(r2.delta)) safely(() => api.rep(String(r2.faction), clamp(r2.delta)));
+    // Any faction counts: seeded, registered in play, or a group the narration clearly established (auto-registered by rep()).
+    const fid = String(r2?.faction ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (fid && clamp(r2.delta)) safely(() => api.rep(fid, clamp(r2.delta)));
   }
   for (const c of arr<unknown>(d.conditions_added)) {
     if (typeof c === "string" && c && !p.conditions.includes(c)) {

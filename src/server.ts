@@ -16,7 +16,7 @@ import { DungeonMaster } from "./dm.js";
 import { ROOT, hasSave, openGame, type Game } from "./game.js";
 import { mockClient } from "./mock.js";
 import { referee } from "./referee.js";
-import { RENOWN_TIERS, clockString, compassLabel, dayPhase, tierOf } from "./state.js";
+import { clockString, compassLabel, dayPhase, nextTierMin, tierOf } from "./state.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -63,8 +63,9 @@ function snapshot() {
   if (!game) return null;
   const { state, world } = game;
   const p = state.player;
-  const tier = tierOf(p.renown);
-  const nextTier = RENOWN_TIERS[tier.tier + 1];
+  const reg = state.sim.registry;
+  const tier = tierOf(p.renown, reg);
+  const nextAt = nextTierMin(p.renown, reg);
   const locDoc = world.read(p.location) ?? "";
   const locName = /^name:\s*(.+)$/m.exec(locDoc)?.[1] ?? /^#\s+(.+)$/m.exec(locDoc)?.[1] ?? p.location;
   const locText = locDoc.replace(/^---[\s\S]*?---\s*/, "").split(/\n## Secrets/)[0].replace(/^#\s+.+\n/, "").trim();
@@ -105,7 +106,9 @@ function snapshot() {
       frontier: p.frontier,
       clues: Object.entries(p.clues).map(([id, text]) => ({ id, text })),
     },
-    renown: { value: p.renown, tier: tier.name, reach: tier.reach, next: nextTier ? { name: nextTier.name, at: nextTier.min } : null, from: tier.min },
+    renown: { value: p.renown, tier: tier.name, reach: tier.reach, next: nextAt ? { at: nextAt } : null, from: tier.min },
+    scene: state.mode.kind === "scene" ? { type: state.mode.type, participants: state.mode.participants } : null,
+    realmName: reg.realms[p.realm]?.name ?? p.realm,
     career: C ? { title: C.title, position: C.position, history: C.history, branches: C.branches, firstRung: C.firstRung } : null,
     arc: { label: compassLabel(p.arc), compass: p.arc.compass, moments: p.arc.moments.slice(-6).map((m) => m.replace(/^\[[^\]]*\]\s*/, "")) },
     location: { path: p.location, name: locName, text: locText.split("\n## ")[0].trim() },

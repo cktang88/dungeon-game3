@@ -10,7 +10,7 @@
 import vm from "node:vm";
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
-import { COMPASS_AXES, FACTIONS, STATS, clockString, compassLabel, repairState, tierOf, type CompassAxis, type Asset, type Clock, type GameState, type Occupation, type Stat, type Thread } from "./state.js";
+import { COMPASS_AXES, REG_KINDS, clockString, compassLabel, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
@@ -56,9 +56,9 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
   const codex = (heading: string, text: string) => world.append("codex.md", `- **${heading}** (${clockString(state.clock)}): ${text}`);
   const addRenown = (n: number, why: string) => {
     n = toNum(n, "renown amount", { int: true });
-    const before = tierOf(p.renown).tier;
+    const before = tierOf(p.renown, sim.registry).tier;
     p.renown = Math.max(0, p.renown + n);
-    const after = tierOf(p.renown);
+    const after = tierOf(p.renown, sim.registry);
     logs.push(`renown ${n >= 0 ? "+" : ""}${n} (${why}) -> ${p.renown}${after.tier !== before ? ` — TIER CHANGE: now ${after.name} (${after.reach})` : ""}`);
   };
   const time = (minutes: number) => {
@@ -95,8 +95,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return { now: clockString(state.clock), credits: p.credits, economy: r.ledger, worldEvents: r.fired.map((e) => `${e.id}: ${e.text}`) };
     },
     roll,
-    check(stat: Stat, dc: number, mod = 0) {
-      if (!STATS.includes(stat)) throw new Error(`unknown stat "${stat}"; stats: ${STATS.join(", ")}`);
+    check(stat: string, dc: number, mod = 0) {
+      if (!sim.registry.stats[stat]) throw new Error(`unknown stat "${stat}"; stats: ${Object.keys(sim.registry.stats).join(", ")}. A new kind of ability? register('stats', {id, desc}) and set player.stats.${stat}`);
       dc = toNum(dc, "dc", { int: true });
       mod = toNum(mod, "mod", { int: true });
       const d = roll("d20").total;
@@ -154,6 +154,10 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       logs.push(`earned ${amount} cyc ${why}`);
     },
     rep(faction: string, delta: number) {
+      if (!sim.registry.factions[faction]) {
+        register(state, "factions", { id: faction, desc: "emerged in play" });
+        logs.push(`new faction registered: ${faction} (give it a document at factions/${faction}.md and a clock)`);
+      }
       delta = toNum(delta, "rep delta", { int: true });
       const v = (p.reputation[faction] ?? 0) + delta;
       p.reputation[faction] = Math.max(-3, Math.min(3, v));
@@ -209,17 +213,18 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (body === null) throw new Error(`move: ${key} does not exist. write() the location first.`);
       p.location = key;
       const meta = frontmatter(body);
-      if (meta.realm === "manifold" || meta.realm === "physical") p.realm = meta.realm;
-      else p.realm = /^M\d/i.test(String(meta.depth ?? "")) ? "manifold" : "physical";
-      const depth = parseInt(String(meta.depth ?? "").replace(/^M/i, ""), 10);
-      if (!Number.isNaN(depth)) {
-        if (p.realm === "manifold" && depth > p.frontier.layer) {
-          p.frontier.layer = depth;
-          addRenown(4 * depth, `first to reach Manifold layer M${depth}`);
-        } else if (p.realm === "physical" && depth < p.frontier.depth) {
-          p.frontier.depth = depth;
-          addRenown(4 * -depth, `first descent to depth ${depth}`);
-        }
+      const realm = meta.realm?.trim() || (/^M\d/i.test(String(meta.depth ?? "")) ? "manifold" : "physical");
+      if (!sim.registry.realms[realm]) {
+        register(state, "realms", { id: realm, desc: "discovered in play" });
+        logs.push(`new realm discovered: ${realm}`);
+        addRenown(10, `first to reach a new realm: ${realm}`);
+      }
+      p.realm = realm;
+      // depth/layer: "-3", "M2", "3" -> how far from the surface of this realm (no upper limit)
+      const level = Math.abs(parseInt(String(meta.depth ?? "").replace(/^M/i, ""), 10));
+      if (Number.isFinite(level) && level > (p.frontier[realm] ?? 0)) {
+        p.frontier[realm] = level;
+        addRenown(4 * level, `new frontier: ${realm} level ${level}`);
       }
       world.append("journal.md", `- [${clockString(state.clock)}] arrived at ${key}`);
       return body;
@@ -269,6 +274,19 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       logs.push(`arc: ${what} -> ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}`);
       return compassLabel(p.arc);
     },
+    /**
+     * Extend the world's open sets: factions, stats, threadKinds, realms,
+     * sceneTypes, tiers. Every seeded list is a starting point, never the whole set.
+     */
+    register(kind: RegKind, e: { id: string; name?: string; desc?: string; meta?: Record<string, unknown> }) {
+      if (!REG_KINDS.includes(kind)) throw new Error(`register: kind must be one of ${REG_KINDS.join(", ")}`);
+      const r = register(state, kind, e, "dm");
+      if (kind === "stats" && !(r.id in p.stats)) p.stats[r.id] = 0;
+      if (kind === "factions" && !(r.id in p.reputation)) p.reputation[r.id] = 0;
+      logs.push(`registered ${kind}: ${r.id}`);
+      return r;
+    },
+    registry: (kind: RegKind) => Object.values(sim.registry[kind] ?? {}).map((e) => ({ id: e.id, name: e.name, desc: e.desc, origin: e.origin })),
     note: (text: string) => world.append("journal.md", `- [${clockString(state.clock)}] ${text}`),
     learn: (topic: string, text: string) => codex(topic, text),
 
@@ -278,10 +296,14 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** Reveal a deeper layer (0-3) of a faction to the player, with what they learned. */
     reveal(faction: string, layer: number, what: string) {
-      if (!FACTIONS.includes(faction as (typeof FACTIONS)[number]) && !world.exists(`factions/${faction}.md`)) {
-        logs.push(`(note: "${faction}" is not a seeded faction id — fine if you created it as factions/${faction}.md)`);
+      if (!sim.registry.factions[faction]) {
+        register(state, "factions", { id: faction, desc: "revealed in play" });
+        logs.push(`new faction registered: ${faction}`);
       }
-      layer = toNum(layer, "layer", { min: 0, max: 3, int: true });
+      // Seed factions document layers L0-L3; truths can run deeper (L4+) when play uncovers them.
+      layer = toNum(layer, "layer", { min: 0, max: 99, int: true });
+      const f = sim.registry.factions[faction];
+      if (layer > Number(f.meta?.maxLayer ?? 3)) f.meta = { ...f.meta, maxLayer: layer };
       const prev = sim.reveals[faction] ?? 0;
       if (layer > prev) {
         sim.reveals[faction] = layer;
@@ -323,6 +345,10 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return c;
     },
     thread(t: Partial<Thread> & { id: string; title: string; next: string }) {
+      if (t?.kind && !sim.registry.threadKinds[t.kind]) {
+        register(state, "threadKinds", { id: t.kind, desc: "a kind of story that emerged in play", meta: { spotlight: "other", resolveRenown: 8 } });
+        logs.push(`new thread kind registered: ${t.kind}`);
+      }
       if (!t || !t.id || !t.title) throw new Error("thread needs {id, title, next}");
       if (sim.threads.some((x) => x.id === t.id)) throw new Error(`thread ${t.id} exists — use beat()`);
       const rec: Thread = { kind: "personal", status: "active", stage: 0, beats: [], involves: [], known: true, lastTurn: state.turn, ...t };
@@ -335,7 +361,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const t = findThread(id);
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}; open a new thread to continue the story`);
       t.beats.push(`[${clockString(state.clock)}] ${happened}`);
-      sim.spotlight = [...(sim.spotlight ?? []), t.kind === "path" ? ("path" as const) : ("other" as const)].slice(-8);
+      const spot = sim.registry.threadKinds[t.kind]?.meta?.spotlight === "path" ? ("path" as const) : ("other" as const);
+      sim.spotlight = [...(sim.spotlight ?? []), spot].slice(-8);
       t.stage += 1;
       t.lastTurn = state.turn;
       t.status = "active";
@@ -351,7 +378,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}`);
       t.status = status === "failed" ? "failed" : "resolved";
       t.beats.push(`[${clockString(state.clock)}] ${status.toUpperCase()}: ${outcome}`);
-      addRenown(t.kind === "spine" ? 25 : 8, `${status} thread "${t.title}"`);
+      addRenown(Number(sim.registry.threadKinds[t.kind]?.meta?.resolveRenown ?? 8), `${status} thread "${t.title}"`);
       return t;
     },
     /** Something happened in the world (DM-authored). */
@@ -380,7 +407,12 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     send(ev: GameEvent) {
       if (ev?.type === "RESTORE") throw new Error("use restore() to bring the player back (it applies debt and memory loss)");
       const before = state.mode.kind;
+      if (ev?.type === "START_SCENE" && ev.sceneType && !sim.registry.sceneTypes[ev.sceneType]) {
+        register(state, "sceneTypes", { id: ev.sceneType, desc: "a kind of scene that emerged in play" });
+        logs.push(`new scene type registered: ${ev.sceneType} (describe how it runs with register('sceneTypes', {id, desc}))`);
+      }
       state.mode = transition(state.mode, ev);
+      if (state.mode.kind === "scene") state.mode.guidance = sim.registry.sceneTypes[state.mode.type]?.desc;
       logs.push(`mode ${before} -> ${state.mode.kind}`);
       if (ev.type === "START_COMBAT") api.tension(2);
       return state.mode;

@@ -120,7 +120,7 @@ async function main() {
 
   while (true) {
     const p = state.player;
-    const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm === "manifold" ? "◇" : ""}[${state.mode.kind}] › `);
+    const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm !== "physical" ? "◇" : ""}[${state.mode.kind}] › `);
     if (state.mode.kind === "creation") {
       console.log(c.magenta("┌ CHARACTER CREATION ─────────────────────────────────────────────"));
       console.log(c.magenta("│ ") + "Tell the clinic who you are: your name (and pronouns), what you did before");
@@ -141,12 +141,12 @@ async function main() {
         if (game.save()) console.log(c.dim(`saved to ${saveDir}`));
       }
       else if (cmd === "status") {
-        const t = tierOf(p.renown);
+        const t = tierOf(p.renown, state.sim.registry);
         console.log(c.dim([
           `${p.name || "?"} — ${p.occupation ? `${p.occupation.title} (${p.occupation.employer}, rank ${p.occupation.rank}, ${p.occupation.wage} cyc/day)` : "no occupation"}`,
           `renown ${p.renown}: ${t.name} — ${t.reach}`,
           `cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""} · covenant ${p.covenant} · realm ${p.realm} · ${clockString(state.clock)}`,
-          `frontier: depth ${p.frontier.depth}, Manifold M${p.frontier.layer}`,
+          `frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"}`,
           p.assets.length ? `assets: ${p.assets.map((a) => `${a.name} (${a.income >= 0 ? "+" : ""}${a.income}/day)`).join(", ")}` : "assets: none",
           Object.keys(p.heat).length ? `heat: ${Object.entries(p.heat).map(([k, v]) => `${k} ${v}`).join(", ")}` : "heat: none",
           `world: ${world.count()} places, people and things`,

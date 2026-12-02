@@ -240,14 +240,16 @@ function render(s) {
   const creating = s.mode === "creation";
   $("creator").hidden = !creating;
   const banner = $("mode-banner");
-  banner.hidden = !(creating || s.mode === "combat" || s.mode === "dead" || s.mode === "dialogue");
+  banner.hidden = !(creating || s.mode === "combat" || s.mode === "dead" || s.mode === "dialogue" || s.mode === "scene");
   banner.textContent = creating
     ? "Character creation: tell the clinic who you are (the form above), or just type"
     : s.mode === "combat"
       ? "Fight: describe what you do; every round counts"
       : s.mode === "dead"
         ? "You died. Ask to wake from your backup, or say goodbye"
-        : "In conversation";
+        : s.mode === "scene"
+          ? `${s.scene?.type ?? "scene"}${s.scene?.participants?.length ? `: ${s.scene.participants.join(", ")}` : ""}`
+          : "In conversation";
   $("input").placeholder = creating ? "Or answer the clinic in your own words…" : "What do you do?";
 
   $("loc-name").textContent = s.location.name;
@@ -269,7 +271,8 @@ function render(s) {
   $("renown").title = s.renown.reach;
   const span = s.renown.next ? s.renown.next.at - s.renown.from : 1;
   $("renown-bar").style.width = `${s.renown.next ? ((s.renown.value - s.renown.from) / span) * 100 : 100}%`;
-  $("realm").textContent = p.realm === "manifold" ? "the Manifold" : `Saltgrave${p.frontier.depth < 0 ? ` · deepest ${p.frontier.depth}` : ""}${p.frontier.layer > 0 ? ` · M${p.frontier.layer}` : ""}`;
+  const deepest = Object.entries(p.frontier).filter(([, l]) => l > 0).map(([r, l]) => `${r === "physical" ? "depth" : r} ${l}`);
+  $("realm").textContent = `${s.realmName}${deepest.length ? ` · ${deepest.join(", ")}` : ""}`;
 
   const en = $("enemies");
   en.hidden = !s.enemies.length;

@@ -31,6 +31,9 @@ const PATHS: Record<string, string> = {
   official: "become a government official and climb into real political/bureaucratic power",
   cop: "become a cop / marshal and rise through the ranks solving real cases",
   worldbuilder: "become a Manifold worldbuilder who builds and profits from your own virtual world(s)",
+  // invented paths (not in the seed library) to exercise open-ended careers
+  heronkeeper: "become the keeper of the heron colonies in the abandoned tower forests, and turn it into something that matters",
+  turncoat: "start as a ruthless enforcer for a crime family, then slowly turn against them and try to do real good",
 };
 
 const args = process.argv.slice(2);

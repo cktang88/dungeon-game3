@@ -99,7 +99,7 @@ export class DungeonMaster {
       conditions: p.conditions,
       reputation: nonZero(p.reputation),
       heat: p.heat,
-      renown: `${p.renown} (${tierOf(p.renown).name})`,
+      renown: `${p.renown} (${tierOf(p.renown, s.sim.registry).name})`,
       frontier: p.frontier,
       clues: Object.keys(p.clues),
       flags: p.flags,
@@ -112,7 +112,7 @@ export class DungeonMaster {
 
     return [
       `<mode>${modeGuidance(s.mode)}</mode>`,
-      `<clock>${clockString(s.clock)} (${dayPhase(s.clock)}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
+      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(loc)?.[1] ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}</player_sheet>`,
       `<director>\n${directorBrief(s)}\n</director>`,
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
@@ -132,6 +132,7 @@ export class DungeonMaster {
     const name = /^name:\s*(.+)$/m.exec(loc)?.[1] ?? p.location;
     const text = loc.replace(/^---[\s\S]*?---/, "").split("\n## Secrets")[0].trim();
     return this.judge(playerInput, {
+      stats: Object.fromEntries(Object.values(s.sim.registry.stats).map((e) => [e.id, e.desc ?? e.name])),
       mode: s.mode.kind,
       locationName: name,
       locationText: text,
@@ -255,6 +256,16 @@ export class DungeonMaster {
     this.state.turn += 1;
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     afterTurn(this.state, elapsed);
+    // The Director keeps only recent events in memory; the world's history is permanent and searchable.
+    const unarchived = this.state.sim.events.filter((e) => !e.archived);
+    if (unarchived.length) {
+      try {
+        this.world.append("history.md", unarchived.map((e) => `- [${e.when}] (${e.source}) ${e.text}`).join("\n"));
+        for (const e of unarchived) e.archived = true;
+      } catch {
+        /* history is best-effort */
+      }
+    }
     if (this.auditor && finalText && !opts.system) {
       const auditor = this.auditor;
       const prev = this.pendingAudit ?? Promise.resolve();

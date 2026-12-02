@@ -184,11 +184,17 @@ export function directorBrief(state: GameState): string {
     out.push("CLOCKS NEAR FILLING (foreshadow them — signs, rumors, nervous NPCs):");
     for (const c of hot) out.push(`- ${c.id} [${c.faction}] ${c.name} ${c.filled}/${c.segments} (${c.visibility})`);
   }
-  const spent = s.clocks.filter((c) => c.done && !s.clocks.some((n) => !n.done && n.faction === c.faction));
-  if (spent.length) {
-    out.push(`FACTIONS WITH NO RUNNING CLOCK (their last move happened — give each a next move with clock({...})): ${[...new Set(spent.map((c) => c.faction))].join(", ")}`);
+  const running = new Set(s.clocks.filter((c) => !c.done).map((c) => c.faction));
+  const everActed = new Set(s.clocks.map((c) => c.faction));
+  const idle = Object.values(s.registry.factions)
+    .filter((f) => !running.has(f.id) && (everActed.has(f.id) || f.origin !== "seed"))
+    .map((f) => f.id);
+  if (idle.length) {
+    // rotate so every faction gets its turn to be noticed
+    const k = state.turn % idle.length;
+    const shown = [...idle.slice(k), ...idle.slice(0, k)].slice(0, 4);
+    out.push(`FACTIONS WITH NO RUNNING CLOCK (give each a next move with clock({...})): ${shown.join(", ")}`);
   }
-
   if (s.sceneTurns >= 4) {
     out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
   }
@@ -204,8 +210,8 @@ export function directorBrief(state: GameState): string {
   if (state.mode.kind !== "creation") {
     out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
   }
-  const tier = tierOf(p.renown);
-  out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: depth ${p.frontier.depth}, Manifold layer M${p.frontier.layer}. Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);
+  const tier = tierOf(p.renown, s.registry);
+  out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);
   return out.join("\n");
 }
 

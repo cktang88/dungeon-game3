@@ -90,7 +90,7 @@ test("code mode: DM code mutates state and world", async () => {
   );
   assert.equal(res.ok, true, res.output);
   assert.equal(state.player.location, "locations/saltgrave/new-alley.md");
-  assert.equal(state.player.frontier.depth, -2, "descent tracked");
+  assert.equal(state.player.frontier.physical, 2, "descent tracked");
   assert.ok(state.player.renown > 0, "discovery grants renown");
   assert.match(world.read("clues.md")!, /self-message/);
 });
@@ -151,7 +151,8 @@ test("director: clocks fire world events over time; brief surfaces them; reveal 
 test("renown tiers", () => {
   assert.equal(tierOf(0).name, "Nobody");
   assert.equal(tierOf(35).name, "Known");
-  assert.equal(tierOf(999).name, "Legendary");
+  assert.equal(tierOf(300).name, "Legendary");
+  assert.equal(tierOf(1300).name, "Legendary ++", "renown keeps going past the named tiers");
 });
 
 test("code mode: errors come back as text, infinite loops time out", async () => {
