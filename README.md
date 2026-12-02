@@ -65,6 +65,8 @@ player text ─► Jev 1.14 referee (~200ms, OpenRouter Decisions API)
   - `cyberpunk-toolkit.md`: slang, cyberware, crafting rules and city random tables.
 - **Saves.** Each slot is `saves/<slot>/state.json` plus a copy of the world folder. A new game copies `seed/world`.
 
+`npm run test:e2e` is the end-to-end test. It runs the real CLI as a child process and types at its prompt against the live APIs. It covers the cold open, character creation, finding a clue, the slash commands, movement, generating new places, a full fight through the state machine, checks that the narration doesn't mention HP and that no character gets a duplicate file, then quit, relaunch and resume. A run takes about 2 minutes and costs a few cents.
+
 `npm test` covers the state machine, the world store, the sandbox, death and restore, and one full DM turn against a scripted fake client. These tests don't call the API.
 
 Note: `node:vm` gives the DM's code a clean scope and a CPU timeout, but it is not a security sandbox. It's fine for a local single-player game. Don't expose it as a server.

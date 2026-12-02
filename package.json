@@ -6,7 +6,8 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc",
     "test": "tsx --test test/*.test.ts",
-    "playtest": "tsx scripts/playtest.ts"
+    "playtest": "tsx scripts/playtest.ts",
+    "test:e2e": "tsx scripts/e2e.ts"
   },
   "repository": {
     "type": "git",

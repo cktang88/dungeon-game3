@@ -30,6 +30,9 @@ test("state machine: legal and illegal transitions", () => {
   assert.equal(m.kind === "combat" && m.enemies.length, 1);
   m = transition(m, { type: "HIT_ENEMY", name: "Drone", damage: 9 });
   assert.equal(m.kind, "explore", "last enemy down ends combat");
+  m = transition(m, { type: "START_COMBAT", enemies: [{ name: "Mugger", hp: 8, threat: 2 }] });
+  m = transition(m, { type: "DEFEAT", name: "mugger", how: "surrendered" });
+  assert.equal(m.kind, "explore", "DEFEAT removes an enemy regardless of hp");
 });
 
 test("dice", () => {

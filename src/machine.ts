@@ -28,6 +28,7 @@ export type GameEvent =
   | { type: "END_TALK" }
   | { type: "START_COMBAT"; enemies: Array<Omit<Enemy, "maxHp"> & { maxHp?: number }> }
   | { type: "HIT_ENEMY"; name: string; damage: number }
+  | { type: "DEFEAT"; name: string; how: "surrendered" | "unconscious" | "fled" | "dead" | "other" }
   | { type: "NEXT_ROUND" }
   | { type: "PARLEY"; npc: string } // combat -> dialogue (surrender, bargain, talk down)
   | { type: "END_COMBAT"; outcome: "won" | "fled" | "resolved" }
@@ -41,7 +42,7 @@ const ALLOWED: Record<ModeKind, ReadonlyArray<GameEvent["type"]>> = {
   creation: ["BEGIN"],
   explore: ["TALK", "START_COMBAT", "DIE"],
   dialogue: ["END_TALK", "TALK", "START_COMBAT", "DIE"],
-  combat: ["HIT_ENEMY", "NEXT_ROUND", "PARLEY", "END_COMBAT", "DIE"],
+  combat: ["HIT_ENEMY", "DEFEAT", "NEXT_ROUND", "PARLEY", "END_COMBAT", "DIE"],
   dead: ["RESTORE"],
 };
 
@@ -75,16 +76,19 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
       }));
       return { kind: "combat", enemies, round: 1 };
     }
-    case "HIT_ENEMY": {
+    case "HIT_ENEMY":
+    case "DEFEAT": {
       const m = mode as Extract<Mode, { kind: "combat" }>;
-      const target = m.enemies.find((e) => e.name.toLowerCase() === ev.name.toLowerCase());
+      const target = m.enemies.find((e) => e.name.toLowerCase() === String(ev.name).toLowerCase());
       if (!target) {
         throw new TransitionError(
           `No enemy named "${ev.name}". Enemies: ${m.enemies.map((e) => e.name).join(", ")}`,
         );
       }
+      // DEFEAT takes an enemy out of the fight regardless of hp.
+      const dmg = ev.type === "DEFEAT" ? Infinity : ev.damage;
       const enemies = m.enemies
-        .map((e) => (e === target ? { ...e, hp: e.hp - ev.damage } : e))
+        .map((e) => (e === target ? { ...e, hp: e.hp - dmg } : e))
         .filter((e) => e.hp > 0);
       // Last enemy down ends the fight automatically.
       if (enemies.length === 0) return { kind: "explore" };
@@ -113,7 +117,7 @@ export function modeGuidance(mode: Mode): string {
     case "dialogue":
       return `DIALOGUE with the NPC in ${mode.npc}. Voice them per their file: wants, fears, secrets, how they talk. They remember past conversations (their ## Memory section) — append what happened. END_TALK when the conversation ends.`;
     case "combat":
-      return `COMBAT round ${mode.round}. Enemies: ${mode.enemies.map((e) => `${e.name} ${e.hp}/${e.maxHp}hp threat${e.threat}${e.notes ? ` (${e.notes})` : ""}`).join("; ")}. Resolve the player's action with check(); enemies act back (damage() on a miss/consequence). Use HIT_ENEMY / NEXT_ROUND. Reward clever environmental play, allow PARLEY or fleeing (END_COMBAT outcome 'fled'). Keep it fast and visceral.`;
+      return `COMBAT round ${mode.round}. Enemies: ${mode.enemies.map((e) => `${e.name} ${e.hp}/${e.maxHp}hp threat${e.threat}${e.notes ? ` (${e.notes})` : ""}`).join("; ")}. Resolve the player's action with check(); enemies act back (damage() on a miss/consequence). Use HIT_ENEMY / NEXT_ROUND. The state is the truth: if your narration takes an enemy out of the fight (knocked out, surrenders, flees, broken), send DEFEAT{name, how} in the same turn — never narrate "he's done" while they still stand in the state. Badly hurt enemies (≤ a quarter hp) usually break and surrender or run instead of fighting to the death. Reward clever environmental play, allow PARLEY or fleeing (END_COMBAT outcome 'fled'). Keep it fast and visceral.`;
     case "dead":
       return `FLATLINED (${mode.cause}). If the player wants to continue: they wake in a Halden-Ito Restore clinic vat as a backup — call restore() (it handles debt and memory loss) and narrate the eerie awakening. Otherwise give them a short epitaph.`;
   }
