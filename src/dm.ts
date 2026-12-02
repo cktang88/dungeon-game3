@@ -18,8 +18,9 @@ import { runCode } from "./sandbox.js";
 import { clockString, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
-export const MODEL = process.env.DM_MODEL ?? "claude-haiku-5-5";
-const EFFORT = (process.env.DM_EFFORT ?? "medium") as "low" | "medium" | "high";
+import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
+import { referee, verdictHint, type RefereeVerdict } from "./referee.js";
+export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
 
@@ -30,7 +31,9 @@ const TOOLS: Anthropic.Tool[] = [
     name: "run_code",
     description:
       "Run JavaScript (async function body) against the game API described in the system prompt: world files (read/grep/write/append/patch/ls/section), player, dice and checks, inventory, movement, clues, clock and the game-mode state machine (send). Returns console.log output, the returned value, and a one-line state summary — or the error.",
-    eager_input_streaming: true,
+    // Stream large code inputs as they're generated - direct API only; leave
+    // it off through a proxy that may not pass the field through.
+    ...(PROVIDER === "anthropic" ? { eager_input_streaming: true } : {}),
     input_schema: {
       type: "object",
       properties: {
@@ -45,13 +48,15 @@ const TOOLS: Anthropic.Tool[] = [
 export interface TurnHooks {
   onText(delta: string): void;
   onCode?(code: string, ok: boolean, output: string): void;
+  onReferee?(v: RefereeVerdict): void;
 }
 
 export class DungeonMaster {
   constructor(
     private world: World,
     private state: GameState,
-    private client: Pick<Anthropic, "messages"> = new Anthropic(),
+    private client: Pick<Anthropic, "messages"> = makeClient(),
+    private judge: typeof referee = referee,
   ) {}
 
   /** Context the DM needs every turn; everything else it greps for. */
@@ -94,11 +99,36 @@ export class DungeonMaster {
       .join("\n\n");
   }
 
+  /** Ask the Jev referee for a structured read of the action (null if off/failed). */
+  private async refereeHints(playerInput: string): Promise<RefereeVerdict | null> {
+    if (playerInput.startsWith("[")) return null; // system-injected turns (cold open)
+    const s = this.state;
+    const p = s.player;
+    const loc = this.world.read(p.location) ?? "";
+    const name = /^name:\s*(.+)$/m.exec(loc)?.[1] ?? p.location;
+    const text = loc.replace(/^---[\s\S]*?---/, "").split("\n## Secrets")[0].trim();
+    return this.judge(playerInput, {
+      mode: s.mode.kind,
+      locationName: name,
+      locationText: text,
+      inventory: p.inventory.map((i) => `${i.qty}x ${i.name}`),
+      cyberware: p.cyberware,
+      conditions: p.conditions,
+      lastNarration: s.recent.at(-1)?.dm ?? "",
+    });
+  }
+
   async turn(playerInput: string, hooks: TurnHooks): Promise<string> {
+    const verdict = await this.refereeHints(playerInput);
+    if (verdict) hooks.onReferee?.(verdict);
+    const hint = verdict ? verdictHint(verdict) : "";
+    const refereeBlock = hint
+      ? `\n\n<referee model="jev">\nA fast classifier's read of this action. Advisory: you make the final call, but don't hand out easy success where it flags risk or implausibility.\n${hint}\n</referee>`
+      : "";
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
-        content: `${this.sceneContext()}\n\n<player_action>\n${playerInput}\n</player_action>`,
+        content: `${this.sceneContext()}${refereeBlock}\n\n<player_action>\n${playerInput}\n</player_action>`,
       },
     ];
     let narration = "";
@@ -118,7 +148,7 @@ export class DungeonMaster {
         system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
         tools: TOOLS,
         tool_choice: lastStep ? { type: "none" } : { type: "auto" },
-        output_config: { effort: EFFORT },
+        ...(EFFORT === "none" ? {} : { output_config: { effort: EFFORT } }),
         messages,
       });
       let text = "";

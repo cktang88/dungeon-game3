@@ -1,0 +1,35 @@
+/**
+ * Provider config. Two ways to run the DM:
+ *   OPENROUTER_API_KEY  -> Haiku 5.5 through OpenRouter's Anthropic-compatible
+ *                          /v1/messages endpoint, plus Jev as the referee
+ *   ANTHROPIC_API_KEY   -> Haiku 5.5 direct from Anthropic (no referee unless
+ *                          OPENROUTER_API_KEY is also set)
+ * OpenRouter wins when both are set, unless DM_PROVIDER=anthropic.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+
+export const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY;
+
+export const PROVIDER: "openrouter" | "anthropic" =
+  process.env.DM_PROVIDER === "anthropic" || !OPENROUTER_KEY ? "anthropic" : "openrouter";
+
+export const MODEL =
+  process.env.DM_MODEL ?? (PROVIDER === "openrouter" ? "anthropic/claude-haiku-5.5" : "claude-haiku-5-5");
+
+/** "none" omits output_config entirely (if a proxy rejects it). */
+export const EFFORT = (process.env.DM_EFFORT ?? "medium") as "low" | "medium" | "high" | "none";
+
+export const REFEREE_MODEL = process.env.REFEREE_MODEL ?? "typesafe/jev-1.14";
+export const REFEREE_ENABLED = Boolean(OPENROUTER_KEY) && process.env.REFEREE !== "off";
+
+export function makeClient(): Anthropic {
+  if (PROVIDER === "openrouter") {
+    return new Anthropic({
+      baseURL: "https://openrouter.ai/api",
+      apiKey: null,
+      authToken: OPENROUTER_KEY,
+      defaultHeaders: { "X-Title": "Saltgrave" },
+    });
+  }
+  return new Anthropic();
+}

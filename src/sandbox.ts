@@ -86,6 +86,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return p.hp;
     },
     give(name: string, qty = 1, notes?: string) {
+      if (!(qty > 0)) throw new Error("give: qty must be > 0 (use take() to remove items)");
       const it = findItem(name);
       if (it) {
         it.qty += qty;
@@ -205,7 +206,8 @@ function sanitize(state: GameState) {
   if (!Array.isArray(p.inventory)) p.inventory = [];
   p.inventory = p.inventory
     .filter((i) => i && typeof i.name === "string")
-    .map((i) => ({ ...i, qty: Math.max(1, Math.round(num(i.qty, 1))) }));
+    .map((i) => ({ ...i, qty: Math.round(num(i.qty, 1)) }))
+    .filter((i) => i.qty > 0);
   for (const k of ["cyberware", "conditions"] as const) if (!Array.isArray(p[k])) p[k] = [];
   if (p.hp <= 0 && state.mode.kind !== "dead") state.mode = { kind: "dead", cause: "wounds" };
 }

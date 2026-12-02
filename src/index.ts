@@ -10,7 +10,8 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
-import { DungeonMaster, MODEL } from "./dm.js";
+import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
+import { DungeonMaster } from "./dm.js";
 import { clockString, loadState, newGame, saveState, type GameState } from "./state.js";
 import { World, copyDir } from "./world.js";
 
@@ -34,7 +35,8 @@ ${c.magenta("  ██      ██   ██ ██         ██    ██      
 ${c.cyan("  ███████ ███████ ██         ██    ██   ███ ██████  ███████ ██    ██ █████  ")}
 ${c.cyan("       ██ ██   ██ ██         ██    ██    ██ ██   ██ ██   ██  ██  ██  ██     ")}
 ${c.cyan("  ███████ ██   ██ ███████    ██     ██████  ██   ██ ██   ██   ████   ███████")}
-${c.dim("  a city built on a drowned city built on something older.   DM: " + MODEL)}
+${c.dim("  a city built on a drowned city built on something older.")}
+${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_MODEL : "off"}`)}
 `;
 
 const HELP = `${c.yellow("Type anything.")} Walk, talk, hack, steal, build, lie, dive deeper.
@@ -72,6 +74,9 @@ async function main() {
           streamed = true;
           process.stdout.write(c.cyan(d));
         },
+        onReferee: (v) => {
+          if (showCode) console.log(c.dim(`[referee ${v.ms}ms] intent=${v.intent} stat=${v.stat} risk=${v.risk?.toFixed(2)} dc=${v.suggestedDc} plaus=${v.plausibility?.toFixed(2)} dictating=${v.dictating?.toFixed(2)}`));
+        },
         onCode: (code, ok, out) => {
           if (!showCode) return void process.stdout.write(c.dim("·"));
           console.log(c.dim(`\n┌─ dm code ${ok ? "" : c.red("(error)")}\n${code}\n├─ result\n${out}\n└─`));
@@ -79,7 +84,7 @@ async function main() {
       });
     } catch (err) {
       if (err instanceof Anthropic.AuthenticationError) {
-        console.log(c.red("\nNo valid Anthropic credentials. Set ANTHROPIC_API_KEY (or run `ant auth login`)."));
+        console.log(c.red(`\nCredentials rejected by ${PROVIDER}. Check OPENROUTER_API_KEY / ANTHROPIC_API_KEY.`));
         process.exit(1);
       } else if (err instanceof Anthropic.RateLimitError) {
         console.log(c.red("\nRate limited — wait a moment and try again."));
@@ -89,7 +94,7 @@ async function main() {
         const msg = err instanceof Error ? err.message : String(err);
         console.log(c.red(`\n${msg}`));
         if (/authentication/i.test(msg)) {
-          console.log(c.red("Set ANTHROPIC_API_KEY (or run `ant auth login`) and start again."));
+          console.log(c.red("Set OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) and start again."));
           process.exit(1);
         }
       }
