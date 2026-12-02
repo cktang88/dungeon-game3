@@ -5,17 +5,13 @@
  *   npm start -- --save NAME  use another save slot
  *   npm start -- --debug      show the DM's code and results
  */
-import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
-import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { DungeonMaster } from "./dm.js";
-import { clockString, loadState, newGame, saveState, type GameState } from "./state.js";
-import { World, copyDir } from "./world.js";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { ROOT, hasSave, openGame } from "./game.js";
+import { clockString, tierOf } from "./state.js";
 const args = process.argv.slice(2);
 const saveName = args.includes("--save") ? args[args.indexOf("--save") + 1] : "default";
 const debug = args.includes("--debug");
@@ -35,32 +31,26 @@ ${c.magenta("  ██      ██   ██ ██         ██    ██      
 ${c.cyan("  ███████ ███████ ██         ██    ██   ███ ██████  ███████ ██    ██ █████  ")}
 ${c.cyan("       ██ ██   ██ ██         ██    ██    ██ ██   ██ ██   ██  ██  ██  ██     ")}
 ${c.cyan("  ███████ ██   ██ ███████    ██     ██████  ██   ██ ██   ██   ████   ███████")}
-${c.dim("  a city built on a drowned city built on something older.")}
+${c.dim("  2100. sixty years after the minds woke up. a city over a drowned city over something older.")}
 ${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_MODEL : "off"}`)}
 `;
 
-const HELP = `${c.yellow("Type anything.")} Walk, talk, hack, steal, build, lie, dive deeper.
-Commands: /sheet  /inv  /clues  /journal  /where  /save  /debug  /help  /quit`;
-
-function fresh(): GameState {
-  fs.rmSync(path.join(saveDir, "world"), { recursive: true, force: true });
-  copyDir(path.join(ROOT, "seed", "world"), path.join(saveDir, "world"));
-  const s = newGame();
-  saveState(saveDir, s);
-  return s;
-}
+const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the drowned city.
+Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /export  /debug  /help  /quit`;
 
 async function main() {
   console.log(BANNER);
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
-  let state = loadState(saveDir);
-  if (state) {
-    const a = (await rl.question(c.dim(`Save "${saveName}" found (${state.player.name || "unnamed"}, ${clockString(state.clock)}). Continue? [Y/n] `))).trim().toLowerCase();
-    if (a === "n" || a === "no") state = fresh();
-  } else state = fresh();
-
-  const world = new World(path.join(saveDir, "world"), path.join(ROOT, "lore"));
+  let freshStart = true;
+  if (hasSave(saveDir)) {
+    const peek = openGame(saveDir);
+    const a = (await rl.question(c.dim(`Save "${saveName}" found (${peek.state.player.name || "unnamed"}, ${clockString(peek.state.clock)}). Continue? [Y/n] `))).trim().toLowerCase();
+    peek.world.close();
+    freshStart = a === "n" || a === "no";
+  }
+  const game = openGame(saveDir, freshStart);
+  const { world, state } = game;
   const dm = new DungeonMaster(world, state);
   let showCode = debug;
   console.log(HELP + "\n");
@@ -101,18 +91,18 @@ async function main() {
     }
     if (!streamed) process.stdout.write(c.dim("(silence)"));
     process.stdout.write("\n\n");
-    saveState(saveDir, state!);
+    game.save();
   };
 
   if (state.turn === 0) {
     await play(
-      "[New game. Open with a short, atmospheric cold open: rain, a clinic recovery bay at night, a feeling of something missing. Then, in character as a voice or a screen in the scene, ask who the player is.]",
+      "[New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.]",
     );
   }
 
   while (true) {
     const p = state.player;
-    const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ¢${p.credits} [${state.mode.kind}] › `);
+    const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm === "manifold" ? "◇" : ""}[${state.mode.kind}] › `);
     let line: string;
     try {
       line = (await rl.question(prompt)).trim();
@@ -124,7 +114,22 @@ async function main() {
       const cmd = line.slice(1).split(/\s+/)[0].toLowerCase();
       if (cmd === "quit" || cmd === "exit") break;
       if (cmd === "help") console.log(HELP);
-      else if (cmd === "save") (saveState(saveDir, state), console.log(c.dim(`saved to ${saveDir}`)));
+      else if (cmd === "save") (game.save(), console.log(c.dim(`saved to ${saveDir}`)));
+      else if (cmd === "status") {
+        const t = tierOf(p.renown);
+        console.log(c.dim([
+          `${p.name || "?"} — ${p.occupation ? `${p.occupation.title} (${p.occupation.employer}, rank ${p.occupation.rank}, ${p.occupation.wage} cyc/day)` : "no occupation"}`,
+          `renown ${p.renown}: ${t.name} — ${t.reach}`,
+          `cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""} · covenant ${p.covenant} · realm ${p.realm} · ${clockString(state.clock)}`,
+          `frontier: depth ${p.frontier.depth}, Manifold M${p.frontier.layer}`,
+          p.assets.length ? `assets: ${p.assets.map((a) => `${a.name} (${a.income >= 0 ? "+" : ""}${a.income}/day)`).join(", ")}` : "assets: none",
+          Object.keys(p.heat).length ? `heat: ${Object.entries(p.heat).map(([k, v]) => `${k} ${v}`).join(", ")}` : "heat: none",
+          `world: ${world.count()} places, people and things`,
+        ].join("\n")));
+      }
+      else if (cmd === "codex") console.log(c.dim((world.read("codex.md") ?? "").split("\n").slice(-25).join("\n") || "  nothing yet"));
+      else if (cmd === "threads") console.log(state.sim.threads.filter((t) => t.known).map((t) => `  ${c.magenta(t.title)} [${t.status}] ${t.beats.at(-1) ?? ""}`).join("\n") || c.dim("  none yet"));
+      else if (cmd === "export") console.log(c.dim(`exported ${world.exportDir(path.join(saveDir, "export"))} documents to ${path.join(saveDir, "export")}`));
       else if (cmd === "debug") (showCode = !showCode, console.log(c.dim(`dm code ${showCode ? "visible" : "hidden"}`)));
       else if (cmd === "sheet") console.log(c.dim(JSON.stringify({ ...p, clues: Object.keys(p.clues), mode: state.mode, time: clockString(state.clock) }, null, 2)));
       else if (cmd === "inv") console.log(p.inventory.length ? p.inventory.map((i) => `  ${i.qty}× ${i.name}${i.notes ? c.dim(" — " + i.notes) : ""}`).join("\n") : c.dim("  pockets empty"));
@@ -136,8 +141,9 @@ async function main() {
     }
     await play(line);
   }
-  saveState(saveDir, state);
+  game.save();
   rl.close();
+  world.close();
   console.log(c.dim("Signal lost. Progress saved."));
 }
 

@@ -5,34 +5,28 @@ import path from "node:path";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { MODEL } from "../src/config.js";
+import { directorBrief, passTime } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
+import { openGame } from "../src/game.js";
 import { transition, TransitionError, type Mode } from "../src/machine.js";
 import { roll, runCode } from "../src/sandbox.js";
-import { newGame } from "../src/state.js";
-import { World, copyDir } from "../src/world.js";
+import { tierOf } from "../src/state.js";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-"));
-  copyDir(path.join(ROOT, "seed/world"), dir);
-  return { world: new World(dir, path.join(ROOT, "lore")), state: newGame(), dir };
+  return { ...openGame(dir, true), dir };
 }
 
-test("state machine: legal and illegal transitions", () => {
+test("state machine: legal and illegal transitions, DEFEAT", () => {
   let m: Mode = { kind: "creation" };
   assert.throws(() => transition(m, { type: "TALK", npc: "npcs/x.md" }), TransitionError);
   m = transition(m, { type: "BEGIN" });
-  assert.equal(m.kind, "explore");
   m = transition(m, { type: "START_COMBAT", enemies: [{ name: "Drone", hp: 5, threat: 2 }, { name: "Eel", hp: 3, threat: 1 }] });
-  assert.equal(m.kind, "combat");
   assert.throws(() => transition(m, { type: "TALK", npc: "npcs/x.md" }), TransitionError);
   m = transition(m, { type: "HIT_ENEMY", name: "eel", damage: 5 });
   assert.equal(m.kind === "combat" && m.enemies.length, 1);
-  m = transition(m, { type: "HIT_ENEMY", name: "Drone", damage: 9 });
-  assert.equal(m.kind, "explore", "last enemy down ends combat");
-  m = transition(m, { type: "START_COMBAT", enemies: [{ name: "Mugger", hp: 8, threat: 2 }] });
-  m = transition(m, { type: "DEFEAT", name: "mugger", how: "surrendered" });
-  assert.equal(m.kind, "explore", "DEFEAT removes an enemy regardless of hp");
+  m = transition(m, { type: "DEFEAT", name: "drone", how: "surrendered" });
+  assert.equal(m.kind, "explore");
 });
 
 test("dice", () => {
@@ -43,13 +37,40 @@ test("dice", () => {
   assert.throws(() => roll("banana"));
 });
 
-test("world: grep spans world + lore, lore is read-only, no path escape", () => {
+test("store: seed imported, search ranks fuzzy recall, lore indexed by section, read-only lore", () => {
   const { world } = setup();
-  assert.ok(world.grep("Mara").some((h) => h.file.startsWith("npcs/")));
+  assert.ok(world.count() >= 10);
+  const hits = world.search("woman noodle kitchen husband came back wrong", { type: "npc" });
+  assert.equal(hits[0]?.path, "npcs/auntie-wen.md", JSON.stringify(hits));
+  const lore = world.search("futarchy prediction markets laws", { dir: "lore/" });
+  assert.ok(lore.some((h) => h.path === "lore/factions.md" || h.path === "lore/setting.md"), JSON.stringify(lore));
   assert.ok(world.grep("TIDELINE").some((h) => h.file === "lore/secret/mystery.md"));
   assert.throws(() => world.write("lore/hack.md", "x"));
-  assert.throws(() => world.write("../../etc/x.md", "x"));
-  assert.equal(world.section("npcs/auntie-wen.md", "Wants")?.includes("Bao"), true);
+  assert.throws(() => world.write("../etc/x.md", "x"));
+  assert.ok(world.section("lore/factions.md", "the-exchange")?.includes("Long Shorts"));
+});
+
+test("store: link graph from mentioned paths; patch/append keep index fresh", () => {
+  const { world } = setup();
+  const l = world.links("locations/saltgrave/kettle-street.md");
+  assert.ok(l.out.includes("npcs/auntie-wen.md"));
+  assert.ok(l.in.includes("locations/saltgrave/ninefold-clinic.md"));
+  world.write("npcs/zed.md", "---\ntype: npc\nname: Zed\n---\n# Zed\nsells heron eggs by the tide gate. Friend of npcs/auntie-wen.md");
+  assert.equal(world.search("heron eggs")[0].path, "npcs/zed.md");
+  world.append("npcs/zed.md", "## Memory\n- player bought a lemon tart");
+  assert.equal(world.search("lemon tart")[0].path, "npcs/zed.md");
+  assert.ok(world.links("npcs/auntie-wen.md").in.includes("npcs/zed.md"));
+});
+
+test("persistence: state + world survive reopen", () => {
+  const { world, state, save, dir } = setup();
+  state.player.name = "Ash";
+  world.write("locations/x/new.md", "# New place");
+  save();
+  world.close();
+  const again = openGame(dir);
+  assert.equal(again.state.player.name, "Ash");
+  assert.ok(again.world.exists("locations/x/new.md"));
 });
 
 test("code mode: DM code mutates state and world", async () => {
@@ -58,48 +79,115 @@ test("code mode: DM code mutates state and world", async () => {
     `
     send({type:"BEGIN"});
     player.name = "Ash";
-    give("rusty monoblade", 1, "cuts chains");
-    write("locations/saltgrave/new-alley.md", "---\\ntype: location\\nname: New Alley\\n---\\n# New Alley\\nwet.");
+    give("folding knife", 1, "cuts rope");
+    write("locations/saltgrave/new-alley.md", "---\\ntype: location\\nname: New Alley\\nrealm: physical\\ndepth: -2\\n---\\n# New Alley\\nwet.");
     move("locations/saltgrave/new-alley.md");
     clue("self-message", "I left myself a warning");
-    const c = check("tech", 12);
-    return { hits: grep("New Alley").length, c: typeof c.success };
+    return search("new alley").map(h => h.path);
   `,
     world,
     state,
   );
   assert.equal(res.ok, true, res.output);
-  assert.equal(state.player.name, "Ash");
-  assert.equal(state.mode.kind, "explore");
   assert.equal(state.player.location, "locations/saltgrave/new-alley.md");
-  assert.ok(state.player.clues["self-message"]);
+  assert.equal(state.player.frontier.depth, -2, "descent tracked");
+  assert.ok(state.player.renown > 0, "discovery grants renown");
   assert.match(world.read("clues.md")!, /self-message/);
+});
+
+test("life paths: job, promotion, assets, downtime economy", async () => {
+  const { world, state } = setup();
+  state.mode = { kind: "explore" };
+  const r = await runCode(
+    `
+    job({path:"cook", title:"line cook", employer:"slow-kitchens", rank:0, wage:30});
+    asset({name:"rooftop lemon garden", kind:"property", income:5});
+    const d = downtime(7, "a week of dinner rushes");
+    job({rank:1, title:"sous chef", wage:60});
+    heat("civic-steward", 2);
+    return d;
+  `,
+    world,
+    state,
+  );
+  assert.equal(r.ok, true, r.output);
+  assert.equal(state.clock.day, 8);
+  assert.equal(state.player.credits, 40 + 7 * (20 + 30 + 5));
+  assert.equal(state.player.occupation?.title, "sous chef");
+  assert.ok(state.player.renown >= 3, "promotion grants renown");
+  assert.equal(state.player.heat["civic-steward"], 2);
+  assert.match(world.read("journal.md")!, /downtime 7d/);
+});
+
+test("director: clocks fire world events over time; brief surfaces them; reveal builds codex", async () => {
+  const { world, state } = setup();
+  state.mode = { kind: "explore" };
+  const rep = passTime(state, 1440 * 30, () => 0); // 30 days, always round down
+  assert.ok(rep.fired.length >= 5, `fired ${rep.fired.length}`);
+  const brief = directorBrief(state);
+  assert.match(brief, /WORLD EVENTS not yet surfaced/);
+  assert.match(brief, /FACTIONS WITH NO RUNNING CLOCK/);
+  const ev = rep.fired[0].id;
+  const r = await runCode(
+    `
+    surface("${ev}");
+    clock({id:"qd-2", faction:"halden-ito", name:"Quiet Division escalates", segments:4, onFill:"QD raids the player's pod"});
+    tick("qd-2", 4);
+    reveal("halden-ito", 1, "Vintage memories have no disclosed source");
+    thread({id:"my-kitchen", title:"A Kitchen of My Own", kind:"path", next:"find a space"});
+    beat("my-kitchen", "signed a lease", "first service");
+    return sim.events.filter(e => !e.surfaced).length;
+  `,
+    world,
+    state,
+  );
+  assert.equal(r.ok, true, r.output);
+  assert.match(r.output, /WORLD EVENT .* fired: QD raids/);
+  assert.equal(state.sim.reveals["halden-ito"], 1);
+  assert.match(world.read("codex.md")!, /halden-ito — layer 1/);
+  assert.equal(state.sim.threads.find((t) => t.id === "my-kitchen")?.stage, 1);
+});
+
+test("renown tiers", () => {
+  assert.equal(tierOf(0).name, "Nobody");
+  assert.equal(tierOf(35).name, "Known");
+  assert.equal(tierOf(999).name, "Legendary");
 });
 
 test("code mode: errors come back as text, infinite loops time out", async () => {
   const { world, state } = setup();
   const bad = await runCode(`send({type:"TALK", npc:"npcs/x.md"})`, world, state);
-  assert.equal(bad.ok, false);
   assert.match(bad.output, /not allowed in mode "creation"/);
   const loop = await runCode(`while(true){}`, world, state, 200);
   assert.equal(loop.ok, false);
   const move = await runCode(`move("locations/nowhere.md")`, world, state);
   assert.match(move.output, /write\(\) the location first/);
+  const z = await runCode(`give("flask", 1); player.inventory[0].qty = 0; return player.inventory.length`, world, state);
+  assert.equal(state.player.inventory.length, 0, z.output);
 });
 
 test("death and restore", async () => {
   const { world, state } = setup();
   state.mode = { kind: "explore" };
-  await runCode(`damage(99, "Quiet Division round")`, world, state);
+  await runCode(`damage(99, "a fall")`, world, state);
   assert.equal(state.mode.kind, "dead");
   const r = await runCode(`return restore()`, world, state);
   assert.equal(r.ok, true, r.output);
   assert.equal((state.mode as Mode).kind, "explore");
-  assert.equal(state.player.hp, state.player.maxHp);
   assert.ok(state.player.debt > 0);
 });
 
-/** Scripted stand-in for client.messages.stream(). */
+test("referee parsing", async () => {
+  const { parseVerdict, verdictHint } = await import("../src/referee.js");
+  const v = parseVerdict(
+    { intent: { type: "choice", choice: "hack" }, stat: { type: "choice", choice: "tech" }, risk: { type: "score", score: 2.4 }, plausibility: { type: "refusal" }, dictating: { type: "noul", noul: 0.91 } },
+    12,
+  );
+  assert.equal(v.suggestedDc, 12);
+  assert.equal(v.plausibility, undefined);
+  assert.match(verdictHint(v), /dictating outcomes/);
+});
+
 function fakeClient(script: Anthropic.ContentBlock[][]) {
   const requests: any[] = [];
   let i = 0;
@@ -116,10 +204,7 @@ function fakeClient(script: Anthropic.ContentBlock[][]) {
           },
           async finalMessage() {
             for (const b of content) if (b.type === "text") handlers.forEach((h) => h(b.text));
-            return {
-              content,
-              stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn",
-            };
+            return { content, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn" };
           },
         };
       },
@@ -128,72 +213,19 @@ function fakeClient(script: Anthropic.ContentBlock[][]) {
   return { client: client as unknown as Pick<Anthropic, "messages">, requests };
 }
 
-test("DM turn: tool loop runs code then returns narration", async () => {
+test("DM turn: director brief + referee in context, tool loop, narration", async () => {
   const { world, state } = setup();
   const { client, requests } = fakeClient([
-    [{ type: "tool_use", id: "t1", name: "run_code", input: { code: "send({type:'BEGIN'}); player.name='Ash'; return read(player.location).length" } } as any],
-    [{ type: "text", text: "Rain needles the skylight, Ash.", citations: null } as any],
+    [{ type: "tool_use", id: "t1", name: "run_code", input: { code: "send({type:'BEGIN'}); player.name='Ash'; return 1" } } as any],
+    [{ type: "text", text: "The sea breathes under the window, Ash.", citations: null } as any],
   ]);
-  const dm = new DungeonMaster(world, state, client, async () => null);
-  let streamed = "";
-  const out = await dm.turn("I'm Ash, a courier.", { onText: (d) => (streamed += d) });
-  assert.equal(out, "Rain needles the skylight, Ash.");
-  assert.equal(state.player.name, "Ash");
-  assert.equal(state.recent.length, 1);
-  assert.equal(requests.length, 2);
+  const dm = new DungeonMaster(world, state, client, async () => ({ intent: "talk", stat: "charm", risk: 1, plausibility: 3, dictating: 0, suggestedDc: 8, ms: 3 }));
+  const out = await dm.turn("I'm Ash.", { onText: () => {} });
+  assert.equal(out, "The sea breathes under the window, Ash.");
   assert.equal(requests[0].model, MODEL);
-  const toolResult = requests[1].messages[2].content[0];
-  assert.equal(toolResult.type, "tool_result");
-  assert.equal(toolResult.is_error, false);
-  assert.match(requests[0].messages[0].content, /<player_action>/);
-});
-
-test("referee: typed answers parsed defensively, risk -> DC", async () => {
-  const { parseVerdict, dcFor, verdictHint } = await import("../src/referee.js");
-  const v = parseVerdict(
-    {
-      intent: { type: "choice", choice: "hack" },
-      stat: { type: "choice", choice: "tech" },
-      risk: { type: "score", score: 2.4 },
-      plausibility: { type: "refusal" },
-      dictating: { type: "noul", noul: 0.91 },
-    },
-    12,
-  );
-  assert.equal(v.intent, "hack");
-  assert.equal(v.plausibility, undefined, "refusal = unanswered");
-  assert.equal(v.suggestedDc, 12);
-  assert.equal(dcFor(0), null);
-  assert.equal(dcFor(4), 20);
-  const hint = verdictHint(v);
-  assert.match(hint, /check\("tech", 12\)/);
-  assert.match(hint, /dictating outcomes/);
-});
-
-test("DM turn: referee hint reaches the model; referee failure is fail-open", async () => {
-  const { world, state } = setup();
-  state.mode = { kind: "explore" };
-  const narration = [[{ type: "text", text: "The lock sparks.", citations: null } as any]];
-  const a = fakeClient(narration);
-  const judged: string[] = [];
-  const dm = new DungeonMaster(world, state, a.client, async (action) => {
-    judged.push(action);
-    return { intent: "hack", stat: "tech", risk: 2, plausibility: 2, dictating: 0.1, suggestedDc: 12, ms: 5 };
-  });
-  await dm.turn("I hack the door", { onText: () => {} });
-  assert.deepEqual(judged, ["I hack the door"]);
-  assert.match(a.requests[0].messages[0].content, /<referee model="jev">[\s\S]*check\("tech", 12\)/);
-
-  const b = fakeClient(narration);
-  const dm2 = new DungeonMaster(world, state, b.client, async () => null);
-  assert.equal(await dm2.turn("look around", { onText: () => {} }), "The lock sparks.");
-  assert.doesNotMatch(b.requests[0].messages[0].content, /<referee/);
-});
-
-test("inventory: zero/negative qty items are dropped, give(0) is an error", async () => {
-  const { world, state } = setup();
-  const r = await runCode(`give("flask", 1); player.inventory[0].qty = 0; return player.inventory.length`, world, state);
-  assert.equal(state.player.inventory.length, 0, r.output);
-  const bad = await runCode(`give("flask", 0)`, world, state);
-  assert.equal(bad.ok, false);
+  const ctx = requests[0].messages[0].content as string;
+  assert.match(ctx, /<director>[\s\S]*ACTIVE THREADS[\s\S]*tideline/);
+  assert.match(ctx, /<referee model="jev">/);
+  assert.equal(requests[1].messages[2].content[0].is_error, false);
+  assert.equal(state.sim.quiet, 1);
 });

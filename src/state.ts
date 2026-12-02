@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { Mode } from "./machine.js";
 
 export const STATS = ["body", "reflex", "tech", "wits", "nerve", "charm"] as const;
@@ -8,7 +6,24 @@ export type Stat = (typeof STATS)[number];
 export interface Item {
   name: string;
   qty: number;
-  notes?: string; // what it does, how it was made, quirks
+  notes?: string;
+}
+
+/** A life path in progress (see lore/lifepaths.md). */
+export interface Occupation {
+  path: string; // cook, cop, gangster, scientist, ... or invented
+  title: string; // "line cook", "Deputy Marshal"
+  employer: string; // faction id or entity path
+  rank: number; // 0-5
+  wage: number; // cycles per day
+}
+
+/** Anything that earns (or costs) per day: a kitchen, a crew, a shard, delegations. */
+export interface Asset {
+  name: string;
+  kind: string; // business, property, shard, crew, delegations, contract, investment...
+  income: number; // cycles per day (negative = upkeep)
+  notes?: string;
 }
 
 export interface Player {
@@ -16,76 +31,111 @@ export interface Player {
   background: string;
   hp: number;
   maxHp: number;
-  credits: number;
-  debt: number; // owed to Halden-Ito — mostly from Restore respawns
+  credits: number; // "cycles" in fiction
+  debt: number;
   stats: Record<Stat, number>;
-  location: string; // world path of current location file
+  location: string;
+  realm: "physical" | "manifold";
+  covenant: string; // faction id of primary Covenant
+  occupation: Occupation | null;
+  assets: Asset[];
   inventory: Item[];
-  cyberware: string[];
-  conditions: string[]; // bleeding, wanted by Tidewardens, hungover, echo-haunted...
-  reputation: Record<string, number>; // faction -> -3..+3
-  clues: Record<string, string>; // clue id -> what the player learned
-  flags: Record<string, unknown>; // free-form story state
-  restores: number; // how many times they've been respawned from backup
+  augments: string[]; // body mods, familiar, interfaces
+  conditions: string[];
+  reputation: Record<string, number>; // faction id -> -3..3
+  heat: Record<string, number>; // jurisdiction/faction -> 0..5 law/enemy attention
+  renown: number; // overall standing; tiers in RENOWN_TIERS
+  frontier: { depth: number; layer: number }; // deepest physical depth (<=0), furthest Manifold layer (>=0)
+  clues: Record<string, string>;
+  flags: Record<string, unknown>;
+  restores: number;
 }
 
+/** A faction's progress track. When filled, its event happens in the world. */
 export interface Clock {
+  id: string;
+  faction: string;
+  name: string;
+  segments: number;
+  filled: number;
+  perDay: number; // expected ticks per in-game day (Director rolls)
+  visibility: "hidden" | "rumored" | "known";
+  onFill: string; // what happens when it fills
+  done?: boolean;
+}
+
+/** An ongoing story line: the spine (mystery), faction conflicts, the player's own arcs. */
+export interface Thread {
+  id: string;
+  title: string;
+  kind: "spine" | "faction" | "personal" | "path";
+  status: "active" | "dormant" | "resolved" | "failed";
+  stage: number;
+  next: string; // the next beat that could happen
+  beats: string[]; // what has happened so far
+  involves: string[]; // faction ids / entity paths
+  known: boolean; // does the player know this thread exists?
+  lastTurn: number;
+}
+
+export interface WorldEvent {
+  id: string;
+  when: string;
+  source: string; // clock id, faction, or "dm"
+  text: string;
+  surfaced: boolean; // has the player encountered it (news, rumor, scene)?
+}
+
+export interface Sim {
+  clocks: Clock[];
+  threads: Thread[];
+  events: WorldEvent[];
+  tension: number; // 0-10 pacing meter
+  quiet: number; // turns since something pushed back
+  reveals: Record<string, number>; // faction id -> deepest layer revealed (0-3)
+  nextId: number;
+}
+
+export interface GameTime {
   day: number;
-  minute: number; // minutes since midnight
+  minute: number;
 }
 
 export interface GameState {
-  version: 1;
+  version: 2;
   player: Player;
   mode: Mode;
-  clock: Clock;
+  clock: GameTime;
   turn: number;
-  /** Plain-text recent exchanges, fed back each turn (older ones live in journal.md). */
+  sim: Sim;
   recent: Array<{ player: string; dm: string }>;
 }
 
-export function newGame(): GameState {
-  return {
-    version: 1,
-    player: {
-      name: "",
-      background: "",
-      hp: 10,
-      maxHp: 10,
-      credits: 40,
-      debt: 0,
-      stats: { body: 1, reflex: 1, tech: 1, wits: 1, nerve: 1, charm: 1 },
-      location: "locations/saltgrave/ninefold-clinic.md",
-      inventory: [],
-      cyberware: ["Halden-Ito cortical jack (standard)", "retinal HUD (cheap, ad-supported)"],
-      conditions: ["three days missing from memory"],
-      reputation: { "halden-ito": 0, tidewardens: 0, "lantern-saints": 0, "static-kids": 0, "drowned-parish": 0 },
-      clues: {},
-      flags: {},
-      restores: 0,
-    },
-    mode: { kind: "creation" },
-    clock: { day: 1, minute: 23 * 60 + 40 },
-    turn: 0,
-    recent: [],
-  };
+export const RENOWN_TIERS = [
+  { min: 0, name: "Nobody", reach: "your street, your friends" },
+  { min: 10, name: "Local", reach: "your district knows your name; small favors, small enemies" },
+  { min: 30, name: "Known", reach: "factions notice you; doors in the Spires and the Commons open; rivals appear" },
+  { min: 70, name: "Notable", reach: "faction leaders deal with you; a Mind may take an interest; the news covers you" },
+  { min: 150, name: "Powerful", reach: "you move Covenant politics; Minds negotiate with you; armies of forks or crews follow" },
+  { min: 300, name: "Legendary", reach: "you can change what Saltgrave is; the Accord itself is in play" },
+] as const;
+
+export function tierOf(renown: number) {
+  let t = 0;
+  RENOWN_TIERS.forEach((x, i) => {
+    if (renown >= x.min) t = i;
+  });
+  return { tier: t, ...RENOWN_TIERS[t] };
 }
 
-export function clockString(c: Clock): string {
+export const FACTIONS = [
+  "civic-steward", "halden-ito", "the-exchange", "liquid-ward", "tidewardens", "lantern-compact", "the-unforked",
+  "drowned-parish", "accord-registry", "accord-marshals", "slow-kitchens", "the-lyceum", "house-vey", "quiet-hands",
+  "cartographers-lodge",
+] as const;
+
+export function clockString(c: GameTime): string {
   const h = Math.floor(c.minute / 60);
   const m = c.minute % 60;
   return `Day ${c.day}, ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-export function saveState(dir: string, state: GameState): void {
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, "state.json.tmp");
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-  fs.renameSync(tmp, path.join(dir, "state.json"));
-}
-
-export function loadState(dir: string): GameState | null {
-  const f = path.join(dir, "state.json");
-  if (!fs.existsSync(f)) return null;
-  return JSON.parse(fs.readFileSync(f, "utf8")) as GameState;
 }

@@ -1,148 +1,362 @@
 /**
- * The world is a directory of markdown files — one file per place, person,
- * item, faction or secret. Nothing is loaded into the model's context unless
- * the DM greps or reads for it, so the world can grow without bound while each
- * turn's prompt stays small ("infinite state").
+ * World store: SQLite (node:sqlite) + FTS5.
  *
- * Two roots are visible to the DM through one virtual namespace:
- *   lore/...   read-only design bible (setting, bestiary, the hidden mystery)
- *   anything else -> this save's mutable world directory
+ * Every entity (place, person, org, item, event, thread...) is a markdown
+ * document with YAML-ish frontmatter: the format the model reads and writes
+ * most naturally. Under the hood each save is ONE sqlite file:
+ *   entities  path -> markdown body + extracted metadata (type, name, realm, depth, faction, tags)
+ *   fts       BM25-ranked full-text index (porter stemming) over entities + lore sections
+ *   links     graph edges: any `npcs/x.md`-style path mentioned in a body
+ *   kv        game state JSON
+ *
+ * Why: in a 10k-document retrieval experiment (scripts/, see README),
+ * a single DM-written grep regex found the right document first only 64% of
+ * the time; FTS5 BM25 got 97% at ~1ms/query. Embeddings tied FTS5 at 25x the
+ * latency plus an external API, so they're not used (yet).
+ *
+ * Lore (the design bible) stays as markdown files on disk, read-only, and is
+ * indexed per `## section` on open so search() can land on the right section.
  */
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
+
+// node:sqlite prints an ExperimentalWarning on load; keep the game screen clean.
+const origEmit = process.emitWarning;
+process.emitWarning = ((w: string | Error, ...rest: unknown[]) => {
+  if (String(typeof w === "string" ? w : w.message).includes("SQLite")) return;
+  return (origEmit as (...a: unknown[]) => void).call(process, w, ...rest);
+}) as typeof process.emitWarning;
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+type DB = InstanceType<typeof DatabaseSync>;
 
 export interface GrepHit {
   file: string;
   line: number;
   text: string;
 }
-
 export interface GrepOptions {
   dir?: string;
   ignoreCase?: boolean;
   max?: number;
 }
+export interface SearchHit {
+  path: string;
+  section?: string;
+  name?: string;
+  type?: string;
+  snippet: string;
+}
+export interface SearchOptions {
+  type?: string; // npc, location, faction, ...
+  dir?: string; // path prefix, e.g. "npcs/" or "lore/"
+  limit?: number;
+}
 
-const LORE_PREFIX = "lore/";
+const LORE = "lore/";
+const PATH_RE = /\b(?:locations|npcs|items|factions|orgs|events|threads|careers|shards|places|people)\/[\w\-./]+?\.md\b/g;
+
+export interface Meta {
+  type?: string;
+  name?: string;
+  realm?: string;
+  depth?: string;
+  faction?: string;
+  tags?: string;
+}
+
+/** Parse a `---` frontmatter block (flat key: value lines). */
+export function frontmatter(body: string): Meta {
+  const m = /^---\n([\s\S]*?)\n---/.exec(body);
+  const out: Record<string, string> = {};
+  if (m) {
+    for (const line of m[1].split("\n")) {
+      const kv = /^([A-Za-z_]+):\s*(.*)$/.exec(line);
+      if (kv) out[kv[1].toLowerCase()] = kv[2].trim();
+    }
+  }
+  if (!out.name) out.name = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? "";
+  return {
+    type: out.type,
+    name: out.name,
+    realm: out.realm,
+    depth: out.depth ?? out.layer,
+    faction: out.faction,
+    tags: (out.tags ?? "").replace(/[[\]]/g, ""),
+  };
+}
 
 export class World {
+  readonly db: DB;
+
   constructor(
-    readonly worldDir: string,
+    dbPath: string,
     readonly loreDir: string,
   ) {
-    fs.mkdirSync(worldDir, { recursive: true });
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec(`
+      pragma journal_mode = wal;
+      create table if not exists entities(
+        path text primary key, type text, name text, realm text, depth text, faction text, tags text,
+        body text not null, updated integer not null default 0);
+      create virtual table if not exists fts using fts5(
+        path unindexed, section unindexed, name, tags, body, tokenize = 'porter unicode61');
+      create table if not exists links(src text not null, dst text not null, primary key (src, dst));
+      create index if not exists links_dst on links(dst);
+      create table if not exists kv(k text primary key, v text not null);
+    `);
+    this.indexLore();
   }
 
-  /** Map a virtual path to a real one, refusing anything that escapes its root. */
-  private resolve(p: string, forWrite = false): string {
-    const clean = String(p).replace(/^\/+/, "");
-    const isLore = clean === "lore" || clean.startsWith(LORE_PREFIX);
-    if (isLore && forWrite) throw new Error("lore/ is read-only; write world files elsewhere");
-    const root = isLore ? this.loreDir : this.worldDir;
-    const rel = isLore ? clean.slice(LORE_PREFIX.length - 1).replace(/^\/+/, "") : clean;
-    const full = path.resolve(root, rel);
-    const back = path.relative(root, full);
-    if (back.startsWith("..") || path.isAbsolute(back)) throw new Error(`path escapes the world: ${p}`);
+  // ---- lore (read-only files, indexed per section) ----------------------
+  private indexLore() {
+    this.db.exec(`delete from fts where path like 'lore/%'`);
+    const ins = this.db.prepare("insert into fts(path, section, name, tags, body) values (?, ?, ?, '', ?)");
+    for (const file of walk(this.loreDir)) {
+      const rel = LORE + path.relative(this.loreDir, file).split(path.sep).join("/");
+      const text = fs.readFileSync(file, "utf8");
+      // chunk at ## and ### headings so hits point to a useful section
+      const parts = text.split(/\n(?=#{2,3} )/);
+      for (const part of parts) {
+        const heading = /^#{1,3}\s+(.+)$/m.exec(part)?.[1]?.trim() ?? "";
+        ins.run(rel, heading, heading, part);
+      }
+    }
+  }
+
+  private lorePath(p: string): string | null {
+    const clean = norm(p);
+    if (!clean.startsWith(LORE)) return null;
+    const full = path.resolve(this.loreDir, clean.slice(LORE.length));
+    const back = path.relative(this.loreDir, full);
+    if (back.startsWith("..") || path.isAbsolute(back)) throw new Error(`path escapes lore: ${p}`);
     return full;
   }
 
-  private toVirtual(full: string): string {
-    const inLore = path.relative(this.loreDir, full);
-    if (!inLore.startsWith("..") && !path.isAbsolute(inLore)) return LORE_PREFIX + inLore.split(path.sep).join("/");
-    return path.relative(this.worldDir, full).split(path.sep).join("/");
-  }
-
+  // ---- entities ---------------------------------------------------------
   exists(p: string): boolean {
-    return fs.existsSync(this.resolve(p));
+    const lp = this.lorePath(p);
+    if (lp) return fs.existsSync(lp);
+    return Boolean(this.db.prepare("select 1 from entities where path = ?").get(norm(p)));
   }
 
   read(p: string): string | null {
-    const f = this.resolve(p);
-    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) return null;
-    return fs.readFileSync(f, "utf8");
+    const lp = this.lorePath(p);
+    if (lp) return fs.existsSync(lp) && fs.statSync(lp).isFile() ? fs.readFileSync(lp, "utf8") : null;
+    const row = this.db.prepare("select body from entities where path = ?").get(norm(p)) as { body: string } | undefined;
+    return row?.body ?? null;
   }
 
   write(p: string, content: string): string {
-    const f = this.resolve(ensureMd(p), true);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, String(content).trimEnd() + "\n");
-    return this.toVirtual(f);
+    const key = this.writable(p);
+    const body = String(content).trimEnd() + "\n";
+    const meta = frontmatter(body);
+    this.db.exec("begin");
+    try {
+      this.db
+        .prepare(
+          `insert into entities(path, type, name, realm, depth, faction, tags, body, updated)
+           values (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+           on conflict(path) do update set type=excluded.type, name=excluded.name, realm=excluded.realm,
+             depth=excluded.depth, faction=excluded.faction, tags=excluded.tags, body=excluded.body, updated=excluded.updated`,
+        )
+        .run(key, meta.type ?? null, meta.name ?? null, meta.realm ?? null, meta.depth ?? null, meta.faction ?? null, meta.tags ?? null, body);
+      this.db.prepare("delete from fts where path = ?").run(key);
+      this.db.prepare("insert into fts(path, section, name, tags, body) values (?, '', ?, ?, ?)").run(key, meta.name ?? "", meta.tags ?? "", body);
+      this.db.prepare("delete from links where src = ?").run(key);
+      const ins = this.db.prepare("insert or ignore into links(src, dst) values (?, ?)");
+      for (const dst of new Set(body.match(PATH_RE) ?? [])) if (dst !== key) ins.run(key, dst);
+      this.db.exec("commit");
+    } catch (e) {
+      this.db.exec("rollback");
+      throw e;
+    }
+    return key;
   }
 
   append(p: string, text: string): string {
-    const f = this.resolve(ensureMd(p), true);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    const prefix = fs.existsSync(f) && !fs.readFileSync(f, "utf8").endsWith("\n") ? "\n" : "";
-    fs.appendFileSync(f, prefix + String(text).trimEnd() + "\n");
-    return this.toVirtual(f);
+    const key = this.writable(p);
+    const cur = this.read(key) ?? "";
+    return this.write(key, (cur ? cur.trimEnd() + "\n" : "") + String(text).trimEnd());
   }
 
-  /** Replace exactly one occurrence of `find` in a world file. */
+  /** Replace exactly one occurrence of `find`. */
   patch(p: string, find: string, replace: string): void {
-    const f = this.resolve(p, true);
-    if (!fs.existsSync(f)) throw new Error(`no such file: ${p}`);
-    const src = fs.readFileSync(f, "utf8");
+    const key = this.writable(p);
+    const src = this.read(key);
+    if (src === null) throw new Error(`no such file: ${p}`);
     const count = src.split(find).length - 1;
     if (count !== 1) throw new Error(`patch: expected exactly 1 match in ${p}, found ${count}`);
-    fs.writeFileSync(f, src.replace(find, () => replace));
+    this.write(key, src.replace(find, () => replace));
   }
 
-  /** List files under a directory (recursive), as virtual paths. */
+  remove(p: string): void {
+    const key = this.writable(p);
+    this.db.prepare("delete from entities where path = ?").run(key);
+    this.db.prepare("delete from fts where path = ?").run(key);
+    this.db.prepare("delete from links where src = ?").run(key);
+  }
+
+  /** List entity paths under a prefix (lore files included for "lore/"). */
   ls(dir = ""): string[] {
-    const start = this.resolve(dir);
-    if (!fs.existsSync(start)) return [];
-    const out: string[] = [];
-    const walk = (d: string) => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        const full = path.join(d, e.name);
-        if (e.isDirectory()) walk(full);
-        else out.push(this.toVirtual(full));
-      }
-    };
-    if (fs.statSync(start).isDirectory()) walk(start);
-    else out.push(this.toVirtual(start));
-    // Listing the world root also shows that lore exists.
-    if (dir === "" ) out.push(...this.ls("lore"));
-    return out;
+    const d = norm(dir);
+    if (d.startsWith("lore")) {
+      return walk(this.loreDir).map((f) => LORE + path.relative(this.loreDir, f).split(path.sep).join("/"));
+    }
+    const rows = this.db.prepare("select path from entities where path like ? order by path").all(d + "%") as { path: string }[];
+    return rows.map((r) => r.path);
   }
 
-  /** Regex search over markdown, world + lore by default. */
+  /** Regex over lines (exact matching). World + lore by default. */
   grep(pattern: string, opts: GrepOptions = {}): GrepHit[] {
     const re = new RegExp(pattern, opts.ignoreCase === false ? "" : "i");
     const max = opts.max ?? 40;
-    const files = opts.dir !== undefined ? this.ls(opts.dir) : this.ls("");
     const hits: GrepHit[] = [];
-    for (const file of files) {
-      if (!/\.(md|txt)$/.test(file)) continue;
-      const lines = (this.read(file) ?? "").split("\n");
-      for (let i = 0; i < lines.length; i++) {
-        if (re.test(lines[i])) {
-          hits.push({ file, line: i + 1, text: lines[i].slice(0, 240) });
-          if (hits.length >= max) return hits;
-        }
+    const scan = (file: string, text: string) => {
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length && hits.length < max; i++) {
+        if (re.test(lines[i])) hits.push({ file, line: i + 1, text: lines[i].slice(0, 240) });
+      }
+    };
+    const d = opts.dir !== undefined ? norm(opts.dir) : "";
+    if (!d.startsWith("lore")) {
+      const rows = this.db.prepare("select path, body from entities where path like ? order by updated desc").all(d + "%") as { path: string; body: string }[];
+      for (const r of rows) {
+        scan(r.path, r.body);
+        if (hits.length >= max) return hits;
+      }
+    }
+    if (opts.dir === undefined || d.startsWith("lore")) {
+      for (const f of this.ls("lore")) {
+        scan(f, this.read(f) ?? "");
+        if (hits.length >= max) return hits;
       }
     }
     return hits;
   }
 
-  /** Read one `## Heading` section of a markdown file (until the next ## heading). */
+  /**
+   * Ranked full-text search (BM25 + stemming). Pass natural words; they are
+   * OR-ed, so more matching words rank higher. Best for fuzzy recall:
+   * search("tall man tide gauge seawall").
+   */
+  search(query: string, opts: SearchOptions = {}): SearchHit[] {
+    const terms = [...new Set(String(query).toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])].filter((t) => !STOP.has(t));
+    if (!terms.length) return [];
+    const match = terms.map((t) => `"${t}"`).join(" OR ");
+    const limit = Math.min(50, opts.limit ?? 8);
+    let sql = `select f.path, f.section, f.name, e.type, snippet(fts, 4, '[', ']', ' … ', 16) as snippet
+               from fts f left join entities e on e.path = f.path where fts match ?`;
+    const args: (string | number)[] = [match];
+    if (opts.dir) {
+      sql += " and f.path like ?";
+      args.push(norm(opts.dir) + "%");
+    }
+    if (opts.type) {
+      sql += " and e.type = ?";
+      args.push(opts.type);
+    }
+    sql += " order by bm25(fts, 0, 0, 4.0, 2.0, 1.0) limit ?";
+    args.push(limit);
+    return (this.db.prepare(sql).all(...args) as unknown as SearchHit[]).map((h) => ({
+      path: h.path,
+      ...(h.section ? { section: h.section } : {}),
+      ...(h.name ? { name: h.name } : {}),
+      ...(h.type ? { type: h.type } : {}),
+      snippet: h.snippet.replace(/\s+/g, " "),
+    }));
+  }
+
+  /** Graph neighbours: what this entity mentions, and what mentions it. */
+  links(p: string): { out: string[]; in: string[] } {
+    const key = norm(p);
+    const out = (this.db.prepare("select dst from links where src = ?").all(key) as { dst: string }[]).map((r) => r.dst);
+    const inn = (this.db.prepare("select src from links where dst = ?").all(key) as { src: string }[]).map((r) => r.src);
+    return { out, in: inn };
+  }
+
+  /** Read one `## Heading` section of a document. */
   section(p: string, heading: string): string | null {
     const src = this.read(p);
     if (src === null) return null;
     const lines = src.split("\n");
-    const start = lines.findIndex((l) => /^##\s/.test(l) && l.replace(/^##\s+/, "").trim().toLowerCase() === heading.toLowerCase());
+    const want = heading.toLowerCase().replace(/^#+\s*/, "");
+    const start = lines.findIndex((l) => /^#{2,3}\s/.test(l) && l.replace(/^#+\s+/, "").trim().toLowerCase().startsWith(want));
     if (start < 0) return null;
+    const level = /^(#+)/.exec(lines[start])![1].length;
     let end = lines.length;
-    for (let i = start + 1; i < lines.length; i++) if (/^##?\s/.test(lines[i])) { end = i; break; }
+    for (let i = start + 1; i < lines.length; i++) {
+      const m = /^(#+)\s/.exec(lines[i]);
+      if (m && m[1].length <= level) {
+        end = i;
+        break;
+      }
+    }
     return lines.slice(start + 1, end).join("\n").trim();
+  }
+
+  count(): number {
+    return (this.db.prepare("select count(*) as n from entities").get() as { n: number }).n;
+  }
+
+  // ---- key/value (game state) -------------------------------------------
+  getKV<T>(k: string): T | null {
+    const row = this.db.prepare("select v from kv where k = ?").get(k) as { v: string } | undefined;
+    return row ? (JSON.parse(row.v) as T) : null;
+  }
+  setKV(k: string, v: unknown): void {
+    this.db.prepare("insert into kv(k, v) values (?, ?) on conflict(k) do update set v = excluded.v").run(k, JSON.stringify(v));
+  }
+
+  /** Import a directory of markdown files as entities (used for the seed world). */
+  importDir(dir: string): number {
+    let n = 0;
+    for (const f of walk(dir)) {
+      this.write(path.relative(dir, f).split(path.sep).join("/"), fs.readFileSync(f, "utf8"));
+      n++;
+    }
+    return n;
+  }
+
+  /** Dump every entity to a folder of .md files (for reading/debugging a save). */
+  exportDir(dir: string): number {
+    const rows = this.db.prepare("select path, body from entities").all() as { path: string; body: string }[];
+    for (const r of rows) {
+      const f = path.join(dir, r.path);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, r.body);
+    }
+    return rows.length;
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  private writable(p: string): string {
+    const key = norm(p);
+    if (key.startsWith(LORE) || key === "lore") throw new Error("lore/ is read-only; write world files elsewhere");
+    if (!key || key.includes("..")) throw new Error(`bad path: ${p}`);
+    return /\.[a-z]+$/i.test(key) ? key : key + ".md";
   }
 }
 
-function ensureMd(p: string): string {
-  return /\.[a-z]+$/i.test(p) ? p : p + ".md";
+const STOP = new Set(
+  "the and who that with was has for from this they their about guy woman man person one some someone thing near into onto what where when which there here she her his him its are were been have had not but".split(" "),
+);
+
+function norm(p: string): string {
+  return String(p).replace(/^\/+/, "").replace(/\\/g, "/");
 }
 
-/** Copy the pristine seed world into a fresh save. */
-export function copyDir(src: string, dst: string): void {
-  fs.cpSync(src, dst, { recursive: true });
+function walk(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...walk(full));
+    else if (/\.(md|txt)$/.test(e.name)) out.push(full);
+  }
+  return out;
 }

@@ -130,7 +130,7 @@ Interactions to keep consistent: water+power=shock · fire+oil=spread · EMP+ele
 
 ## 7. Crafting That Rewards Creativity `#crafting`
 
-(Recipe patterns live in `cyberpunk-toolkit.md`; principles here.)
+(Recipe patterns live in `toolkit-2100.md`; principles here.)
 
 - **Plausibility > recipes.** Judge free-form crafting on: right components? right tools? right skill/time? right place? Any missing → cost, delay, or flaw rather than flat refusal.
 - **Fragility of improvised things:** improvised gear has limited uses (1–3) or a quirk. Fabricated/blueprinted gear is reliable. That's the tradeoff.
@@ -181,7 +181,7 @@ Sources: roguelike design analyses (food clocks; "the eight rules of roguelike d
 - **Rewards scale with depth and risk.** Deeper = better salvage, more clues, more danger. Make the scale explicit through rumors and prices.
 - **Push-your-luck moments:** "One more room?" Offer a visible extra reward behind a visible extra risk.
 - **Lethality with fairness:** deaths/serious losses must be (a) telegraphed by a tell, (b) the result of a choice, (c) avoidable by cleverness. Never random gotchas.
-- **Loss without game-over:** capture, injury, debt, lost gear, cyberware damage, waking up in a sump clinic owing money — losses that create stories.
+- **Loss without game-over:** capture, injury, debt, lost gear, body or augment damage, waking up in a Sump clinic owing money — losses that create stories.
 - Don't flood the player with resources; meter them (Brogue). If the player is swimming in supplies, raise costs or introduce a sink (repairs, bribes, rent).
 
 ---

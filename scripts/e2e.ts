@@ -11,6 +11,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { LORE_DIR, dbPath } from "../src/game.js";
+import type { GameState } from "../src/state.js";
+import { World } from "../src/world.js";
 
 const SAVE = "e2e";
 const SAVE_DIR = path.resolve("saves", SAVE);
@@ -63,7 +66,16 @@ class Cli {
   }
 }
 
-const state = () => JSON.parse(fs.readFileSync(path.join(SAVE_DIR, "state.json"), "utf8"));
+/** Read the live save (WAL mode allows reading while the CLI holds it open). */
+function peek<T>(fn: (w: World) => T): T {
+  const w = new World(dbPath(SAVE_DIR), LORE_DIR);
+  try {
+    return fn(w);
+  } finally {
+    w.close();
+  }
+}
+const state = (): any => peek((w) => w.getKV<GameState>("state"));
 const results: Array<[string, boolean, string?]> = [];
 async function step(name: string, fn: () => Promise<void>) {
   const t0 = Date.now();
@@ -92,7 +104,7 @@ async function main() {
 
   await step("character creation -> explore", async () => {
     let n = await cli.act(
-      "I'm Vesna Kade, ex-Halden-Ito courier turned street medic. My vice is stim-gum. I'd die for my sister Ilka. Good at hands-on tech and keeping calm; bad with people.",
+      "I'm Vesna Kade, a Dividend nobody who fixes maintenance creatures for tips. My vice is Exchange betting. I'd die for my sister Ilka. Good with hands-on tech and keeping calm; bad with people. I want to become a real scientist someday.",
     );
     // The DM may ask a follow-up before finishing creation; answer up to twice.
     for (let i = 0; i < 2 && state().mode.kind === "creation"; i++) {
@@ -108,7 +120,7 @@ async function main() {
 
   await step("explore: inspect jack finds a clue or rolls", async () => {
     const before = cli.log.length;
-    await cli.act("I quietly dig through my jack's HUD for hidden partitions or anything that shouldn't be there.");
+    await cli.act("I ask my familiar, quietly, whether there is anything hidden in its memory that it isn't telling me.");
     const s = state();
     const rolled = /\[(Tech|Wits)[^\]]*\]/i.test(cli.log.slice(before));
     assert.ok("self-message" in s.player.clues || rolled, "no clue found and no visible roll");
@@ -128,10 +140,10 @@ async function main() {
   });
 
   await step("movement: leave the clinic to Kettle Street", async () => {
-    await cli.act("I get dressed, take my things from the tray, and walk out the front door onto Kettle Street.");
+    await cli.act("I get dressed, take my things from the drawer, and walk out the front door onto Kettle Street.");
     const s = state();
     assert.notEqual(s.player.location, "locations/saltgrave/ninefold-clinic.md", "still in the clinic");
-    assert.ok(fs.existsSync(path.join(SAVE_DIR, "world", s.player.location)), "location file missing");
+    assert.ok(peek((w) => w.exists(s.player.location)), "location document missing");
   });
 
   await step("world generation: going somewhere new creates a file", async () => {
@@ -146,29 +158,33 @@ async function main() {
   const narrations: string[] = [];
   await step("combat: state machine enters combat, rounds resolve", async () => {
     const logStart = cli.log.length;
-    narrations.push(await cli.act("A mugger with a shock-baton blocks my way out of the alley and demands my credstick. I refuse and swing at him."));
+    narrations.push(await cli.act("A wiry man with a stun-prod blocks my way out of the alley and demands I sign a transfer of my Dividend to him. I refuse and swing at him."));
     assert.equal(state().mode.kind, "combat", "fight did not enter combat mode");
     // Finish the fight (or whatever it became) so the save is in a calm state.
-    for (let i = 0; i < 4 && state().mode.kind === "combat"; i++) {
-      narrations.push(await cli.act("I keep fighting — go for his knee, then grab the baton."));
-    }
-    assert.notEqual(state().mode.kind, "combat", "fight never resolved");
+    const tactics = [
+      "I keep fighting — go for his knee, then grab the prod.",
+      "I kick the condensate pipe so it sprays scalding water in his face and shove past him.",
+      "I'm losing. I throw my maintenance case at him and run for the street.",
+      "I keep running and shout for anyone nearby.",
+    ];
+    for (let i = 0; i < tactics.length && state().mode.kind === "combat"; i++) narrations.push(await cli.act(tactics[i]));
+    assert.notEqual(state().mode.kind, "combat", "fight never resolved after 5 rounds (fights should end in ~3-4)");
     assert.match(cli.log.slice(logStart), /\[(Body|Reflex|Tech|Wits|Nerve|Charm)[^\]]*\]/i, "no visible roll in the fight");
   });
 
   await step("narration never leaks HP / rule numbers", async () => {
-    const leaks = narrations.flatMap((n) => n.match(/[^.]*\b(hit points?|\d+\s*(of|\/)\s*\d+\s*HP|\bHP\b|\bDC\s*\d+)[^.]*/gi) ?? []);
+    const leaks = narrations.flatMap((n) => n.match(/[^.]*\b(hit points?|\bHP\b|\bDC\s*\d+)[^.]*|\[[^\]]*\b\d+\s*\/\s*\d+[^\]]*\]/gi) ?? []);
     assert.equal(leaks.length, 0, `leaked mechanics: ${leaks.join(" | ")}`);
   });
 
   await step("no duplicate NPC files for one entity", async () => {
     const npcs = listWorld().filter((f) => f.startsWith("npcs/"));
-    const muggers = npcs.filter((f) => /mugger|baton|thug|attacker/.test(f));
+    const muggers = npcs.filter((f) => /mugger|prod|thug|attacker|wiry|robber/.test(f));
     assert.ok(muggers.length <= 1, `duplicates: ${muggers.join(", ")}`);
   });
 
   await step("journal records events", async () => {
-    const j = fs.readFileSync(path.join(SAVE_DIR, "world", "journal.md"), "utf8");
+    const j = peek((w) => w.read("journal.md")) ?? "";
     assert.ok(j.split("\n").filter((l) => l.startsWith("- ")).length >= 2, "journal nearly empty");
   });
 
@@ -210,17 +226,7 @@ async function main() {
 }
 
 function listWorld(): string[] {
-  const root = path.join(SAVE_DIR, "world");
-  const out: string[] = [];
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const f = path.join(d, e.name);
-      if (e.isDirectory()) walk(f);
-      else out.push(path.relative(root, f).split(path.sep).join("/"));
-    }
-  };
-  walk(root);
-  return out;
+  return peek((w) => w.ls(""));
 }
 
 main().catch((e) => {

@@ -15,7 +15,8 @@ import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { runCode } from "./sandbox.js";
-import { clockString, type GameState } from "./state.js";
+import { afterTurn, directorBrief } from "./director.js";
+import { clockString, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
@@ -66,17 +67,25 @@ export class DungeonMaster {
     const loc = this.world.read(p.location) ?? `(missing location file ${p.location} — create it)`;
     const npcFile = s.mode.kind === "dialogue" ? this.world.read(s.mode.npc) : null;
     const journal = (this.world.read("journal.md") ?? "").trim().split("\n").slice(-8).join("\n");
+    const nonZero = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
     const sheet = {
       name: p.name || "(not yet created)",
       background: p.background,
       hp: `${p.hp}/${p.maxHp}`,
-      credits: p.credits,
+      cycles: p.credits,
       debt: p.debt,
       stats: p.stats,
+      realm: p.realm,
+      covenant: p.covenant,
+      occupation: p.occupation,
+      assets: p.assets,
       inventory: p.inventory,
-      cyberware: p.cyberware,
+      augments: p.augments,
       conditions: p.conditions,
-      reputation: p.reputation,
+      reputation: nonZero(p.reputation),
+      heat: p.heat,
+      renown: `${p.renown} (${tierOf(p.renown).name})`,
+      frontier: p.frontier,
       clues: Object.keys(p.clues),
       flags: p.flags,
       restores: p.restores,
@@ -90,6 +99,7 @@ export class DungeonMaster {
       `<mode>${modeGuidance(s.mode)}</mode>`,
       `<clock>${clockString(s.clock)} — turn ${s.turn}</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}</player_sheet>`,
+      `<director>\n${directorBrief(s)}\n</director>`,
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
@@ -112,7 +122,7 @@ export class DungeonMaster {
       locationName: name,
       locationText: text,
       inventory: p.inventory.map((i) => `${i.qty}x ${i.name}`),
-      cyberware: p.cyberware,
+      augments: p.augments,
       conditions: p.conditions,
       lastNarration: s.recent.at(-1)?.dm ?? "",
     });
@@ -202,6 +212,7 @@ export class DungeonMaster {
 
     const finalText = narration.trim();
     this.state.turn += 1;
+    afterTurn(this.state);
     this.state.recent.push({ player: playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
     return finalText;

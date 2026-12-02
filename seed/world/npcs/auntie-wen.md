@@ -1,8 +1,8 @@
 ---
 type: npc
 name: Auntie Wen
-faction: none (ninth-ward local)
-location: locations/saltgrave/auntie-wen-noodles.md
+faction: slow-kitchens
+location: locations/saltgrave/auntie-wen-kitchen.md
 disposition: friendly
 ---
 # Auntie Wen
@@ -12,8 +12,8 @@ Tiny, ferocious, seventy, a cleaver she uses for punctuation. Calls everyone "sk
 ## Fears
 - That Bao will walk into the water like the others.
 ## Secrets
-- Bao went to the RecallBar kiosk three weeks ago to "remember their honeymoon," came back as someone else.
+- Bao bought a "vintage taste memory" three weeks ago to recover his mother's lost recipe, and came back as someone else.
 ## Knows
 - `echo-neighbor` — tells it freely to anyone who listens, especially with a bowl ordered.
-- Rumor: "Saints down at the Lamplight have lost runners too."
+- Rumor: "Saints down at the Lamplight have lost people too."
 ## Memory
