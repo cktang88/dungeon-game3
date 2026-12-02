@@ -17,7 +17,7 @@ import { SYSTEM_PROMPT } from "./prompt.js";
 import { audit } from "./auditor.js";
 import { afterTurn, directorBrief } from "./director.js";
 import { START_LOCATION, runCode } from "./sandbox.js";
-import { clockString, repairState, tierOf, type GameState } from "./state.js";
+import { clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
@@ -110,7 +110,7 @@ export class DungeonMaster {
 
     return [
       `<mode>${modeGuidance(s.mode)}</mode>`,
-      `<clock>${clockString(s.clock)} — turn ${s.turn}</clock>`,
+      `<clock>${clockString(s.clock)} (${dayPhase(s.clock)}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}</player_sheet>`,
       `<director>\n${directorBrief(s)}\n</director>`,
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,

@@ -137,6 +137,18 @@ export const FACTIONS = [
   "cartographers-lodge",
 ] as const;
 
+/** What the city is doing at this hour (keeps narration consistent with the clock). */
+export function dayPhase(c: GameTime): string {
+  const h = Math.floor(c.minute / 60);
+  if (h < 5) return "deep night: kitchens closed, streets near-empty, night shifts only";
+  if (h < 7) return "dawn: first light, early kitchens lighting stoves, pump shift change";
+  if (h < 11) return "morning: markets open, offices and the Registry working";
+  if (h < 14) return "midday: lunch service, the city at its busiest";
+  if (h < 17) return "afternoon: work hours, prep for dinner service";
+  if (h < 21) return "evening: dinner rush on Kettle Street, crowds, sleeve-tourists";
+  return "late evening: kitchens closing, bars and the Sump waking up";
+}
+
 export function clockString(c: GameTime): string {
   const h = Math.floor(c.minute / 60);
   const m = c.minute % 60;

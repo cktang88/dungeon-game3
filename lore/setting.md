@@ -90,7 +90,7 @@ Basics are free. Cycles buy everything beyond them.
 | A Manifold shard of your own | 2,000 cyc to infinity |
 | A full body | 20,000 cyc+ |
 
-Human-required work pays 30-400 cyc/day by rank. Starting player: 40 cyc, Dividend citizen of the Liquid Ward.
+Human-required work pays 30-400 cyc/day by rank. Starting player: 40 cyc, Dividend citizen of the Liquid Ward. Cycles are an account balance the familiar shows on request; they are never physical tokens.
 
 ## Starting situation
 The player wakes at 23:40 on Day 1 in a recovery room of the **Ninefold Recall Clinic** on Kettle Street, a Halden-Ito memory clinic, with **72 hours missing**. They're told it was a routine Recall session with an "adverse reaction." A hidden partition in their familiar holds a message from themselves (see lore/secret/mystery.md). Then the world is open. See lore/lifepaths.md for becoming anything, and lore/factions.md for the web that reveals itself as they play.

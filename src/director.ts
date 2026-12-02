@@ -148,7 +148,13 @@ export function directorBrief(state: GameState): string {
   if (state.mode.kind !== "creation") {
     if (ambition.length) {
       out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
-      for (const t of ambition) out.push(`- ${t.id} "${t.title}" stage ${t.stage} next: ${t.next}`);
+      for (const t of ambition) {
+        out.push(`- ${t.id} "${t.title}" stage ${t.stage} next: ${t.next}`);
+        const idle = state.turn - t.lastTurn;
+        if (idle >= 4) {
+          out.push(`  AMBITION STALLED (${idle} turns without progress). This turn, put a concrete step in reach: a trial, a test task, a first job, a paid gig, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
+        }
+      }
     } else {
       out.push("MISSING: no 'path' thread for the player's ambition. Open one now with thread({id:'ambition', kind:'path', title, next}) where next is a concrete first rung within reach (a person to see, a job to try, a place to go).");
     }

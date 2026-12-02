@@ -257,3 +257,20 @@ function fakeClient(script: Anthropic.ContentBlock[][], stops?: string[]) {
   };
   return { client: client as unknown as Pick<Anthropic, "messages">, requests };
 }
+
+test("auditor records hirings and ambition progress the DM forgot", async () => {
+  const g = setup();
+  g.state.sim.threads.push({ id: "ambition", title: "Run a kitchen", kind: "path", status: "active", stage: 0, next: "get on a line", beats: [], involves: [], known: true, lastTurn: 0 });
+  const client = {
+    messages: {
+      create: async () => ({
+        content: [{ type: "text", text: JSON.stringify({ job: { path: "cook", title: "line hand", employer: "slow-kitchens", rank: 1, wage: 30 }, ambition_progress: "Wen put Dell on her line", credits_delta: 30 }) }],
+      }),
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  await audit(client, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.player.occupation?.title, "line hand");
+  assert.equal(g.state.player.occupation?.wage, 30);
+  assert.equal(g.state.sim.threads.find((t) => t.id === "ambition")?.stage, 1);
+  assert.equal(g.state.player.credits, 70);
+});

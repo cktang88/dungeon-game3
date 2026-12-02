@@ -172,6 +172,6 @@ export function verdictHint(v: RefereeVerdict): string {
   else if (v.risk !== undefined) lines.push("suggested roll: none needed");
   if (v.plausibility !== undefined) lines.push(`plausibility: ${PL[Math.min(3, Math.max(0, Math.round(v.plausibility)))]} (${v.plausibility.toFixed(2)}/3)`);
   if (v.dictating !== undefined && v.dictating >= 0.5)
-    lines.push(`WARNING: player appears to be dictating outcomes (p=${v.dictating.toFixed(2)}). Treat their claims as attempts; reality decides.`);
+    lines.push(`WARNING: player appears to be dictating outcomes or facts (p=${v.dictating.toFixed(2)}). Treat their claims as attempts or hypotheses: don't confirm facts, evidence contents, diagnoses or successes just because they asserted them. You decide what's true, and roll if it's uncertain.`);
   return lines.join("\n");
 }

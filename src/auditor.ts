@@ -24,11 +24,17 @@ interface Delta {
   conditions_added?: string[];
   conditions_removed?: string[];
   facts?: string[];
+  job?: { path?: string; title?: string; employer?: string; rank?: number; wage?: number } | null;
+  ambition_progress?: string;
 }
 
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
 Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if nothing is missing):
 {"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}], "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
+Also, ONLY if the narration explicitly shows it and the code didn't record it:
+- "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job.
+- "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, finished a task for a gatekeeper, earned a credential, built something, made a key contact).
+Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
 Faction ids: ${FACTIONS.join(", ")}. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
 
 export async function audit(
@@ -43,7 +49,8 @@ export async function audit(
     cycles: p.credits,
     heat: p.heat,
     conditions: p.conditions,
-    occupation: p.occupation?.title ?? null,
+    occupation: p.occupation,
+    ambition: p.flags.ambition ?? null,
   };
   const r = await client.messages.create({
     model: MODEL,
@@ -103,6 +110,12 @@ export async function audit(
     p.conditions = p.conditions.filter((x) => x.toLowerCase() !== c.toLowerCase());
     if (p.conditions.length < before) logs.push(`condition cleared: ${c}`);
   }
+  if (d.job === null && p.occupation) safely(() => api.job(null));
+  else if (d.job && typeof d.job === "object" && (d.job.title || d.job.path)) {
+    safely(() => api.job({ ...d.job, wage: Number(d.job!.wage) || 0, rank: Math.max(0, Math.min(5, Math.round(Number(d.job!.rank) || 0))) } as never));
+  }
+  const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
+  if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, d.ambition_progress!));
   const facts = arr<unknown>(d.facts).filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 2);
   if (logs.length || facts.length) world.append("journal.md", `- [ledger] ${[...logs, ...facts].join("; ")}`);
   return logs;
