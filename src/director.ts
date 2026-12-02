@@ -14,7 +14,7 @@
  * player does, and reveals the faction web layer by layer. The Director just
  * makes sure the world never stands still and never forgets.
  */
-import { clockString, tierOf, type GameState, type WorldEvent } from "./state.js";
+import { clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
 
 export const DIVIDEND_PER_DAY = 20;
 
@@ -148,12 +148,12 @@ export function directorBrief(state: GameState): string {
   if (state.mode.kind !== "creation") {
     if (ambition.length) {
       out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
-      const L = s.ladder;
-      if (L) {
-        const cur = L.ranks[L.rank];
-        const nxt = L.ranks[L.rank + 1];
-        out.push(`- CAREER LADDER (careers/${L.path}.md): now rank ${L.rank} "${cur.title}".${nxt ? ` NEXT MILESTONE -> rank ${nxt.rank} "${nxt.title}" (${nxt.wage} cyc/day): ${nxt.milestone}` : " Top of the ladder: let them reshape the city."}`);
-        if (L.firstRung) out.push(`- FIRST RUNG (offer it within the next turn or two): ${L.firstRung.who}, at ${L.firstRung.where}, offers: ${L.firstRung.task}`);
+      const C = s.career;
+      if (C) {
+        out.push(`- CAREER (careers/current.md): now "${C.position.title}" (${C.position.employer}). It grows in whatever direction they play. Open directions:`);
+        for (const b of C.branches) out.push(`    [${b.id}] ${b.direction} → ${b.title}: ${b.milestone}${b.fits ? ` (fits: ${b.fits})` : ""}`);
+        out.push(`  These are suggestions, not rails. If the player heads somewhere unlisted, that IS their career: add it with branch({...}) and support it.`);
+        if (C.firstRung) out.push(`- FIRST RUNG (offer it within the next turn or two): ${C.firstRung.who}, at ${C.firstRung.where}, offers: ${C.firstRung.task}`);
       }
       const recentBeats = s.spotlight ?? [];
       if (recentBeats.length >= 3 && recentBeats.slice(-3).every((k) => k === "other")) {
@@ -200,6 +200,10 @@ export function directorBrief(state: GameState): string {
     out.push(`PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: a faction acts, a thread advances, a stranger arrives with a problem.`);
   else out.push(`PACING: tension ${s.tension.toFixed(1)}/10.`);
 
+  const arcLabel = compassLabel(p.arc);
+  if (state.mode.kind !== "creation") {
+    out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
+  }
   const tier = tierOf(p.renown);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: depth ${p.frontier.depth}, Manifold layer M${p.frontier.layer}. Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);
   return out.join("\n");

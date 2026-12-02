@@ -121,6 +121,13 @@ async function main() {
   while (true) {
     const p = state.player;
     const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm === "manifold" ? "◇" : ""}[${state.mode.kind}] › `);
+    if (state.mode.kind === "creation") {
+      console.log(c.magenta("┌ CHARACTER CREATION ─────────────────────────────────────────────"));
+      console.log(c.magenta("│ ") + "Tell the clinic who you are: your name (and pronouns), what you did before");
+      console.log(c.magenta("│ ") + "the missing days, a vice, someone you'd die for, and what you want to become.");
+      console.log(c.magenta("│ ") + c.dim("Anything you leave out, the city fills in. Your life can go anywhere from here."));
+      console.log(c.magenta("└─────────────────────────────────────────────────────────────────"));
+    }
     const raw = await ask(prompt);
     if (raw === null) break; // stdin closed (Ctrl-D / end of piped input)
     const line = raw.trim();

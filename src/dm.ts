@@ -15,7 +15,7 @@ import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { audit } from "./auditor.js";
-import { planLadder } from "./planner.js";
+import { planCareer, replanCareer } from "./planner.js";
 import { afterTurn, directorBrief } from "./director.js";
 import { START_LOCATION, runCode } from "./sandbox.js";
 import { clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
@@ -255,17 +255,6 @@ export class DungeonMaster {
     this.state.turn += 1;
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     afterTurn(this.state, elapsed);
-    const needsLadder = this.auditor && !this.state.sim.ladder && this.state.mode.kind !== "creation" && (this.state.player.flags.ambition || this.state.sim.threads.some((t) => t.kind === "path"));
-    if (needsLadder) {
-      const prev = this.pendingAudit ?? Promise.resolve();
-      this.pendingAudit = prev.then(() =>
-        planLadder(this.client, this.world, this.state)
-          .then((l) => {
-            if (l && !this.state.sim.ladder) this.state.sim.ladder = l;
-          })
-          .catch(() => {}),
-      );
-    }
     if (this.auditor && finalText && !opts.system) {
       const auditor = this.auditor;
       const prev = this.pendingAudit ?? Promise.resolve();
@@ -275,6 +264,27 @@ export class DungeonMaster {
           if (changes.length) hooks.onAudit?.(changes);
         })
         .catch(() => {}));
+    }
+    // Career planning runs after the audit, in the background: a first plan once
+    // the ambition is known, and a re-plan whenever a milestone was achieved.
+    if (this.auditor && this.state.mode.kind !== "creation") {
+      const prev = this.pendingAudit ?? Promise.resolve();
+      this.pendingAudit = prev.then(async () => {
+        try {
+          const s = this.state.sim;
+          if (!s.career && (this.state.player.flags.ambition || s.threads.some((t) => t.kind === "path"))) {
+            const c = await planCareer(this.client, this.world, this.state);
+            if (c && !this.state.sim.career) this.state.sim.career = c;
+          } else if (s.career && s.replan) {
+            const achieved = s.replan;
+            s.replan = null;
+            const c = await replanCareer(this.client, this.world, this.state, achieved);
+            if (c) this.state.sim.career = c;
+          }
+        } catch {
+          /* planning is best-effort */
+        }
+      });
     }
     this.state.recent.push({ player: playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);

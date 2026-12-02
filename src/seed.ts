@@ -80,6 +80,7 @@ export function newGame(): GameState {
       renown: 0,
       frontier: { depth: 0, layer: 0 },
       clues: {},
+      arc: { compass: { mercy: 0, honesty: 0, loyalty: 0, means: 0 }, moments: [] },
       flags: {},
       restores: 0,
     },

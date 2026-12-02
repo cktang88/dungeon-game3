@@ -48,6 +48,7 @@ export interface Player {
   renown: number; // overall standing; tiers in RENOWN_TIERS
   frontier: { depth: number; layer: number }; // deepest physical depth (<=0), furthest Manifold layer (>=0)
   clues: Record<string, string>;
+  arc: Arc;
   flags: Record<string, unknown>;
   restores: number;
 }
@@ -87,14 +88,56 @@ export interface WorldEvent {
   surfaced: boolean; // has the player encountered it (news, rumor, scene)?
 }
 
-/** A concrete career ladder for the player's ambition (see planner.ts). */
-export interface Ladder {
-  path: string;
-  title: string;
-  employer: string;
-  ranks: Array<{ rank: number; title: string; wage: number; milestone: string }>;
-  rank: number; // current rung on this ladder
+/** One direction the player's career could grow next. */
+export interface Branch {
+  id: string;
+  direction: string; // short label: "open a stall", "go into smuggling", "the Mind-taster circuit"
+  title: string; // the position it leads to
+  wage: number; // cycles/day at that position (rough)
+  milestone: string; // the concrete, playable achievement that gets them there
+  fits?: string; // which playstyle or past choice it grows from
+}
+
+/**
+ * A career is not a ladder. It's where the player stands now plus a handful
+ * of open directions, re-planned from wherever they actually end up and how
+ * they actually play. Titles, wages and directions are generated, not drawn
+ * from a fixed table; the player can also strike out in a direction nobody
+ * listed, which becomes a new branch.
+ */
+export interface Career {
+  title: string; // the arc in a few words ("from line cook to ...")
+  position: { title: string; wage: number; employer: string };
+  history: string[]; // milestones achieved, in order
+  branches: Branch[];
   firstRung: { who: string; where: string; task: string } | null;
+}
+
+export const COMPASS_AXES = ["mercy", "honesty", "loyalty", "means"] as const;
+export type CompassAxis = (typeof COMPASS_AXES)[number];
+
+/**
+ * Character arc: no good/evil meter. Four axes from -5 to +5, moved by
+ * defining choices. mercy: ruthless↔kind; honesty: deceptive↔truthful;
+ * loyalty: self-first↔others-first; means: any means↔by the rules.
+ */
+export interface Arc {
+  compass: Record<CompassAxis, number>;
+  moments: string[]; // defining choices, most recent last
+}
+
+export function compassLabel(a: Arc): string {
+  const c = a.compass;
+  const pick = (v: number, neg: string, pos: string) => (v <= -2 ? neg : v >= 2 ? pos : "");
+  const words = [
+    pick(c.mercy, "ruthless", "kind"),
+    pick(c.honesty, "deceptive", "honest"),
+    pick(c.means, "by-any-means", "principled"),
+  ].filter(Boolean);
+  const noun = c.loyalty <= -2 ? "lone wolf" : c.loyalty >= 2 ? "loyalist" : "drifter";
+  if (!words.length && Math.max(...Object.values(c).map(Math.abs)) <= 1) return "unwritten";
+  const gray = (c.mercy >= 2 && c.means <= -2) || (c.mercy <= -2 && c.means >= 2);
+  return `${words.join(", ")} ${noun}${gray ? " (gray)" : ""}`.trim();
 }
 
 export interface Sim {
@@ -108,7 +151,8 @@ export interface Sim {
   sceneTurns: number; // consecutive turns at the same location
   sceneLoc: string;
   offscreen: string[]; // recent off-screen clock movements, for foreshadowing
-  ladder?: Ladder | null;
+  career?: Career | null;
+  replan?: string | null; // set when a career milestone was achieved; the planner re-plans in the background
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -221,6 +265,12 @@ export function repairState(state: GameState, defaults: { location: string }): v
   p.frontier = { depth: Math.min(0, Math.round(fin(fr.depth, 0))), layer: Math.max(0, Math.round(fin(fr.layer, 0))) };
   p.clues = isObj(p.clues) ? Object.fromEntries(Object.entries(p.clues).map(([k, v]) => [k, String(v)])) : {};
   p.flags = isObj(p.flags) ? p.flags : {};
+  const arc: Record<string, unknown> = isObj(p.arc) ? p.arc : {};
+  const comp: Record<string, unknown> = isObj(arc.compass) ? arc.compass : {};
+  p.arc = {
+    compass: Object.fromEntries(COMPASS_AXES.map((k) => [k, Math.max(-5, Math.min(5, Math.round(fin(comp[k], 0))))])) as Record<CompassAxis, number>,
+    moments: Array.isArray(arc.moments) ? arc.moments.map(String).slice(-20) : [],
+  };
   try {
     JSON.stringify(p.flags);
   } catch {
@@ -273,8 +323,27 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
   s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";
   s.offscreen = Array.isArray(s.offscreen) ? s.offscreen.map(String).slice(-5) : [];
-  if (s.ladder && !(isObj(s.ladder) && Array.isArray(s.ladder.ranks) && s.ladder.ranks.length)) s.ladder = null;
-  if (s.ladder) s.ladder.rank = Math.max(0, Math.min(s.ladder.ranks.length - 1, Math.round(fin(s.ladder.rank, 0))));
+  delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
+  s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
+  if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;
+  if (s.career) {
+    const c = s.career;
+    c.title = String(c.title ?? "");
+    c.position = { title: String(c.position.title ?? "nobody"), wage: Math.round(fin(c.position.wage, 0)), employer: String(c.position.employer ?? "self") };
+    c.history = Array.isArray(c.history) ? c.history.map(String).slice(-30) : [];
+    c.branches = (Array.isArray(c.branches) ? c.branches : [])
+      .filter((x) => isObj(x) && x.direction)
+      .map((x, i) => ({
+        id: String(x.id ?? `b${i + 1}`),
+        direction: String(x.direction),
+        title: String(x.title ?? x.direction),
+        wage: Math.round(fin(x.wage, 0)),
+        milestone: String(x.milestone ?? ""),
+        ...(x.fits ? { fits: String(x.fits) } : {}),
+      }))
+      .slice(0, 8);
+    if (c.firstRung && !isObj(c.firstRung)) c.firstRung = null;
+  }
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];

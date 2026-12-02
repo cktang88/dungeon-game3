@@ -275,26 +275,53 @@ test("auditor records hirings and ambition progress the DM forgot", async () => 
   assert.equal(g.state.player.credits, 70);
 });
 
-test("career ladder: brief shows next milestone; auditor promotes on milestone_met; spotlight budget", async () => {
+test("careers branch: brief shows open directions; auditor grows them; unlisted directions count; spotlight budget", async () => {
   const g = setup();
   g.state.sim.threads.push({ id: "ambition", title: "Run a kitchen", kind: "path", status: "active", stage: 0, next: "get on a line", beats: [], involves: [], known: true, lastTurn: 0 });
-  g.state.sim.ladder = {
-    path: "cook", title: "Run a kitchen", employer: "slow-kitchens", rank: 0,
-    ranks: [0, 1, 2, 3, 4, 5].map((r) => ({ rank: r, title: `t${r}`, wage: r * 30, milestone: r ? `milestone ${r}` : "" })),
-    firstRung: { who: "Auntie Wen", where: "her kitchen", task: "survive a dinner rush" },
+  g.state.sim.career = {
+    title: "From pot-washer to ?", position: { title: "pot-washer", wage: 20, employer: "slow-kitchens" }, history: [],
+    branches: [
+      { id: "b1-1", direction: "work the line", title: "line cook", wage: 35, milestone: "survive a dinner rush at Wen's" },
+      { id: "b1-2", direction: "move food off the books", title: "kitchen smuggler", wage: 50, milestone: "run a crate of real lemons past the Tidewardens", fits: "sneaky" },
+    ],
+    firstRung: { who: "Auntie Wen", where: "her kitchen", task: "scrub the broth pot" },
   };
   const { directorBrief } = await import("../src/director.js");
   const brief = directorBrief(g.state);
-  assert.match(brief, /NEXT MILESTONE -> rank 1 "t1" \(30 cyc\/day\): milestone 1/);
-  assert.match(brief, /FIRST RUNG[\s\S]*Auntie Wen/);
-  const client = { messages: { create: async () => ({ content: [{ type: "text", text: '{"milestone_met": true}' }] }) } } as unknown as Pick<Anthropic, "messages">;
-  await audit(client, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
-  assert.equal(g.state.sim.ladder.rank, 1);
-  assert.equal(g.state.player.occupation?.title, "t1");
-  assert.equal(g.state.player.occupation?.wage, 30);
-  assert.equal(g.state.sim.ladder.firstRung, null);
+  assert.match(brief, /CAREER[\s\S]*\[b1-2\] move food off the books → kitchen smuggler/);
+  assert.match(brief, /suggestions, not rails/);
+  const reply = (o: unknown) => ({ messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify(o) }] }) } }) as unknown as Pick<Anthropic, "messages">;
+  await audit(reply({ branch_achieved: "b1-2" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.sim.career.position.title, "kitchen smuggler");
+  assert.equal(g.state.player.occupation?.title, "kitchen smuggler");
+  assert.equal(g.state.sim.replan, "kitchen smuggler: run a crate of real lemons past the Tidewardens");
+  assert.equal(g.state.sim.career.branches.length, 1);
+  await audit(reply({ branch_achieved: "started teaching knife skills to Sump kids" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.match(g.state.sim.career.history.at(-1)!, /teaching knife skills/);
+  const r = await run(g, "branch({direction:'open a night market', title:'market boss', milestone:'get 5 stalls to pay you rent'}); return grow('open a night market')");
+  assert.equal(r.ok, true, r.output);
+  assert.equal(g.state.sim.career.position.title, "market boss");
   await run(g, "beat('tideline','a'); beat('rising-water','b'); beat('wren','c')");
   assert.match(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
+});
+
+test("character arc: choices move a 4-axis compass; villain-to-good and gray are both possible", async () => {
+  const g = setup();
+  const { compassLabel } = await import("../src/state.js");
+  assert.equal(compassLabel(g.state.player.arc), "unwritten");
+  await run(g, "arc('beat a debtor and took his rent', {mercy:-2, means:-2}); arc('robbed a clinic', {mercy:-1, means:-2})");
+  assert.match(compassLabel(g.state.player.arc), /ruthless/);
+  // a turn toward good
+  await run(g, "arc('gave the money to the Echo families', {mercy:2, loyalty:2}); arc('pulled a kid out of the flood', {mercy:2}); arc('protected a stranger', {mercy:2})");
+  assert.match(compassLabel(g.state.player.arc), /kind/);
+  assert.match(compassLabel(g.state.player.arc), /gray/, "kind but by-any-means = gray");
+  assert.equal(g.state.player.arc.moments.length, 5);
+  assert.equal((await run(g, "arc('x', {virtue: 3})")).ok, false);
+  const reply = { messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify({ moment: { what: "lied to the marshal to protect Wen", shifts: { honesty: -2, loyalty: 2 } } }) }] }) } } as unknown as Pick<Anthropic, "messages">;
+  await audit(reply, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.player.arc.compass.honesty, -2);
+  const { directorBrief } = await import("../src/director.js");
+  assert.match(directorBrief(g.state), /CHARACTER ARC: .*never lock them/);
 });
 
 test("pronouns default to they/them and survive repair; sheet carries them", async () => {

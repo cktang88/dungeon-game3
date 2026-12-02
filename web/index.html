@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saltgrave</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 20 Q8 14 16 20 T30 20' fill='none' stroke='%23c8553d' stroke-width='3'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<!-- Title / save picker -->
+<section id="title" class="screen" hidden>
+  <div class="title-inner">
+    <svg class="tide" viewBox="0 0 400 40" aria-hidden="true"><path d="M0 24 Q50 8 100 24 T200 24 T300 24 T400 24"/></svg>
+    <h1>Saltgrave</h1>
+    <p class="year">2100</p>
+    <p class="pitch">Sixty years after the Minds woke up. A quiet city built over a drowned one, built over something older. You wake with seventy-two hours missing, and you can become anyone.</p>
+    <div class="title-actions">
+      <button id="new-game" class="primary">Begin a new life</button>
+    </div>
+    <div id="save-list" class="save-list"></div>
+    <p class="fine" id="engine-line"></p>
+  </div>
+</section>
+
+<!-- Game -->
+<section id="game" class="screen" hidden>
+  <header class="topbar">
+    <button class="link" id="to-title" title="Saves">Saltgrave</button>
+    <div class="where">
+      <span id="loc-name">—</span>
+      <span class="sep">·</span>
+      <span id="clock">—</span>
+      <span class="phase" id="phase"></span>
+    </div>
+    <button class="hud-toggle" id="hud-toggle" aria-controls="hud" aria-expanded="false">Status</button>
+  </header>
+
+  <main class="story-wrap">
+    <div id="story" class="story" aria-live="polite"></div>
+
+    <!-- Character creation: impossible to miss -->
+    <form id="creator" class="creator" hidden autocomplete="off">
+      <div class="creator-head">
+        <span class="kicker">Character creation</span>
+        <h2>Who are you?</h2>
+        <p>The clinic is asking. Answer however much you like. Anything left blank, the city will fill in.</p>
+      </div>
+      <div class="grid">
+        <label>Name<input name="name" placeholder="e.g. Ines Okafor" required maxlength="60"></label>
+        <label>Pronouns<input name="pronouns" placeholder="she/her, he/him, they/them…" maxlength="30"></label>
+        <label class="wide">Before the missing days, you were…<input name="before" placeholder="a night-shift pump fitter, a failed sculptor, a Dividend nobody who fixes drones for tips…" maxlength="200"></label>
+        <label>A vice<input name="vice" placeholder="betting on Exchange markets" maxlength="100"></label>
+        <label>Someone you'd die for<input name="dear" placeholder="my little sister, Ilka" maxlength="100"></label>
+        <label class="wide">What do you want to become?<input name="ambition" placeholder="pick a path below, or write your own" maxlength="200"></label>
+      </div>
+      <div class="chips" id="path-chips" role="group" aria-label="Life paths"></div>
+      <div class="creator-foot">
+        <button type="submit" class="primary">Wake up</button>
+        <span class="hint">Or type freely into the box below instead.</span>
+      </div>
+    </form>
+
+    <div class="banner" id="mode-banner" hidden></div>
+
+    <form id="composer" class="composer">
+      <textarea id="input" rows="1" placeholder="What do you do?" aria-label="Your action"></textarea>
+      <button type="submit" id="send" class="primary">Act</button>
+    </form>
+  </main>
+
+  <!-- HUD -->
+  <aside id="hud" class="hud" aria-label="Status">
+    <div class="hud-scroll">
+      <section class="vitals">
+        <div class="who">
+          <span id="hud-name" class="name">—</span>
+          <span id="hud-pronouns" class="pron"></span>
+        </div>
+        <div id="hud-job" class="job"></div>
+        <div class="meter" title="Health">
+          <span class="label">Body</span>
+          <div class="bar"><i id="hp-bar"></i></div>
+          <span id="hp-word" class="val"></span>
+        </div>
+        <div class="row"><span class="label">Cycles</span><span id="cycles" class="val num"></span></div>
+        <div class="row" id="debt-row" hidden><span class="label">Debt</span><span id="debt" class="val num warn"></span></div>
+        <div class="row"><span class="label">Renown</span><span id="renown" class="val"></span></div>
+        <div class="bar thin"><i id="renown-bar"></i></div>
+        <div class="row"><span class="label">Realm</span><span id="realm" class="val"></span></div>
+        <div id="enemies" class="enemies" hidden></div>
+      </section>
+
+      <details open id="sec-career"><summary>Career</summary><div id="career"></div></details>
+      <details open id="sec-inv"><summary>Carrying <span class="count" id="inv-count"></span></summary><ul id="inventory" class="items"></ul></details>
+      <details id="sec-self"><summary>Self</summary><div id="self"></div></details>
+      <details id="sec-standing"><summary>Standing</summary><div id="standing"></div></details>
+      <details id="sec-threads"><summary>Threads <span class="count" id="thr-count"></span></summary><ul id="threads" class="list"></ul></details>
+      <details id="sec-codex"><summary>Codex <span class="count" id="codex-count"></span></summary><ul id="codex" class="list"></ul></details>
+      <details id="sec-journal"><summary>Journal</summary><ul id="journal" class="list small"></ul></details>
+      <details id="sec-here"><summary>Here</summary><div id="here" class="here"></div></details>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+</section>
+
+<script src="/app.js"></script>
+</body>
+</html>

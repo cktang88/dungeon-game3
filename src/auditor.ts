@@ -11,7 +11,7 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
-import { promote } from "./planner.js";
+import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
 import { FACTIONS, type GameState } from "./state.js";
 import type { World } from "./world.js";
@@ -27,7 +27,8 @@ interface Delta {
   facts?: string[];
   job?: { path?: string; title?: string; employer?: string; rank?: number; wage?: number } | null;
   ambition_progress?: string;
-  milestone_met?: boolean;
+  branch_achieved?: string; // branch id, or a short description of a new direction they clearly achieved
+  moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
 }
 
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
@@ -36,7 +37,8 @@ Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job.
 - "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, finished a task for a gatekeeper, earned a credential, built something, made a key contact).
-- "milestone_met": true only if the narration clearly shows the player achieving the NEXT MILESTONE given in the state below (not just attempting it).
+- "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
+- "moment": if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
 Faction ids: ${FACTIONS.join(", ")}. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
 
@@ -54,7 +56,8 @@ export async function audit(
     conditions: p.conditions,
     occupation: p.occupation,
     ambition: p.flags.ambition ?? null,
-    next_milestone: state.sim.ladder?.ranks[state.sim.ladder.rank + 1]?.milestone ?? null,
+    career_position: state.sim.career?.position ?? null,
+    career_branches: state.sim.career?.branches.map((b) => ({ id: b.id, direction: b.direction, milestone: b.milestone })) ?? [],
   };
   const r = await client.messages.create({
     model: MODEL,
@@ -118,14 +121,18 @@ export async function audit(
   else if (d.job && typeof d.job === "object" && (d.job.title || d.job.path)) {
     safely(() => api.job({ ...d.job, wage: Number(d.job!.wage) || 0, rank: Math.max(0, Math.min(5, Math.round(Number(d.job!.rank) || 0))) } as never));
   }
-  if (d.milestone_met === true && state.sim.ladder) {
-    const before = state.sim.ladder.rank;
-    const promoted = promote(state);
-    if (promoted) {
-      const [title, wage, path, employer] = promoted.split("|");
-      safely(() => api.job({ path, title, employer, rank: before + 1, wage: Number(wage) }));
-      logs.push(`MILESTONE MET: promoted to ${title}`);
-    }
+  if (typeof d.branch_achieved === "string" && d.branch_achieved.trim() && state.sim.career) {
+    const b = achieve(state, d.branch_achieved.trim());
+    const what = b ? `${b.title}: ${b.milestone}` : d.branch_achieved.trim().slice(0, 200);
+    if (!b) state.sim.career.history.push(what); // a direction nobody listed: still real progress
+    if (b) safely(() => api.job({ title: b.title, wage: b.wage, rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) }));
+    safely(() => api.renown(4, `career step: ${b?.title ?? what}`));
+    state.sim.replan = what;
+    logs.push(`CAREER STEP: ${what}`);
+  }
+  if (d.moment && typeof d.moment.what === "string" && d.moment.what) {
+    const shifts = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
+    safely(() => api.arc(d.moment!.what, shifts));
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, d.ambition_progress!));

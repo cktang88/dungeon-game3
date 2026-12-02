@@ -7,7 +7,9 @@
     "typecheck": "tsc",
     "test": "tsx --test test/*.test.ts",
     "test:e2e": "tsx scripts/e2e.ts",
-    "review:lifepaths": "tsx scripts/lifepaths.ts"
+    "review:lifepaths": "tsx scripts/lifepaths.ts",
+    "web": "tsx src/server.ts",
+    "web:mock": "DM_MOCK=1 tsx src/server.ts"
   },
   "repository": {
     "type": "git",

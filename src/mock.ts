@@ -1,0 +1,65 @@
+/**
+ * Offline mock DM (DM_MOCK=1): a scripted stand-in for the Messages API so
+ * the web UI and CLI can be developed and demoed without spending tokens.
+ * Each turn it runs one real code call (a roll, a little time, maybe an
+ * item) through the real sandbox, then streams a short canned narration.
+ */
+import type Anthropic from "@anthropic-ai/sdk";
+
+const LINES = [
+  "The fig trees drip. Somewhere down the street a cook laughs at something a Mind said, and the smell of broth rolls out over the stones.",
+  "A delivery drone drifts past at head height, patient as a fish. On the delegation-board, the name Wren has climbed again.",
+  "Your familiar hums a half-note, the way it does when it wants to tell you something and has decided not to.",
+  "The tide-gate groans far off. The sea is louder tonight, or you're listening harder.",
+];
+
+export function mockClient(): Pick<Anthropic, "messages"> {
+  let n = 0;
+  const lastUser = (params: Anthropic.MessageCreateParams) => {
+    const first = params.messages[0];
+    const text = typeof first.content === "string" ? first.content : "";
+    return /<player_action>\n([\s\S]*?)\n<\/player_action>/.exec(text)?.[1] ?? "";
+  };
+  const stream = (params: Anthropic.MessageCreateParams) => {
+    const handlers: Array<(d: string) => void> = [];
+    const hasToolResult = params.messages.length > 1;
+    const action = lastUser(params);
+    let content: Anthropic.ContentBlock[];
+    if (!hasToolResult) {
+      const code =
+        action.startsWith("New game")
+          ? "return mode.kind"
+          : /^i'?m |my name|call me/i.test(action)
+            ? `player.name = ${JSON.stringify((/(?:i'?m|name is|call me)\s+([A-Z][\w-]+)/i.exec(action)?.[1] ?? "Wren").slice(0, 20))}; player.flags.ambition = "find out what I am"; send({type:'BEGIN'}); thread({id:'ambition', kind:'path', title:'Find my footing', next:'look for work on Kettle Street'}); return 1`
+            : `check(pick(['wits','charm','tech','reflex']), 12); advance(15); ${Math.random() < 0.3 ? "give('fig from the tree', 1, 'still warm from the sun');" : ""} return 1`;
+      content = [{ type: "tool_use", id: `mock_${n++}`, name: "run_code", input: { code }, caller: { type: "direct" } } as unknown as Anthropic.ToolUseBlock];
+    } else {
+      const opener = action.startsWith("New game")
+        ? "You wake to the sound of the sea through a shell-ridged wall. A soft voice from the room itself says, \"Easy. You're safe. You've been with us a little while.\" Seventy-two hours are missing, and you can feel the shape of them like a tooth gone.\n\n\"Before we discharge you,\" the clinic voice says, \"who are you?\""
+        : `(offline mock DM) You ${action.replace(/^i /i, "").replace(/\.$/, "")}. ${LINES[n % LINES.length]}`;
+      content = [{ type: "text", text: opener, citations: null }];
+    }
+    return {
+      on(ev: string, fn: (d: string) => void) {
+        if (ev === "text") handlers.push(fn);
+        return this;
+      },
+      async finalMessage() {
+        for (const b of content) {
+          if (b.type !== "text") continue;
+          for (const word of b.text.split(/(?<= )/)) {
+            handlers.forEach((h) => h(word));
+            await new Promise((r) => setTimeout(r, 12));
+          }
+        }
+        return { content, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn" } as Anthropic.Message;
+      },
+    };
+  };
+  return {
+    messages: {
+      stream,
+      create: async () => ({ content: [{ type: "text", text: "{}" }] }),
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+}

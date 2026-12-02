@@ -10,7 +10,8 @@
 import vm from "node:vm";
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
-import { FACTIONS, STATS, clockString, repairState, tierOf, type Asset, type Clock, type GameState, type Occupation, type Stat, type Thread } from "./state.js";
+import { COMPASS_AXES, FACTIONS, STATS, clockString, compassLabel, repairState, tierOf, type CompassAxis, type Asset, type Clock, type GameState, type Occupation, type Stat, type Thread } from "./state.js";
+import { achieve } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
 export interface RunResult {
@@ -232,6 +233,41 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       }
       logs.push(`clue ${isNew ? "FOUND" : "updated"}: ${id}`);
       return isNew;
+    },
+    /** The player struck out in a direction nobody listed: record it as a career branch. */
+    branch(b: { direction: string; title: string; milestone: string; wage?: number; fits?: string }) {
+      if (!b?.direction || !b.title) throw new Error("branch needs {direction, title, milestone}");
+      if (!sim.career) {
+        sim.career = { title: String(p.flags.ambition ?? b.title), position: { title: p.occupation?.title ?? "nobody yet", wage: p.occupation?.wage ?? 0, employer: p.occupation?.employer ?? "self" }, history: [], branches: [], firstRung: null };
+      }
+      const id = `b${sim.career.history.length + 1}-x${sim.career.branches.length + 1}`;
+      sim.career.branches.push({ id, direction: String(b.direction), title: String(b.title), milestone: String(b.milestone ?? ""), wage: b.wage === undefined ? 0 : toNum(b.wage, "wage", { min: 0, int: true }), ...(b.fits ? { fits: String(b.fits) } : {}) });
+      logs.push(`career branch added: ${id} ${b.direction}`);
+      return id;
+    },
+    /** A career milestone was achieved (branch id or description): moves position, re-plans in the background. */
+    grow(branchIdOrText: string) {
+      if (!sim.career) throw new Error("no career yet; it is planned once the player's ambition is known (or use branch())");
+      const b = achieve(state, String(branchIdOrText));
+      const what = b ? `${b.title}: ${b.milestone}` : String(branchIdOrText);
+      if (!b) sim.career.history.push(what);
+      if (b) api.job({ title: b.title, wage: b.wage, rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) });
+      addRenown(4, `career step: ${b?.title ?? what}`);
+      sim.replan = what;
+      logs.push(`CAREER STEP: ${what} (new directions will be planned)`);
+      return what;
+    },
+    /** A morally defining choice: record it and shift the compass (each axis -2..2 per moment). */
+    arc(what: string, shifts: Partial<Record<CompassAxis, number>> = {}) {
+      if (!what) throw new Error("arc needs a description of the choice");
+      for (const [k, v] of Object.entries(shifts ?? {})) {
+        if (!COMPASS_AXES.includes(k as CompassAxis)) throw new Error(`unknown compass axis "${k}"; axes: ${COMPASS_AXES.join(", ")}`);
+        const d = Math.max(-2, Math.min(2, toNum(v, `arc shift ${k}`, { int: true })));
+        p.arc.compass[k as CompassAxis] = Math.max(-5, Math.min(5, p.arc.compass[k as CompassAxis] + d));
+      }
+      p.arc.moments = [...p.arc.moments, `[${clockString(state.clock)}] ${what}`].slice(-20);
+      logs.push(`arc: ${what} -> ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}`);
+      return compassLabel(p.arc);
     },
     note: (text: string) => world.append("journal.md", `- [${clockString(state.clock)}] ${text}`),
     learn: (topic: string, text: string) => codex(topic, text),
