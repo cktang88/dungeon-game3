@@ -42,6 +42,45 @@ const OUT = path.join(ROOT, "saves", "lifepaths");
 const PLAYER_MODEL = process.env.PLAYER_MODEL ?? "anthropic/claude-haiku-5.5";
 const JUDGE_MODEL = process.env.JUDGE_MODEL ?? "anthropic/claude-opus-5.5";
 const client = makeClient();
+const JUDGE_ONLY = args.includes("--judge-only");
+const CONCURRENCY = Number(process.env.CONCURRENCY ?? 4);
+
+/** Retry on rate limits / in-flight budget / overload with backoff. */
+async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const status = e instanceof Anthropic.APIError ? e.status : undefined;
+      if (attempt >= 6 || !(status === 402 || status === 429 || status === 529 || status === 503)) throw e;
+      const wait = 5000 * 2 ** attempt;
+      console.log(`[${label}] ${status}, retrying in ${wait / 1000}s`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+/** Run async jobs with at most n in flight. */
+async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+let judgeSlot = Promise.resolve();
+/** Judges run one at a time (big max_tokens reservations trip the in-flight budget). */
+function serialJudge<T>(fn: () => Promise<T>): Promise<T> {
+  const run = judgeSlot.then(fn);
+  judgeSlot = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 function textOf(m: Anthropic.Message): string {
   return m.content
@@ -85,16 +124,16 @@ interface Verdict {
 }
 
 async function judge(id: string, goal: string, transcriptMd: string, finalState: string): Promise<Verdict> {
-  const r = await client.messages
+  const r = await withRetry(() => client.messages
     .stream({
       model: JUDGE_MODEL,
-      max_tokens: 32000,
+      max_tokens: 12000,
       output_config: { effort: "high" },
       system: `You are a harsh, adversarial game-design reviewer. You review a transcript of an AI-run open-ended text RPG (setting: 2100, post-superintelligence, explicitly NOT cyberpunk; any life path should be playable from nobody; a "Director" advances faction clocks and story threads so the world moves on its own; a faction web is supposed to reveal itself over time). The player was a scripted playtester whose goal was: "${goal}". Find every way the simulation FAILED to support that life or to be a great game: no real path in, no progression, promotions out of nowhere, fake or frozen economy, the world not reacting, inconsistency or contradictions, cardboard NPCs, railroading toward the mystery, letting the player dictate outcomes, cyberpunk clichés, mechanical leaks, repetition, missed opportunities for the faction web and Director to show up. Be specific with turn numbers. Also note what worked. Then output ONLY a JSON object (no prose around it) with this shape:
 {"path": string, "verdict": "supported"|"partial"|"unsupported", "scores": {"path_entry":1-5,"progression":1-5,"economy":1-5,"world_reactivity":1-5,"cohesion":1-5,"futurism":1-5,"stakes":1-5,"npc_depth":1-5,"fun":1-5}, "failures": [{"turn": number|string, "severity": "high"|"medium"|"low", "problem": string, "fix": string, "area": "engine"|"prompt"|"lore"|"other"}], "best_moment": string, "worst_moment": string, "summary": string}`,
       messages: [{ role: "user", content: `LIFE PATH: ${id}\n\nFINAL STATE:\n${finalState}\n\nTRANSCRIPT:\n${transcriptMd}` }],
     })
-    .finalMessage();
+    .finalMessage(), `judge ${id}`);
   const t = textOf(r);
   try {
     return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) as Verdict;
@@ -106,6 +145,15 @@ async function judge(id: string, goal: string, transcriptMd: string, finalState:
 async function runPath(id: string): Promise<Verdict> {
   const goal = PATHS[id];
   const dir = path.join(OUT, id);
+  if (JUDGE_ONLY) {
+    const t = fs.readFileSync(path.join(dir, "transcript.md"), "utf8");
+    const finalState = t.split("## Final state\n")[1].split("\n\n## Transcript")[0];
+    const md = t.split("## Transcript\n")[1];
+    const v = await serialJudge(() => judge(id, goal, md, finalState));
+    fs.writeFileSync(path.join(dir, "verdict.json"), JSON.stringify(v, null, 2));
+    console.log(`[${id}] verdict: ${v.verdict}`);
+    return v;
+  }
   fs.mkdirSync(dir, { recursive: true });
   const game = openGame(dir, true);
   const { world, state } = game;
@@ -121,7 +169,7 @@ async function runPath(id: string): Promise<Verdict> {
     let errors = 0;
     let narration: string;
     try {
-      narration = await dm.turn(action, { onText: () => {}, onCode: (_c, ok) => (code++, ok || errors++) });
+      narration = await withRetry(() => dm.turn(action, { onText: () => {}, onCode: (_c, ok) => (code++, ok || errors++) }), `${id} dm`);
     } catch (e) {
       narration = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
     }
@@ -131,13 +179,15 @@ async function runPath(id: string): Promise<Verdict> {
     if (turn === TURNS) break;
     const p = state.player;
     const status = `${clockLine()} | ${p.occupation ? `${p.occupation.title} @${p.occupation.employer} rank ${p.occupation.rank}` : "no job"} | ${p.credits} cyc | renown ${p.renown} (${tierOf(p.renown).name}) | assets: ${p.assets.map((a) => a.name).join(", ") || "none"} | hp ${p.hp}/${p.maxHp}`;
-    action = turn === 0 ? await creationAnswer(goal) : await playerMove(goal, transcript.map((x) => ({ p: x.p, d: x.d })), status, turn);
+    action = await withRetry(() => (turn === 0 ? creationAnswer(goal) : playerMove(goal, transcript.map((x) => ({ p: x.p, d: x.d })), status, turn)), `${id} player`);
   }
 
   function clockLine() {
     return `Day ${state.clock.day}`;
   }
 
+  await dm.flush();
+  game.save();
   const p = state.player;
   const s = state.sim;
   const finalState = [
@@ -159,7 +209,7 @@ async function runPath(id: string): Promise<Verdict> {
   world.close();
 
   log("judging...");
-  const v = await judge(id, goal, md, finalState);
+  const v = await serialJudge(() => judge(id, goal, md, finalState));
   fs.writeFileSync(path.join(dir, "verdict.json"), JSON.stringify(v, null, 2));
   log(`verdict: ${v.verdict}`);
   return v;
@@ -183,10 +233,8 @@ async function creationAnswer(goal: string): Promise<string> {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   console.log(`Running ${RUN.length} life paths × ${TURNS} turns (player ${PLAYER_MODEL}, judge ${JUDGE_MODEL})`);
-  const results = await Promise.all(
-    RUN.map((id) =>
+  const results = await pool(RUN, CONCURRENCY, (id) =>
       runPath(id).catch((e) => ({ path: id, verdict: "unsupported", scores: {}, failures: [], best_moment: "", worst_moment: "", summary: `RUN CRASHED: ${e instanceof Error ? e.stack : e}` }) as Verdict),
-    ),
   );
   const keys = ["path_entry", "progression", "economy", "world_reactivity", "cohesion", "futurism", "stakes", "npc_depth", "fun"];
   const rows = results.map((v) => `| ${v.path} | ${v.verdict} | ${keys.map((k) => v.scores?.[k] ?? "-").join(" | ")} |`);

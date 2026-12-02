@@ -94,6 +94,9 @@ export interface Sim {
   quiet: number; // turns since something pushed back
   reveals: Record<string, number>; // faction id -> deepest layer revealed (0-3)
   nextId: number;
+  sceneTurns: number; // consecutive turns at the same location
+  sceneLoc: string;
+  offscreen: string[]; // recent off-screen clock movements, for foreshadowing
 }
 
 export interface GameTime {

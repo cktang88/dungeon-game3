@@ -58,16 +58,23 @@ async function main() {
   const play = async (input: string) => {
     process.stdout.write("\n");
     let streamed = false;
+    const rolls: string[] = [];
     try {
       await dm.turn(input, {
         onText: (d) => {
           streamed = true;
           process.stdout.write(c.cyan(d));
         },
+        onAudit: (changes) => {
+          if (showCode) console.log(c.dim(`\n[ledger] ${changes.join("; ")}`));
+        },
         onReferee: (v) => {
           if (showCode) console.log(c.dim(`[referee ${v.ms}ms] intent=${v.intent} stat=${v.stat} risk=${v.risk?.toFixed(2)} dc=${v.suggestedDc} plaus=${v.plausibility?.toFixed(2)} dictating=${v.dictating?.toFixed(2)}`));
         },
         onCode: (code, ok, out) => {
+          for (const m of out.matchAll(/check (\w+) dc(\d+): d20=(\d+) total=(-?\d+) -> (SUCCESS|FAIL)/g)) {
+            rolls.push(`${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[4]} vs ${m[2]} ${m[5] === "SUCCESS" ? "✓" : "✗"}${m[3] === "20" ? " (crit)" : m[3] === "1" ? " (fumble)" : ""}`);
+          }
           if (!showCode) return void process.stdout.write(c.dim("·"));
           console.log(c.dim(`\n┌─ dm code ${ok ? "" : c.red("(error)")}\n${code}\n├─ result\n${out}\n└─`));
         },
@@ -90,6 +97,7 @@ async function main() {
       }
     }
     if (!streamed) process.stdout.write(c.dim("(silence)"));
+    if (rolls.length) process.stdout.write("\n" + c.dim(`⚄ ${rolls.join("   ")}`));
     process.stdout.write("\n\n");
     game.save();
   };
@@ -112,7 +120,10 @@ async function main() {
     if (!line) continue;
     if (line.startsWith("/")) {
       const cmd = line.slice(1).split(/\s+/)[0].toLowerCase();
-      if (cmd === "quit" || cmd === "exit") break;
+      if (cmd === "quit" || cmd === "exit") {
+        await dm.flush();
+        break;
+      }
       if (cmd === "help") console.log(HELP);
       else if (cmd === "save") (game.save(), console.log(c.dim(`saved to ${saveDir}`)));
       else if (cmd === "status") {

@@ -82,11 +82,53 @@ export function addEvent(state: GameState, source: string, text: string): WorldE
   return ev;
 }
 
-/** Called after each DM turn. */
-export function afterTurn(state: GameState) {
+/** Minimum game time per turn, so the world never freezes in long scenes. */
+export const MIN_MINUTES_PER_TURN = 12;
+
+/**
+ * Called after each DM turn: ensure time moves, give one faction a nudge
+ * (the world keeps acting even when the player stays in one room), track
+ * scene length, decay tension.
+ */
+export function afterTurn(state: GameState, minutesThisTurn: number, rand: () => number = Math.random): TickReport | null {
   const s = state.sim;
   s.quiet += 1;
   s.tension = Math.max(0, s.tension - 0.5);
+  if (s.sceneLoc === state.player.location) s.sceneTurns += 1;
+  else {
+    s.sceneLoc = state.player.location;
+    s.sceneTurns = 1;
+  }
+  const report = minutesThisTurn < MIN_MINUTES_PER_TURN ? passTime(state, MIN_MINUTES_PER_TURN - minutesThisTurn, rand) : null;
+  // Pulse: with 50% chance, one running clock (weighted by its rate) moves a step.
+  const running = s.clocks.filter((c) => !c.done);
+  if (running.length && rand() < 0.5) {
+    const total = running.reduce((a, c) => a + c.perDay, 0);
+    let r = rand() * total;
+    const c = running.find((x) => (r -= x.perDay) <= 0) ?? running[0];
+    c.filled += 1;
+    s.offscreen.push(`${c.faction}: "${c.name}" advanced (${c.filled}/${c.segments})`);
+    if (s.offscreen.length > 5) s.offscreen.shift();
+    if (c.filled >= c.segments) {
+      c.done = true;
+      addEvent(state, c.id, c.onFill);
+    }
+  }
+  return report;
+}
+
+/** 4-word phrases that recur across the last few narrations (to stop motif loops). */
+export function repeatedPhrases(narrations: string[]): string[] {
+  const seen = new Map<string, Set<number>>();
+  narrations.forEach((n, i) => {
+    const w = n.toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+    for (let k = 0; k + 4 <= w.length; k++) {
+      const g = w.slice(k, k + 4).join(" ");
+      if (/^(the|a|and|of|to|in|you|your|it|is) /.test(g) && /( the| a| and| of| to)$/.test(g)) continue;
+      (seen.get(g) ?? seen.set(g, new Set()).get(g)!).add(i);
+    }
+  });
+  return [...seen].filter(([, ix]) => ix.size >= 2).map(([g]) => g).slice(0, 6);
 }
 
 /** The per-turn brief injected into the DM's context. */
@@ -101,13 +143,23 @@ export function directorBrief(state: GameState): string {
     for (const e of pending) out.push(`- ${e.id} [${e.when}, ${e.source}] ${e.text}`);
   }
 
-  const threads = s.threads.filter((t) => t.status === "active");
+  const ambition = s.threads.filter((t) => t.kind === "path" && t.status === "active");
+  if (state.mode.kind !== "creation") {
+    if (ambition.length) {
+      out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
+      for (const t of ambition) out.push(`- ${t.id} "${t.title}" stage ${t.stage} next: ${t.next}`);
+    } else {
+      out.push("MISSING: no 'path' thread for the player's ambition. Open one now with thread({id:'ambition', kind:'path', title, next}) where next is a concrete first rung within reach (a person to see, a job to try, a place to go).");
+    }
+  }
+  const threads = s.threads.filter((t) => t.status === "active" && t.kind !== "path");
   if (threads.length) {
-    out.push("ACTIVE THREADS (advance with beat(); the player only knows the ones marked known):");
-    for (const t of threads.sort((a, b) => a.lastTurn - b.lastTurn).slice(0, 6)) {
+    out.push("BACKGROUND THREADS (advance with beat(); the player only knows the ones marked known; if the player has declined a hook twice, let it simmer off-screen):");
+    for (const t of threads.sort((a, b) => a.lastTurn - b.lastTurn).slice(0, 5)) {
       out.push(`- ${t.id} "${t.title}" (${t.kind}, stage ${t.stage}${t.known ? ", known" : ", unknown to player"}) next: ${t.next}`);
     }
   }
+  if (s.offscreen.length) out.push(`RECENT OFF-SCREEN MOVES (foreshadow lightly; the player doesn't see these directly): ${s.offscreen.join("; ")}`);
 
   const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6);
   if (hot.length) {
@@ -119,6 +171,11 @@ export function directorBrief(state: GameState): string {
     out.push(`FACTIONS WITH NO RUNNING CLOCK (their last move happened — give each a next move with clock({...})): ${[...new Set(spent.map((c) => c.faction))].join(", ")}`);
   }
 
+  if (s.sceneTurns >= 4) {
+    out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
+  }
+  const rep = repeatedPhrases(state.recent.slice(-3).map((r) => r.dm));
+  if (rep.length) out.push(`STOP REPEATING these phrases/motifs from recent turns: ${rep.map((r) => `"${r}"`).join(", ")}`);
   // Pacing
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
   else if (s.quiet >= 4 && s.tension < 4)

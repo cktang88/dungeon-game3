@@ -15,6 +15,7 @@ import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { runCode } from "./sandbox.js";
+import { audit } from "./auditor.js";
 import { afterTurn, directorBrief } from "./director.js";
 import { clockString, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
@@ -50,7 +51,10 @@ export interface TurnHooks {
   onText(delta: string): void;
   onCode?(code: string, ok: boolean, output: string): void;
   onReferee?(v: RefereeVerdict): void;
+  onAudit?(changes: string[]): void;
 }
+
+const AUDIT_ENABLED = process.env.AUDIT !== "off";
 
 export class DungeonMaster {
   constructor(
@@ -58,7 +62,16 @@ export class DungeonMaster {
     private state: GameState,
     private client: Pick<Anthropic, "messages"> = makeClient(),
     private judge: typeof referee = referee,
+    private auditor: typeof audit | null = AUDIT_ENABLED ? audit : null,
   ) {}
+
+  private pendingAudit: Promise<void> | null = null;
+
+  /** Wait for the background ledger audit of the previous turn (call before saving/quitting). */
+  async flush(): Promise<void> {
+    if (this.pendingAudit) await this.pendingAudit;
+    this.pendingAudit = null;
+  }
 
   /** Context the DM needs every turn; everything else it greps for. */
   private sceneContext(): string {
@@ -129,6 +142,9 @@ export class DungeonMaster {
   }
 
   async turn(playerInput: string, hooks: TurnHooks): Promise<string> {
+    await this.flush();
+    const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
+    const codeLog: string[] = [];
     const verdict = await this.refereeHints(playerInput);
     if (verdict) hooks.onReferee?.(verdict);
     const hint = verdict ? verdictHint(verdict) : "";
@@ -205,6 +221,7 @@ export class DungeonMaster {
         }
         const res = await runCode(parsed.data.code, this.world, this.state);
         hooks.onCode?.(parsed.data.code, res.ok, res.output);
+        codeLog.push(`CODE:\n${parsed.data.code}\nRESULT:\n${res.output}`);
         results.push({ type: "tool_result", tool_use_id: tu.id, is_error: !res.ok, content: res.output });
       }
       messages.push({ role: "user", content: results });
@@ -212,7 +229,16 @@ export class DungeonMaster {
 
     const finalText = narration.trim();
     this.state.turn += 1;
-    afterTurn(this.state);
+    const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
+    afterTurn(this.state, elapsed);
+    if (this.auditor && finalText && !playerInput.startsWith("[")) {
+      const auditor = this.auditor;
+      this.pendingAudit = auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog: codeLog.join("\n\n") })
+        .then((changes) => {
+          if (changes.length) hooks.onAudit?.(changes);
+        })
+        .catch(() => {});
+    }
     this.state.recent.push({ player: playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
     return finalText;

@@ -85,7 +85,7 @@ export function newGame(): GameState {
     mode: { kind: "creation" },
     clock: { day: 1, minute: 23 * 60 + 40 },
     turn: 0,
-    sim: { clocks: seedClocks(), threads: seedThreads(), events: [], tension: 3, quiet: 0, reveals: {}, nextId: 1 },
+    sim: { clocks: seedClocks(), threads: seedThreads(), events: [], tension: 3, quiet: 0, reveals: {}, nextId: 1, sceneTurns: 0, sceneLoc: "", offscreen: [] },
     recent: [],
   };
 }

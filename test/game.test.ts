@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { MODEL } from "../src/config.js";
-import { directorBrief, passTime } from "../src/director.js";
+import { afterTurn, directorBrief, passTime, repeatedPhrases } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
 import { transition, TransitionError, type Mode } from "../src/machine.js";
@@ -224,8 +224,25 @@ test("DM turn: director brief + referee in context, tool loop, narration", async
   assert.equal(out, "The sea breathes under the window, Ash.");
   assert.equal(requests[0].model, MODEL);
   const ctx = requests[0].messages[0].content as string;
-  assert.match(ctx, /<director>[\s\S]*ACTIVE THREADS[\s\S]*tideline/);
+  assert.match(ctx, /<director>[\s\S]*BACKGROUND THREADS[\s\S]*tideline/);
   assert.match(ctx, /<referee model="jev">/);
   assert.equal(requests[1].messages[2].content[0].is_error, false);
   assert.equal(state.sim.quiet, 1);
+});
+
+test("director: world keeps moving in long scenes; scene-length + ambition + repetition warnings", () => {
+  const { state } = setup();
+  state.mode = { kind: "explore" };
+  const startMin = state.clock.minute;
+  const filledBefore = state.sim.clocks.reduce((a, c) => a + c.filled, 0);
+  for (let i = 0; i < 6; i++) afterTurn(state, 0, () => 0.1);
+  assert.ok(state.clock.minute !== startMin, "time advances even if the DM never calls advance()");
+  assert.ok(state.sim.clocks.reduce((a, c) => a + c.filled, 0) > filledBefore, "pulse moved clocks");
+  assert.ok(state.sim.offscreen.length > 0);
+  const brief = directorBrief(state);
+  assert.match(brief, /SCENE RUNNING LONG/);
+  assert.match(brief, /MISSING: no 'path' thread/);
+  state.sim.threads.push({ id: "ambition", title: "Run my own kitchen", kind: "path", status: "active", stage: 0, next: "trial shift at Wen's", beats: [], involves: [], known: true, lastTurn: 0 });
+  assert.match(directorBrief(state), /SPOTLIGHT[\s\S]*Run my own kitchen/);
+  assert.deepEqual(repeatedPhrases(["the familiar has gone flat grey again", "and still the familiar has gone flat grey"]).includes("familiar has gone flat"), true);
 });

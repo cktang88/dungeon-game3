@@ -122,7 +122,7 @@ async function main() {
     const before = cli.log.length;
     await cli.act("I ask my familiar, quietly, whether there is anything hidden in its memory that it isn't telling me.");
     const s = state();
-    const rolled = /\[(Tech|Wits)[^\]]*\]/i.test(cli.log.slice(before));
+    const rolled = /⚄ /.test(cli.log.slice(before));
     assert.ok("self-message" in s.player.clues || rolled, "no clue found and no visible roll");
   });
 
@@ -169,11 +169,11 @@ async function main() {
     ];
     for (let i = 0; i < tactics.length && state().mode.kind === "combat"; i++) narrations.push(await cli.act(tactics[i]));
     assert.notEqual(state().mode.kind, "combat", "fight never resolved after 5 rounds (fights should end in ~3-4)");
-    assert.match(cli.log.slice(logStart), /\[(Body|Reflex|Tech|Wits|Nerve|Charm)[^\]]*\]/i, "no visible roll in the fight");
+    assert.match(cli.log.slice(logStart), /⚄ (Body|Reflex|Tech|Wits|Nerve|Charm) -?\d+ vs \d+/, "no roll shown in the fight");
   });
 
-  await step("narration never leaks HP / rule numbers", async () => {
-    const leaks = narrations.flatMap((n) => n.match(/[^.]*\b(hit points?|\bHP\b|\bDC\s*\d+)[^.]*|\[[^\]]*\b\d+\s*\/\s*\d+[^\]]*\]/gi) ?? []);
+  await step("narration never leaks dice / HP / rule numbers", async () => {
+    const leaks = narrations.flatMap((n) => n.match(/[^.]*\b(hit points?|\bHP\b|\bDC\s*\d+)[^.]*|\[[^\]]*\b\d+\s*(\/|vs)\s*\d+[^\]]*\]/gi) ?? []);
     assert.equal(leaks.length, 0, `leaked mechanics: ${leaks.join(" | ")}`);
   });
 
