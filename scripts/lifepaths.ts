@@ -36,7 +36,7 @@ const PATHS: Record<string, string> = {
 const args = process.argv.slice(2);
 const turnsArg = args.indexOf("--turns");
 const TURNS = turnsArg >= 0 ? Number(args[turnsArg + 1]) : 14;
-const chosen = args.filter((a, i) => !a.startsWith("--") && i !== turnsArg + 1 && PATHS[a]);
+const chosen = args.filter((a, i) => !a.startsWith("--") && !(turnsArg >= 0 && i === turnsArg + 1) && PATHS[a]);
 const RUN = chosen.length ? chosen : Object.keys(PATHS);
 const OUT = path.join(ROOT, "saves", "lifepaths");
 const PLAYER_MODEL = process.env.PLAYER_MODEL ?? "anthropic/claude-haiku-5.5";

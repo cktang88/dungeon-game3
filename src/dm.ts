@@ -15,6 +15,7 @@ import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
 import { audit } from "./auditor.js";
+import { planLadder } from "./planner.js";
 import { afterTurn, directorBrief } from "./director.js";
 import { START_LOCATION, runCode } from "./sandbox.js";
 import { clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
@@ -253,14 +254,26 @@ export class DungeonMaster {
     this.state.turn += 1;
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     afterTurn(this.state, elapsed);
+    const needsLadder = this.auditor && !this.state.sim.ladder && this.state.mode.kind !== "creation" && (this.state.player.flags.ambition || this.state.sim.threads.some((t) => t.kind === "path"));
+    if (needsLadder) {
+      const prev = this.pendingAudit ?? Promise.resolve();
+      this.pendingAudit = prev.then(() =>
+        planLadder(this.client, this.world, this.state)
+          .then((l) => {
+            if (l && !this.state.sim.ladder) this.state.sim.ladder = l;
+          })
+          .catch(() => {}),
+      );
+    }
     if (this.auditor && finalText && !opts.system) {
       const auditor = this.auditor;
-      this.pendingAudit = auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog: codeLog.join("\n\n") })
+      const prev = this.pendingAudit ?? Promise.resolve();
+      this.pendingAudit = prev.then(() => auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog: codeLog.join("\n\n") })
         .then((changes) => {
           repairState(this.state, { location: START_LOCATION });
           if (changes.length) hooks.onAudit?.(changes);
         })
-        .catch(() => {});
+        .catch(() => {}));
     }
     this.state.recent.push({ player: playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);

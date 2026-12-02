@@ -274,3 +274,25 @@ test("auditor records hirings and ambition progress the DM forgot", async () => 
   assert.equal(g.state.sim.threads.find((t) => t.id === "ambition")?.stage, 1);
   assert.equal(g.state.player.credits, 70);
 });
+
+test("career ladder: brief shows next milestone; auditor promotes on milestone_met; spotlight budget", async () => {
+  const g = setup();
+  g.state.sim.threads.push({ id: "ambition", title: "Run a kitchen", kind: "path", status: "active", stage: 0, next: "get on a line", beats: [], involves: [], known: true, lastTurn: 0 });
+  g.state.sim.ladder = {
+    path: "cook", title: "Run a kitchen", employer: "slow-kitchens", rank: 0,
+    ranks: [0, 1, 2, 3, 4, 5].map((r) => ({ rank: r, title: `t${r}`, wage: r * 30, milestone: r ? `milestone ${r}` : "" })),
+    firstRung: { who: "Auntie Wen", where: "her kitchen", task: "survive a dinner rush" },
+  };
+  const { directorBrief } = await import("../src/director.js");
+  const brief = directorBrief(g.state);
+  assert.match(brief, /NEXT MILESTONE -> rank 1 "t1" \(30 cyc\/day\): milestone 1/);
+  assert.match(brief, /FIRST RUNG[\s\S]*Auntie Wen/);
+  const client = { messages: { create: async () => ({ content: [{ type: "text", text: '{"milestone_met": true}' }] }) } } as unknown as Pick<Anthropic, "messages">;
+  await audit(client, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.sim.ladder.rank, 1);
+  assert.equal(g.state.player.occupation?.title, "t1");
+  assert.equal(g.state.player.occupation?.wage, 30);
+  assert.equal(g.state.sim.ladder.firstRung, null);
+  await run(g, "beat('tideline','a'); beat('rising-water','b'); beat('wren','c')");
+  assert.match(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
+});

@@ -11,6 +11,7 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
+import { promote } from "./planner.js";
 import { makeApi } from "./sandbox.js";
 import { FACTIONS, type GameState } from "./state.js";
 import type { World } from "./world.js";
@@ -26,6 +27,7 @@ interface Delta {
   facts?: string[];
   job?: { path?: string; title?: string; employer?: string; rank?: number; wage?: number } | null;
   ambition_progress?: string;
+  milestone_met?: boolean;
 }
 
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
@@ -34,6 +36,7 @@ Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job.
 - "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, finished a task for a gatekeeper, earned a credential, built something, made a key contact).
+- "milestone_met": true only if the narration clearly shows the player achieving the NEXT MILESTONE given in the state below (not just attempting it).
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
 Faction ids: ${FACTIONS.join(", ")}. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
 
@@ -51,6 +54,7 @@ export async function audit(
     conditions: p.conditions,
     occupation: p.occupation,
     ambition: p.flags.ambition ?? null,
+    next_milestone: state.sim.ladder?.ranks[state.sim.ladder.rank + 1]?.milestone ?? null,
   };
   const r = await client.messages.create({
     model: MODEL,
@@ -113,6 +117,15 @@ export async function audit(
   if (d.job === null && p.occupation) safely(() => api.job(null));
   else if (d.job && typeof d.job === "object" && (d.job.title || d.job.path)) {
     safely(() => api.job({ ...d.job, wage: Number(d.job!.wage) || 0, rank: Math.max(0, Math.min(5, Math.round(Number(d.job!.rank) || 0))) } as never));
+  }
+  if (d.milestone_met === true && state.sim.ladder) {
+    const before = state.sim.ladder.rank;
+    const promoted = promote(state);
+    if (promoted) {
+      const [title, wage, path, employer] = promoted.split("|");
+      safely(() => api.job({ path, title, employer, rank: before + 1, wage: Number(wage) }));
+      logs.push(`MILESTONE MET: promoted to ${title}`);
+    }
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, d.ambition_progress!));

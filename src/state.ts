@@ -86,6 +86,16 @@ export interface WorldEvent {
   surfaced: boolean; // has the player encountered it (news, rumor, scene)?
 }
 
+/** A concrete career ladder for the player's ambition (see planner.ts). */
+export interface Ladder {
+  path: string;
+  title: string;
+  employer: string;
+  ranks: Array<{ rank: number; title: string; wage: number; milestone: string }>;
+  rank: number; // current rung on this ladder
+  firstRung: { who: string; where: string; task: string } | null;
+}
+
 export interface Sim {
   clocks: Clock[];
   threads: Thread[];
@@ -97,6 +107,8 @@ export interface Sim {
   sceneTurns: number; // consecutive turns at the same location
   sceneLoc: string;
   offscreen: string[]; // recent off-screen clock movements, for foreshadowing
+  ladder?: Ladder | null;
+  spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
 export interface GameTime {
@@ -259,6 +271,9 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
   s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";
   s.offscreen = Array.isArray(s.offscreen) ? s.offscreen.map(String).slice(-5) : [];
+  if (s.ladder && !(isObj(s.ladder) && Array.isArray(s.ladder.ranks) && s.ladder.ranks.length)) s.ladder = null;
+  if (s.ladder) s.ladder.rank = Math.max(0, Math.min(s.ladder.ranks.length - 1, Math.round(fin(s.ladder.rank, 0))));
+  s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
 }

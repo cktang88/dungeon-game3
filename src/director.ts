@@ -148,6 +148,17 @@ export function directorBrief(state: GameState): string {
   if (state.mode.kind !== "creation") {
     if (ambition.length) {
       out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
+      const L = s.ladder;
+      if (L) {
+        const cur = L.ranks[L.rank];
+        const nxt = L.ranks[L.rank + 1];
+        out.push(`- CAREER LADDER (careers/${L.path}.md): now rank ${L.rank} "${cur.title}".${nxt ? ` NEXT MILESTONE -> rank ${nxt.rank} "${nxt.title}" (${nxt.wage} cyc/day): ${nxt.milestone}` : " Top of the ladder: let them reshape the city."}`);
+        if (L.firstRung) out.push(`- FIRST RUNG (offer it within the next turn or two): ${L.firstRung.who}, at ${L.firstRung.where}, offers: ${L.firstRung.task}`);
+      }
+      const recentBeats = s.spotlight ?? [];
+      if (recentBeats.length >= 3 && recentBeats.slice(-3).every((k) => k === "other")) {
+        out.push("- SPOTLIGHT BUDGET SPENT: the last beats all went to background threads. This turn belongs to the player's own path; tie any mystery content to their work, don't detour them.");
+      }
       for (const t of ambition) {
         out.push(`- ${t.id} "${t.title}" stage ${t.stage} next: ${t.next}`);
         const idle = state.turn - t.lastTurn;

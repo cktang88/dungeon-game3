@@ -299,6 +299,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const t = findThread(id);
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}; open a new thread to continue the story`);
       t.beats.push(`[${clockString(state.clock)}] ${happened}`);
+      sim.spotlight = [...(sim.spotlight ?? []), t.kind === "path" ? ("path" as const) : ("other" as const)].slice(-8);
       t.stage += 1;
       t.lastTurn = state.turn;
       t.status = "active";
