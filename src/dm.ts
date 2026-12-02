@@ -14,10 +14,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
-import { runCode } from "./sandbox.js";
 import { audit } from "./auditor.js";
 import { afterTurn, directorBrief } from "./director.js";
-import { clockString, tierOf, type GameState } from "./state.js";
+import { START_LOCATION, runCode } from "./sandbox.js";
+import { clockString, repairState, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
@@ -124,7 +124,6 @@ export class DungeonMaster {
 
   /** Ask the Jev referee for a structured read of the action (null if off/failed). */
   private async refereeHints(playerInput: string): Promise<RefereeVerdict | null> {
-    if (playerInput.startsWith("[")) return null; // system-injected turns (cold open)
     const s = this.state;
     const p = s.player;
     const loc = this.world.read(p.location) ?? "";
@@ -141,13 +140,30 @@ export class DungeonMaster {
     });
   }
 
-  async turn(playerInput: string, hooks: TurnHooks): Promise<string> {
+  /**
+   * Run one player turn. `opts.system` marks game-injected prompts (the cold
+   * open): no referee, no audit.
+   */
+  async turn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean } = {}): Promise<string> {
     await this.flush();
+    repairState(this.state, { location: START_LOCATION });
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
     const codeLog: string[] = [];
-    const verdict = await this.refereeHints(playerInput);
+    let verdict: RefereeVerdict | null = null;
+    if (!opts.system) {
+      try {
+        verdict = await this.refereeHints(playerInput);
+      } catch {
+        verdict = null; // the referee is advisory; never let it break a turn
+      }
+    }
     if (verdict) hooks.onReferee?.(verdict);
-    const hint = verdict ? verdictHint(verdict) : "";
+    let hint = "";
+    try {
+      hint = verdict ? verdictHint(verdict) : "";
+    } catch {
+      hint = "";
+    }
     const refereeBlock = hint
       ? `\n\n<referee model="jev">\nA fast classifier's read of this action. Advisory: you make the final call, but don't hand out easy success where it flags risk or implausibility.\n${hint}\n</referee>`
       : "";
@@ -158,15 +174,18 @@ export class DungeonMaster {
       },
     ];
     let narration = "";
-    let jsonRetries = 0;
+    let retries = 0;
+    let budgetNoted = false;
 
     for (let step = 0; step <= MAX_STEPS; step++) {
       const lastStep = step === MAX_STEPS;
-      if (lastStep) {
-        messages.push({
-          role: "user",
-          content: "Tool budget for this turn is used up. Write the narration now from what you have.",
-        });
+      if (lastStep && !budgetNoted) {
+        // Fold the note into the trailing tool_result message so roles keep alternating.
+        const last = messages[messages.length - 1];
+        const note: Anthropic.TextBlockParam = { type: "text", text: "Tool budget for this turn is used up. Write the narration now from what you have." };
+        if (last.role === "user" && Array.isArray(last.content)) last.content.push(note);
+        else messages.push({ role: "user", content: [note] });
+        budgetNoted = true;
       }
       const stream = this.client.messages.stream({
         model: MODEL,
@@ -186,25 +205,28 @@ export class DungeonMaster {
       let message: Anthropic.Message;
       try {
         message = await stream.finalMessage();
-        jsonRetries = 0;
+        retries = 0;
       } catch (err) {
-        // A tool input that couldn't be parsed, or a dropped connection: retry
-        // the step a couple of times. Real API errors go up to the caller.
-        if (err instanceof Anthropic.APIError || jsonRetries++ >= 2) throw err;
+        // Retry an unparseable tool input or a dropped connection a couple of
+        // times; real API errors (auth, rate limit, bad request) go up.
+        const retryable = !(err instanceof Anthropic.APIError) || err instanceof Anthropic.APIConnectionError;
+        if (!retryable || retries++ >= 2) throw err;
+        if (text) hooks.onText("\n");
         step--;
         continue;
       }
 
+      // Everything the player saw is part of the narration (and of the DM's memory).
+      narration += text;
       if (message.stop_reason === "refusal") {
-        return narration + text || "(The feed glitches into static. The DM won't run that — try something else.)";
+        if (!narration.trim()) narration = "(The scene blurs. The DM won't run that; try something else.)";
+        break;
       }
 
       const toolUses = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-      if (toolUses.length === 0) {
-        narration += text;
-        break;
-      }
+      if (toolUses.length === 0) break;
       if (message.stop_reason === "max_tokens") throw new Error("DM output hit max_tokens mid tool call");
+      if (text) narration += "\n\n";
 
       messages.push({ role: "assistant", content: message.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
@@ -231,10 +253,11 @@ export class DungeonMaster {
     this.state.turn += 1;
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     afterTurn(this.state, elapsed);
-    if (this.auditor && finalText && !playerInput.startsWith("[")) {
+    if (this.auditor && finalText && !opts.system) {
       const auditor = this.auditor;
       this.pendingAudit = auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog: codeLog.join("\n\n") })
         .then((changes) => {
+          repairState(this.state, { location: START_LOCATION });
           if (changes.length) hooks.onAudit?.(changes);
         })
         .catch(() => {});

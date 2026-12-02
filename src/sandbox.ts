@@ -10,7 +10,7 @@
 import vm from "node:vm";
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
-import { FACTIONS, STATS, clockString, tierOf, type Asset, type Clock, type GameState, type Occupation, type Stat, type Thread } from "./state.js";
+import { FACTIONS, STATS, clockString, repairState, tierOf, type Asset, type Clock, type GameState, type Occupation, type Stat, type Thread } from "./state.js";
 import { frontmatter, type World } from "./world.js";
 
 export interface RunResult {
@@ -30,6 +30,18 @@ export function roll(expr: string): { total: number; rolls: number[]; expr: stri
   return { total: rolls.reduce((a, b) => a + b, 0) + mod, rolls, expr };
 }
 
+export const START_LOCATION = "locations/saltgrave/ninefold-clinic.md";
+
+/** Coerce a model-supplied number; throw a clear error instead of letting NaN or "5" corrupt state. */
+export function toNum(v: unknown, what: string, opts: { min?: number; max?: number; int?: boolean } = {}): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) throw new Error(`${what} must be a number (got ${JSON.stringify(v)})`);
+  let x = opts.int ? Math.round(n) : n;
+  if (opts.min !== undefined && x < opts.min) throw new Error(`${what} must be >= ${opts.min} (got ${x})`);
+  if (opts.max !== undefined) x = Math.min(opts.max, x);
+  return x;
+}
+
 export function makeApi(world: World, state: GameState, logs: string[]) {
   const p = state.player;
   const sim = state.sim;
@@ -42,13 +54,14 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
   };
   const codex = (heading: string, text: string) => world.append("codex.md", `- **${heading}** (${clockString(state.clock)}): ${text}`);
   const addRenown = (n: number, why: string) => {
+    n = toNum(n, "renown amount", { int: true });
     const before = tierOf(p.renown).tier;
     p.renown = Math.max(0, p.renown + n);
     const after = tierOf(p.renown);
     logs.push(`renown ${n >= 0 ? "+" : ""}${n} (${why}) -> ${p.renown}${after.tier !== before ? ` — TIER CHANGE: now ${after.name} (${after.reach})` : ""}`);
   };
   const time = (minutes: number) => {
-    const r = passTime(state, minutes);
+    const r = passTime(state, toNum(minutes, "minutes", { min: 0, max: 90 * 1440 }));
     for (const e of r.fired) logs.push(`WORLD EVENT ${e.id} fired [${e.source}]: ${e.text}`);
     for (const l of r.ledger) logs.push(`economy ${l}`);
     return r;
@@ -75,7 +88,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** Time-skip for work, study, travel, recovery: days pass, economy and world clocks tick. */
     downtime(days: number, activity: string) {
-      const d = Math.max(0, Math.min(90, days));
+      const d = toNum(days, "days", { min: 0, max: 90 });
       const r = time(d * 1440);
       world.append("journal.md", `- [${clockString(state.clock)}] downtime ${d}d: ${activity}`);
       return { now: clockString(state.clock), credits: p.credits, economy: r.ledger, worldEvents: r.fired.map((e) => `${e.id}: ${e.text}`) };
@@ -83,6 +96,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     roll,
     check(stat: Stat, dc: number, mod = 0) {
       if (!STATS.includes(stat)) throw new Error(`unknown stat "${stat}"; stats: ${STATS.join(", ")}`);
+      dc = toNum(dc, "dc", { int: true });
+      mod = toNum(mod, "mod", { int: true });
       const d = roll("d20").total;
       const total = d + (p.stats[stat] ?? 0) + mod;
       const success = d === 20 || (d !== 1 && total >= dc);
@@ -90,17 +105,24 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return { stat, dc, die: d, total, success, margin: total - dc, crit: d === 20, fumble: d === 1 };
     },
     damage(n: number, source = "something") {
-      p.hp = Math.max(0, p.hp - Math.max(0, Math.round(n)));
+      n = toNum(n, "damage", { min: 0, int: true });
+      // Nobody dies before they exist: no death during character creation.
+      const floor = state.mode.kind === "creation" ? 1 : 0;
+      p.hp = Math.max(floor, p.hp - n);
       logs.push(`player took ${n} from ${source}, hp ${p.hp}/${p.maxHp}`);
-      if (p.hp <= 0 && state.mode.kind !== "dead") state.mode = transition(state.mode, { type: "DIE", cause: source });
+      if (p.hp <= 0 && state.mode.kind !== "dead") state.mode = transition(state.mode, { type: "DIE", cause: String(source) });
       return p.hp;
     },
     heal(n: number) {
-      p.hp = Math.min(p.maxHp, p.hp + Math.max(0, Math.round(n)));
+      n = toNum(n, "heal amount", { min: 0, int: true });
+      if (state.mode.kind === "dead") throw new Error("the player is dead; use restore()");
+      p.hp = Math.min(p.maxHp, p.hp + n);
       return p.hp;
     },
     give(name: string, qty = 1, notes?: string) {
-      if (!(qty > 0)) throw new Error("give: qty must be > 0 (use take() to remove items)");
+      qty = toNum(qty, "give qty", { min: 1, int: true });
+      if (!name) throw new Error("give: item needs a name");
+      name = String(name);
       const it = findItem(name);
       if (it) {
         it.qty += qty;
@@ -109,6 +131,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       logs.push(`+${qty} ${name}`);
     },
     take(name: string, qty = 1): boolean {
+      qty = toNum(qty, "take qty", { min: 1, int: true });
       const it = findItem(name);
       if (!it || it.qty < qty) return false;
       it.qty -= qty;
@@ -116,23 +139,27 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       logs.push(`-${qty} ${name}`);
       return true;
     },
-    has: (name: string, qty = 1) => (findItem(name)?.qty ?? 0) >= qty,
+    has: (name: string, qty = 1) => (findItem(name)?.qty ?? 0) >= toNum(qty, "qty", { min: 1 }),
     pay(amount: number): boolean {
+      amount = toNum(amount, "pay amount", { min: 0, int: true });
       if (p.credits < amount) return false;
       p.credits -= amount;
       logs.push(`paid ${amount} cyc`);
       return true;
     },
     earn(amount: number, why = "") {
-      p.credits += Math.max(0, Math.round(amount));
+      amount = toNum(amount, "earn amount", { min: 0, int: true });
+      p.credits += amount;
       logs.push(`earned ${amount} cyc ${why}`);
     },
     rep(faction: string, delta: number) {
+      delta = toNum(delta, "rep delta", { int: true });
       const v = (p.reputation[faction] ?? 0) + delta;
       p.reputation[faction] = Math.max(-3, Math.min(3, v));
       logs.push(`rep ${faction} -> ${p.reputation[faction]}`);
     },
     heat(jurisdiction: string, delta: number) {
+      delta = toNum(delta, "heat delta", { int: true });
       const v = Math.max(0, Math.min(5, (p.heat[jurisdiction] ?? 0) + delta));
       if (v === 0) delete p.heat[jurisdiction];
       else p.heat[jurisdiction] = v;
@@ -151,8 +178,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         path: String(o.path ?? prev?.path ?? "freelance"),
         title: String(o.title ?? prev?.title ?? "freelancer"),
         employer: String(o.employer ?? prev?.employer ?? "self"),
-        rank: Math.max(0, Math.min(5, Number(o.rank ?? prev?.rank ?? 0))),
-        wage: Math.round(Number(o.wage ?? prev?.wage ?? 0)),
+        rank: toNum(o.rank ?? prev?.rank ?? 0, "rank", { min: 0, max: 5, int: true }),
+        wage: toNum(o.wage ?? prev?.wage ?? 0, "wage", { int: true }),
       };
       if (prev && p.occupation.rank > prev.rank) addRenown(3 * p.occupation.rank, `promoted to ${p.occupation.title}`);
       logs.push(`occupation: ${JSON.stringify(p.occupation)}`);
@@ -165,20 +192,24 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         logs.push(`asset removed: ${a}`);
         return;
       }
+      if (typeof a === "string") throw new Error("asset: pass {name, kind, income, notes}, or asset(name, null) to remove");
       const v = a as Asset;
+      if (!v || !v.name) throw new Error("asset needs a name");
       const i = p.assets.findIndex((x) => x.name === v.name);
-      const rec = { name: String(v.name), kind: String(v.kind ?? "asset"), income: Math.round(Number(v.income ?? 0)), ...(v.notes ? { notes: v.notes } : {}) };
+      const rec = { name: String(v.name), kind: String(v.kind ?? "asset"), income: toNum(v.income ?? 0, "asset income", { int: true }), ...(v.notes ? { notes: String(v.notes) } : {}) };
       if (i >= 0) p.assets[i] = rec;
       else p.assets.push(rec);
       logs.push(`asset: ${JSON.stringify(rec)}`);
     },
     /** Move the player. The destination must exist — write it first. Tracks realm + exploration frontier. */
     move(path: string) {
-      const body = world.read(path);
-      if (body === null) throw new Error(`move: ${path} does not exist. write() the location first.`);
-      p.location = path;
+      const key = world.canon(path);
+      const body = world.read(key);
+      if (body === null) throw new Error(`move: ${key} does not exist. write() the location first.`);
+      p.location = key;
       const meta = frontmatter(body);
       if (meta.realm === "manifold" || meta.realm === "physical") p.realm = meta.realm;
+      else p.realm = /^M\d/i.test(String(meta.depth ?? "")) ? "manifold" : "physical";
       const depth = parseInt(String(meta.depth ?? "").replace(/^M/i, ""), 10);
       if (!Number.isNaN(depth)) {
         if (p.realm === "manifold" && depth > p.frontier.layer) {
@@ -189,7 +220,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
           addRenown(4 * -depth, `first descent to depth ${depth}`);
         }
       }
-      world.append("journal.md", `- [${clockString(state.clock)}] arrived at ${path}`);
+      world.append("journal.md", `- [${clockString(state.clock)}] arrived at ${key}`);
       return body;
     },
     clue(id: string, text: string) {
@@ -214,17 +245,28 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (!FACTIONS.includes(faction as (typeof FACTIONS)[number]) && !world.exists(`factions/${faction}.md`)) {
         logs.push(`(note: "${faction}" is not a seeded faction id — fine if you created it as factions/${faction}.md)`);
       }
+      layer = toNum(layer, "layer", { min: 0, max: 3, int: true });
       const prev = sim.reveals[faction] ?? 0;
       if (layer > prev) {
-        sim.reveals[faction] = Math.min(3, layer);
+        sim.reveals[faction] = layer;
         addRenown(layer * 2, `learned ${faction} L${layer}`);
       }
       codex(`${faction} — layer ${layer}`, what);
       return sim.reveals[faction];
     },
     clock(c: Partial<Clock> & { id: string; faction: string; name: string; segments: number; onFill: string }) {
+      if (!c || !c.id || !c.faction || !c.name || !c.onFill) throw new Error("clock needs {id, faction, name, segments, onFill}");
       if (sim.clocks.some((x) => x.id === c.id && !x.done)) throw new Error(`clock ${c.id} already running`);
-      const rec: Clock = { filled: 0, perDay: 0.4, visibility: "hidden", ...c };
+      const rec: Clock = {
+        id: String(c.id),
+        faction: String(c.faction),
+        name: String(c.name),
+        onFill: String(c.onFill),
+        segments: toNum(c.segments, "segments", { min: 1, max: 20, int: true }),
+        filled: 0,
+        perDay: c.perDay === undefined ? 0.4 : toNum(c.perDay, "perDay", { min: 0, max: 10 }),
+        visibility: c.visibility === "rumored" || c.visibility === "known" ? c.visibility : "hidden",
+      };
       sim.clocks = sim.clocks.filter((x) => x.id !== c.id);
       sim.clocks.push(rec);
       logs.push(`clock started: ${rec.id} [${rec.faction}] ${rec.name} 0/${rec.segments}`);
@@ -232,6 +274,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** Push a clock forward (player actions accelerate or sabotage faction plans: use negative n). */
     tick(id: string, n = 1) {
+      n = toNum(n, "tick n", { int: true });
       const c = sim.clocks.find((x) => x.id === id && !x.done);
       if (!c) throw new Error(`no running clock "${id}". Running: ${sim.clocks.filter((x) => !x.done).map((x) => x.id).join(", ")}`);
       c.filled = Math.max(0, Math.min(c.segments, c.filled + n));
@@ -244,6 +287,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return c;
     },
     thread(t: Partial<Thread> & { id: string; title: string; next: string }) {
+      if (!t || !t.id || !t.title) throw new Error("thread needs {id, title, next}");
       if (sim.threads.some((x) => x.id === t.id)) throw new Error(`thread ${t.id} exists — use beat()`);
       const rec: Thread = { kind: "personal", status: "active", stage: 0, beats: [], involves: [], known: true, lastTurn: state.turn, ...t };
       sim.threads.push(rec);
@@ -253,6 +297,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     /** Advance a thread: record what happened, set the next beat. */
     beat(id: string, happened: string, next?: string, opts: { known?: boolean } = {}) {
       const t = findThread(id);
+      if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}; open a new thread to continue the story`);
       t.beats.push(`[${clockString(state.clock)}] ${happened}`);
       t.stage += 1;
       t.lastTurn = state.turn;
@@ -266,13 +311,17 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     resolve(id: string, outcome: string, status: "resolved" | "failed" = "resolved") {
       const t = findThread(id);
-      t.status = status;
+      if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}`);
+      t.status = status === "failed" ? "failed" : "resolved";
       t.beats.push(`[${clockString(state.clock)}] ${status.toUpperCase()}: ${outcome}`);
       addRenown(t.kind === "spine" ? 25 : 8, `${status} thread "${t.title}"`);
       return t;
     },
     /** Something happened in the world (DM-authored). */
-    event: (text: string, source = "dm") => addEvent(state, source, text),
+    event: (text: string, source = "dm") => {
+      if (!text) throw new Error("event needs text");
+      return addEvent(state, String(source), String(text));
+    },
     surface(id: string) {
       const e = sim.events.find((x) => x.id === id);
       if (!e) throw new Error(`no event ${id}`);
@@ -281,6 +330,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return e;
     },
     tension(delta: number) {
+      delta = toNum(delta, "tension delta");
       sim.tension = Math.max(0, Math.min(10, sim.tension + delta));
       if (delta > 0) sim.quiet = 0;
       return sim.tension;
@@ -291,6 +341,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return state.mode;
     },
     send(ev: GameEvent) {
+      if (ev?.type === "RESTORE") throw new Error("use restore() to bring the player back (it applies debt and memory loss)");
       const before = state.mode.kind;
       state.mode = transition(state.mode, ev);
       logs.push(`mode ${before} -> ${state.mode.kind}`);
@@ -302,7 +353,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       p.restores += 1;
       p.hp = p.maxHp;
       p.debt += 1500 * p.restores;
-      p.location = "locations/saltgrave/ninefold-clinic.md";
+      p.location = START_LOCATION;
       p.realm = "physical";
       const lost = Object.keys(p.clues);
       const forgotten = lost.length ? lost[Math.floor(Math.random() * lost.length)] : null;
@@ -330,49 +381,51 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
 export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {
   const logs: string[] = [];
   const api = makeApi(world, state, logs);
-  const ctx = vm.createContext(Object.create(null));
+  // The API is synchronous, so most DM code is too: run it as a plain
+  // function (no microtasks; the vm timeout covers everything). Only code that
+  // uses `await` runs async, with microtaskMode "afterEvaluate" so code after
+  // an await is still inside the timeout.
+  const isAsync = /\bawait\b/.test(code);
+  const ctx = vm.createContext(Object.create(null), isAsync ? { microtaskMode: "afterEvaluate" } : {});
   for (const key of Object.keys(api)) {
-    const desc = Object.getOwnPropertyDescriptor(api, key)!;
-    Object.defineProperty(ctx, key, desc);
+    Object.defineProperty(ctx, key, Object.getOwnPropertyDescriptor(api, key)!);
   }
   try {
-    const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: "dm.js" });
-    const promise = script.runInContext(ctx, { timeout: timeoutMs }) as Promise<unknown>;
-    let timer: NodeJS.Timeout | undefined;
-    const value = await Promise.race([
-      promise,
-      new Promise((_, rej) => (timer = setTimeout(() => rej(new Error("async timeout")), timeoutMs))),
-    ]).finally(() => clearTimeout(timer));
+    const src = isAsync
+      ? `(async () => {\n${code}\n})().then((v) => { globalThis.__done = { ok: true, v }; }, (e) => { globalThis.__done = { ok: false, e }; });`
+      : `try { globalThis.__done = { ok: true, v: (function () {\n${code}\n})() }; } catch (e) { globalThis.__done = { ok: false, e }; }`;
+    new vm.Script(src, { filename: "dm.js" }).runInContext(ctx, { timeout: timeoutMs });
+    const done = (ctx as { __done?: { ok: boolean; v?: unknown; e?: unknown } }).__done;
+    if (!done) throw new Error("code awaited something that never resolved (the game API is synchronous; no timers or network)");
+    if (!done.ok) throw done.e;
+    const value = done.v;
     sanitize(state);
     const parts = [];
     if (logs.length) parts.push(`logs:\n${logs.join("\n")}`);
-    if (value !== undefined) parts.push(`return:\n${truncate(JSON.stringify(value, null, 1) ?? String(value))}`);
+    if (value !== undefined) parts.push(`return:\n${truncate(safeJson(value))}`);
     const pl = state.player;
     parts.push(`state: mode=${state.mode.kind} hp=${pl.hp}/${pl.maxHp} cycles=${pl.credits} loc=${pl.location} time=${clockString(state.clock)} renown=${pl.renown}`);
     return { ok: true, output: parts.join("\n\n") };
   } catch (err) {
     sanitize(state);
-    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const msg = err && typeof err === "object" && "message" in err ? `${(err as Error).name ?? "Error"}: ${(err as Error).message}` : String(err);
     return { ok: false, output: `ERROR ${msg}${logs.length ? `\n\nlogs before error:\n${logs.join("\n")}` : ""}` };
   }
 }
 
+function safeJson(v: unknown): string {
+  try {
+    return JSON.stringify(v, null, 1) ?? String(v);
+  } catch {
+    return String(v);
+  }
+}
+
 function sanitize(state: GameState) {
-  const p = state.player;
-  const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Number(v) : d);
-  p.maxHp = Math.max(1, num(p.maxHp, 10));
-  p.hp = Math.min(p.maxHp, Math.max(0, num(p.hp, p.maxHp)));
-  p.credits = Math.max(0, Math.round(num(p.credits, 0)));
-  p.debt = Math.max(0, Math.round(num(p.debt, 0)));
-  p.renown = Math.max(0, Math.round(num(p.renown, 0)));
-  for (const s of STATS) p.stats[s] = Math.max(-2, Math.min(5, Math.round(num(p.stats?.[s], 0))));
-  if (!Array.isArray(p.inventory)) p.inventory = [];
-  p.inventory = p.inventory
-    .filter((i) => i && typeof i.name === "string")
-    .map((i) => ({ ...i, qty: Math.round(num(i.qty, 1)) }))
-    .filter((i) => i.qty > 0);
-  for (const k of ["augments", "conditions", "assets"] as const) if (!Array.isArray(p[k])) (p as unknown as Record<string, unknown[]>)[k] = [];
-  if (p.hp <= 0 && state.mode.kind !== "dead") state.mode = { kind: "dead", cause: "wounds" };
+  repairState(state, { location: START_LOCATION });
+  // Mode invariants: hp 0 outside creation means dead.
+  if (state.player.hp <= 0 && state.mode.kind !== "dead" && state.mode.kind !== "creation") state.mode = { kind: "dead", cause: "wounds" };
+  if (state.mode.kind === "creation" && state.player.hp <= 0) state.player.hp = 1;
 }
 
 function truncate(s: string, n = 6000) {

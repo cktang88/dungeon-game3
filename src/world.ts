@@ -125,8 +125,13 @@ export class World {
     }
   }
 
+  /** Canonical key for a document path (what write() stores it under). */
+  canon(p: string): string {
+    return canon(p);
+  }
+
   private lorePath(p: string): string | null {
-    const clean = norm(p);
+    const clean = canon(p);
     if (!clean.startsWith(LORE)) return null;
     const full = path.resolve(this.loreDir, clean.slice(LORE.length));
     const back = path.relative(this.loreDir, full);
@@ -138,19 +143,20 @@ export class World {
   exists(p: string): boolean {
     const lp = this.lorePath(p);
     if (lp) return fs.existsSync(lp);
-    return Boolean(this.db.prepare("select 1 from entities where path = ?").get(norm(p)));
+    return Boolean(this.db.prepare("select 1 from entities where path = ?").get(canon(p)));
   }
 
   read(p: string): string | null {
     const lp = this.lorePath(p);
     if (lp) return fs.existsSync(lp) && fs.statSync(lp).isFile() ? fs.readFileSync(lp, "utf8") : null;
-    const row = this.db.prepare("select body from entities where path = ?").get(norm(p)) as { body: string } | undefined;
+    const row = this.db.prepare("select body from entities where path = ?").get(canon(p)) as { body: string } | undefined;
     return row?.body ?? null;
   }
 
   write(p: string, content: string): string {
     const key = this.writable(p);
-    const body = String(content).trimEnd() + "\n";
+    if (typeof content !== "string") throw new Error(`write(${key}): content must be a string (got ${content === null ? "null" : typeof content})`);
+    const body = content.trimEnd() + "\n";
     const meta = frontmatter(body);
     this.db.exec("begin");
     try {
@@ -177,6 +183,7 @@ export class World {
 
   append(p: string, text: string): string {
     const key = this.writable(p);
+    if (typeof text !== "string") throw new Error(`append(${key}): text must be a string`);
     const cur = this.read(key) ?? "";
     return this.write(key, (cur ? cur.trimEnd() + "\n" : "") + String(text).trimEnd());
   }
@@ -188,6 +195,7 @@ export class World {
     if (src === null) throw new Error(`no such file: ${p}`);
     const count = src.split(find).length - 1;
     if (count !== 1) throw new Error(`patch: expected exactly 1 match in ${p}, found ${count}`);
+    if (typeof find !== "string" || !find || typeof replace !== "string") throw new Error("patch: find and replace must be strings (find non-empty)");
     this.write(key, src.replace(find, () => replace));
   }
 
@@ -200,11 +208,14 @@ export class World {
 
   /** List entity paths under a prefix (lore files included for "lore/"). */
   ls(dir = ""): string[] {
-    const d = norm(dir);
-    if (d.startsWith("lore")) {
-      return walk(this.loreDir).map((f) => LORE + path.relative(this.loreDir, f).split(path.sep).join("/"));
+    const d = dirKey(dir);
+    if (isLoreDir(d)) {
+      return walk(this.loreDir)
+        .map((f) => LORE + path.relative(this.loreDir, f).split(path.sep).join("/"))
+        .filter((f) => f.startsWith(d));
     }
-    const rows = this.db.prepare("select path from entities where path like ? order by path").all(d + "%") as { path: string }[];
+    // exact, case-sensitive prefix (LIKE is case-insensitive and treats _ and % as wildcards)
+    const rows = this.db.prepare("select path from entities where substr(path, 1, ?) = ? order by path").all(d.length, d) as { path: string }[];
     return rows.map((r) => r.path);
   }
 
@@ -219,16 +230,16 @@ export class World {
         if (re.test(lines[i])) hits.push({ file, line: i + 1, text: lines[i].slice(0, 240) });
       }
     };
-    const d = opts.dir !== undefined ? norm(opts.dir) : "";
-    if (!d.startsWith("lore")) {
-      const rows = this.db.prepare("select path, body from entities where path like ? order by updated desc").all(d + "%") as { path: string; body: string }[];
+    const d = opts.dir !== undefined ? dirKey(opts.dir) : "";
+    if (!isLoreDir(d)) {
+      const rows = this.db.prepare("select path, body from entities where substr(path, 1, ?) = ? order by updated desc").all(d.length, d) as { path: string; body: string }[];
       for (const r of rows) {
         scan(r.path, r.body);
         if (hits.length >= max) return hits;
       }
     }
-    if (opts.dir === undefined || d.startsWith("lore")) {
-      for (const f of this.ls("lore")) {
+    if (opts.dir === undefined || d === "" || isLoreDir(d)) {
+      for (const f of this.ls(isLoreDir(d) ? d : "lore")) {
         scan(f, this.read(f) ?? "");
         if (hits.length >= max) return hits;
       }
@@ -245,13 +256,14 @@ export class World {
     const terms = [...new Set(String(query).toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])].filter((t) => !STOP.has(t));
     if (!terms.length) return [];
     const match = terms.map((t) => `"${t}"`).join(" OR ");
-    const limit = Math.min(50, opts.limit ?? 8);
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(opts.limit) || 8)));
     let sql = `select f.path, f.section, f.name, e.type, snippet(fts, 4, '[', ']', ' … ', 16) as snippet
                from fts f left join entities e on e.path = f.path where fts match ?`;
     const args: (string | number)[] = [match];
     if (opts.dir) {
-      sql += " and f.path like ?";
-      args.push(norm(opts.dir) + "%");
+      const d = dirKey(opts.dir);
+      sql += " and substr(f.path, 1, ?) = ?";
+      args.push(d.length, d);
     }
     if (opts.type) {
       sql += " and e.type = ?";
@@ -270,7 +282,7 @@ export class World {
 
   /** Graph neighbours: what this entity mentions, and what mentions it. */
   links(p: string): { out: string[]; in: string[] } {
-    const key = norm(p);
+    const key = canon(p);
     const out = (this.db.prepare("select dst from links where src = ?").all(key) as { dst: string }[]).map((r) => r.dst);
     const inn = (this.db.prepare("select src from links where dst = ?").all(key) as { src: string }[]).map((r) => r.src);
     return { out, in: inn };
@@ -335,10 +347,10 @@ export class World {
   }
 
   private writable(p: string): string {
-    const key = norm(p);
-    if (key.startsWith(LORE) || key === "lore") throw new Error("lore/ is read-only; write world files elsewhere");
-    if (!key || key.includes("..")) throw new Error(`bad path: ${p}`);
-    return /\.[a-z]+$/i.test(key) ? key : key + ".md";
+    const key = canon(p);
+    if (isLoreDir(key)) throw new Error("lore/ is read-only; write world files elsewhere");
+    if (!key || key.split("/").includes("..")) throw new Error(`bad path: ${p}`);
+    return key;
   }
 }
 
@@ -346,9 +358,21 @@ const STOP = new Set(
   "the and who that with was has for from this they their about guy woman man person one some someone thing near into onto what where when which there here she her his him its are were been have had not but".split(" "),
 );
 
-function norm(p: string): string {
-  return String(p).replace(/^\/+/, "").replace(/\\/g, "/");
+/** Canonical document key: forward slashes, no ./ or //, no leading slash, .md added if no extension. */
+export function canon(p: string): string {
+  let k = String(p ?? "").trim().replace(/\\/g, "/");
+  k = k.split("/").filter((seg) => seg !== "" && seg !== ".").join("/");
+  if (!k) return "";
+  if (!/\.[a-z0-9]+$/i.test(k)) k += ".md";
+  return k;
 }
+
+/** Directory prefix: forward slashes, no leading slash, no extension added. */
+function dirKey(p: string): string {
+  return String(p ?? "").trim().replace(/\\/g, "/").split("/").filter((seg) => seg !== "" && seg !== ".").join("/");
+}
+
+const isLoreDir = (d: string) => d === "lore" || d.startsWith("lore/");
 
 function walk(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];

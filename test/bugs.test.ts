@@ -1,0 +1,259 @@
+/**
+ * Regression tests for the bug-hunt findings (one test per finding, numbered
+ * as in the review). Model-written code is sloppy by nature: wrong types,
+ * nulls, partial objects. None of it may hang the game or corrupt a save.
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import type Anthropic from "@anthropic-ai/sdk";
+import { passTime } from "../src/director.js";
+import { DungeonMaster } from "../src/dm.js";
+import { openGame } from "../src/game.js";
+import { transition, TransitionError, type Mode } from "../src/machine.js";
+import { parseVerdict, verdictHint } from "../src/referee.js";
+import { runCode } from "../src/sandbox.js";
+import { audit } from "../src/auditor.js";
+
+function setup(explore = true) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-bug-"));
+  const g = { ...openGame(dir, true), dir };
+  if (explore) g.state.mode = { kind: "explore" };
+  return g;
+}
+const run = (g: ReturnType<typeof setup>, code: string, ms = 3000) => runCode(code, g.world, g.state, ms);
+
+test("#1 infinite loops time out, before or after await; never-resolving await is reported", async () => {
+  const g = setup();
+  const r0 = await run(g, "while(true){}", 300);
+  assert.equal(r0.ok, false);
+  const r2 = await run(g, "await new Promise(() => {}); return 1");
+  assert.match(r2.output, /never resolved/);
+  const r3 = await run(g, "const x = await read('npcs/auntie-wen.md'); return x.length > 10");
+  assert.equal(r3.ok, true, r3.output);
+  // `await null; while(true){}` must time out too. Run it in a child process:
+  // node:test's own async hooks don't mix with vm termination of microtasks.
+  const { spawnSync } = await import("node:child_process");
+  const script = path.join(g.dir, "hang.mts");
+  fs.writeFileSync(script, `import { openGame } from ${JSON.stringify(path.resolve("src/game.ts"))};
+import { runCode } from ${JSON.stringify(path.resolve("src/sandbox.ts"))};
+const g = openGame(${JSON.stringify(g.dir + "/child")}, true); g.state.mode = { kind: "explore" };
+const r = await runCode("await null; while(true){}", g.world, g.state, 300);
+console.log(r.ok ? "OK" : "TIMED_OUT");`);
+  const t0 = Date.now();
+  const child = spawnSync("npx", ["tsx", script], { encoding: "utf8", timeout: 30000 });
+  assert.match(child.stdout, /TIMED_OUT/, child.stderr.slice(-500));
+  assert.ok(Date.now() - t0 < 30000);
+});
+
+test("#2 null/partial objects written into live state are repaired, not fatal", async () => {
+  const g = setup();
+  const r = await run(g, "player.stats = null; player.reputation = null; player.clues = null; sim.clocks = null; player.flags = {}; player.flags.self = player.flags;");
+  assert.equal(r.ok, true, r.output);
+  assert.equal(g.state.player.stats.body, 0);
+  assert.equal(typeof g.state.player.reputation, "object");
+  assert.ok(Array.isArray(g.state.sim.clocks));
+  assert.equal(g.save(), true, "circular flags don't crash save");
+  const r2 = await run(g, "advance(30); return time");
+  assert.equal(r2.ok, true, r2.output);
+});
+
+test("#3 NaN / string durations are rejected, clock stays valid", async () => {
+  const g = setup();
+  for (const bad of ["advance(undefined)", "advance('an hour')", "downtime('three', 'work')"]) {
+    const r = await run(g, bad);
+    assert.equal(r.ok, false, bad);
+  }
+  assert.ok(Number.isFinite(g.state.clock.day) && Number.isFinite(g.state.clock.minute));
+  passTime(g.state, NaN);
+  assert.ok(Number.isFinite(g.state.clock.minute));
+});
+
+test("#6/#7/#23 numeric args are validated (no NaN healing, no string concatenation, no negative take/pay)", async () => {
+  const g = setup();
+  g.state.player.hp = 5;
+  for (const bad of ["damage(undefined)", "heal()", "pay(undefined)", "earn('lots')", "renown(undefined, 'x')", "take('x', -5)", "pay(-10)", "check('body', 25, 'abc')"]) {
+    const r = await run(g, bad);
+    assert.equal(r.ok, false, `${bad} should throw: ${r.output}`);
+  }
+  assert.equal(g.state.player.hp, 5);
+  assert.equal(g.state.player.credits, 40);
+  await run(g, "give('Ammo', 1); give('Ammo', '2'); renown(10, 'a'); renown('5', 'b'); heat('qd', 2); heat('qd', '1')");
+  assert.equal(g.state.player.inventory.find((i) => i.name === "Ammo")?.qty, 3);
+  assert.equal(g.state.player.renown, 15);
+  assert.equal(g.state.player.heat.qd, 3);
+});
+
+test("#8 paths are canonical across write/read/exists/move/links", async () => {
+  const g = setup();
+  const r = await run(g, "write('locations/den', '---\\ntype: location\\nrealm: physical\\n---\\n# Den'); move('./locations//den'); return [exists('locations/den'), read('locations/den.md') !== null, player.location]");
+  assert.equal(r.ok, true, r.output);
+  assert.match(r.output, /true,\s*true,\s*"locations\/den\.md"/);
+  g.world.write("\\npcs\\q.md", "# Q mentions npcs/auntie-wen.md");
+  assert.ok(g.world.exists("npcs/q.md"));
+});
+
+test("#9 narration includes text the player saw before a tool call", async () => {
+  const g = setup();
+  const fake = fakeClient([
+    [
+      { type: "text", text: "The door creaks open. ", citations: null } as any,
+      { type: "tool_use", id: "t1", name: "run_code", input: { code: "return 1" } } as any,
+    ],
+    [{ type: "text", text: "He waves you through.", citations: null } as any],
+  ]);
+  const dm = new DungeonMaster(g.world, g.state, fake.client, async () => null, null);
+  const out = await dm.turn("I knock.", { onText: () => {} });
+  assert.match(out, /door creaks[\s\S]*waves you through/);
+  assert.match(g.state.recent.at(-1)!.dm, /door creaks/);
+});
+
+test("#10 ls/grep: lore routing is exact; prefixes are case-sensitive, no wildcards", () => {
+  const g = setup();
+  g.world.write("lorekeepers/vela.md", "# Vela the archive keeper");
+  assert.deepEqual(g.world.ls("lorekeepers/"), ["lorekeepers/vela.md"]);
+  assert.ok(g.world.grep("archive", { dir: "lorekeepers/" }).every((h) => h.file.startsWith("lorekeepers/")));
+  assert.deepEqual(g.world.ls("lore/secret/"), ["lore/secret/mystery.md"]);
+  assert.ok(g.world.grep("Choir", { dir: "lore/secret/" }).every((h) => h.file === "lore/secret/mystery.md"));
+  assert.deepEqual(g.world.ls("NPCS/"), []);
+  g.world.write("a_b/x.md", "# x");
+  g.world.write("aXb/y.md", "# y");
+  assert.deepEqual(g.world.ls("a_b/"), ["a_b/x.md"]);
+});
+
+test("#11 referee: null scores and missing stat don't crash or suggest check('undefined')", () => {
+  const v = parseVerdict({ risk: { type: "score", score: null as any }, stat: { type: "refusal" } } as any, 1);
+  assert.doesNotThrow(() => verdictHint(v));
+  const v2 = parseVerdict({ risk: { type: "score", score: 2 } }, 1);
+  assert.equal(v2.suggestedDc, null);
+  assert.doesNotMatch(verdictHint(v2), /undefined/);
+});
+
+test("#12 combat input validation", () => {
+  let m: Mode = { kind: "explore" };
+  assert.throws(() => transition(m, { type: "START_COMBAT", enemies: [{ name: "Brute", hp: "tough" as any, threat: 2 }] }), TransitionError);
+  m = transition(m, { type: "START_COMBAT", enemies: [{ name: "Brute", hp: 30, threat: 2 }] });
+  assert.throws(() => transition(m, { type: "HIT_ENEMY", name: "Brute" } as any), TransitionError);
+  assert.throws(() => transition(m, { type: "HIT_ENEMY", name: "Brute", damage: -5 }), TransitionError);
+  assert.equal(m.kind, "combat");
+});
+
+test("#13 death rules: no death in creation, no heal while dead, RESTORE only via restore()", async () => {
+  const g = setup(false);
+  await run(g, "damage(50, 'fall')");
+  assert.equal(g.state.mode.kind, "creation");
+  assert.equal(g.state.player.hp, 1);
+  g.state.mode = { kind: "explore" };
+  await run(g, "damage(50, 'fall')");
+  assert.equal(g.state.mode.kind, "dead");
+  assert.equal((await run(g, "heal(5)")).ok, false);
+  assert.equal((await run(g, "send({type:'RESTORE'})")).ok, false);
+  assert.equal((await run(g, "restore()")).ok, true);
+  assert.ok(g.state.player.debt > 0);
+});
+
+test("#14 clock(): defaults survive explicit undefined; bad segments rejected; string perDay can't skew the pulse", async () => {
+  const g = setup();
+  const r = await run(g, "clock({id:'x', faction:'house-vey', name:'X', segments:4, perDay: undefined, onFill:'boom'}); return sim.clocks.find(c => c.id==='x').perDay");
+  assert.match(r.output, /0\.4/);
+  assert.equal((await run(g, "clock({id:'y', faction:'house-vey', name:'Y', onFill:'boom'})")).ok, false);
+  g.state.sim.clocks[0].perDay = "0.5" as any;
+  await run(g, "return 1"); // sanitize repairs it
+  assert.equal(typeof g.state.sim.clocks[0].perDay, "number");
+});
+
+test("#15/#16 reveal clamps layer; resolve/beat on finished threads rejected", async () => {
+  const g = setup();
+  await run(g, "reveal('halden-ito', 4, 'a'); reveal('halden-ito', 4, 'b'); reveal('halden-ito', 4, 'c')");
+  assert.equal(g.state.player.renown, 6);
+  assert.equal((await run(g, "resolve('tideline', 'done')")).ok, true);
+  const renown = g.state.player.renown;
+  assert.equal((await run(g, "resolve('tideline', 'again')")).ok, false);
+  assert.equal((await run(g, "beat('tideline', 'more')")).ok, false);
+  assert.equal(g.state.player.renown, renown);
+});
+
+test("#17/#22 write(null) rejected; search limit clamped", async () => {
+  const g = setup();
+  const r = await run(g, "write('npcs/auntie-wen.md', read('npcs/nobody.md'))");
+  assert.equal(r.ok, false);
+  assert.match(g.world.read("npcs/auntie-wen.md")!, /Auntie Wen/);
+  assert.ok(g.world.search("the kettle street noodle wen", { limit: -1 }).length <= 8);
+});
+
+test("#18 refusal still runs end-of-turn bookkeeping", async () => {
+  const g = setup();
+  const fake = fakeClient(
+    [[{ type: "tool_use", id: "t1", name: "run_code", input: { code: "advance(120); give('Knife')" } } as any], []],
+    ["tool_use", "refusal"],
+  );
+  const dm = new DungeonMaster(g.world, g.state, fake.client, async () => null, null);
+  await dm.turn("something", { onText: () => {} });
+  assert.equal(g.state.turn, 1);
+  assert.equal(g.state.recent.length, 1);
+});
+
+test("#19 tool budget: roles always alternate (no consecutive user messages)", async () => {
+  const g = setup();
+  const tool = (i: number) => [{ type: "tool_use", id: `t${i}`, name: "run_code", input: { code: "return 1" } } as any];
+  const script = [...Array.from({ length: 10 }, (_, i) => tool(i)), [{ type: "text", text: "Done.", citations: null } as any]];
+  const fake = fakeClient(script);
+  const dm = new DungeonMaster(g.world, g.state, fake.client, async () => null, null);
+  assert.equal(await dm.turn("loop", { onText: () => {} }), "Done.");
+  const last = fake.requests.at(-1)!;
+  assert.equal(last.tool_choice.type, "none");
+  const roles = last.messages.map((m: any) => m.role);
+  for (let i = 1; i < roles.length; i++) assert.notEqual(roles[i], roles[i - 1], `consecutive ${roles[i]} at ${i}`);
+});
+
+test("#21 auditor normalizes sloppy JSON (string facts, non-array fields, debits logged)", async () => {
+  const g = setup();
+  const client = {
+    messages: {
+      create: async () => ({
+        content: [{ type: "text", text: JSON.stringify({ facts: "met Ana", items_gained: "a knife", credits_delta: -30, heat: [{ who: "qd", delta: 1 }] }) }],
+      }),
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  const logs = await audit(client, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.player.credits, 10);
+  assert.ok(logs.some((l) => /spent 30/.test(l)));
+  assert.equal(g.state.player.heat.qd, 1);
+  assert.doesNotMatch(g.world.read("journal.md")!, /\n- \[ledger\] m\n/);
+});
+
+test("#25 job/asset input validation", async () => {
+  const g = setup();
+  assert.equal((await run(g, "job({path:'cook', title:'cook', rank:'senior'})")).ok, false);
+  assert.equal((await run(g, "asset({name:'stall', income:'lots'})")).ok, false);
+  assert.equal((await run(g, "asset('stall')")).ok, false);
+  assert.equal(g.state.player.assets.length, 0);
+});
+
+function fakeClient(script: Anthropic.ContentBlock[][], stops?: string[]) {
+  const requests: any[] = [];
+  let i = 0;
+  const client = {
+    messages: {
+      stream(params: any) {
+        requests.push(structuredClone(params));
+        const n = i++;
+        const content = script[n] ?? [];
+        const handlers: Array<(d: string) => void> = [];
+        return {
+          on(ev: string, fn: (d: string) => void) {
+            if (ev === "text") handlers.push(fn);
+            return this;
+          },
+          async finalMessage() {
+            for (const b of content) if (b.type === "text") handlers.forEach((h) => h(b.text));
+            return { content, stop_reason: stops?.[n] ?? (content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn") };
+          },
+        };
+      },
+    },
+  };
+  return { client: client as unknown as Pick<Anthropic, "messages">, requests };
+}

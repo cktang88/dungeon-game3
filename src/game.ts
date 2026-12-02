@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { newGame } from "./seed.js";
-import type { GameState } from "./state.js";
+import { START_LOCATION } from "./sandbox.js";
+import { repairState, type GameState } from "./state.js";
 import { World } from "./world.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,7 +17,7 @@ export const SEED_DIR = path.join(ROOT, "seed", "world");
 export interface Game {
   world: World;
   state: GameState;
-  save(): void;
+  save(): boolean;
 }
 
 export function dbPath(saveDir: string) {
@@ -42,5 +43,20 @@ export function openGame(saveDir: string, fresh = false): Game {
     world.setKV("state", state);
   }
   const s = state;
-  return { world, state: s, save: () => world.setKV("state", s) };
+  repairState(s, { location: START_LOCATION }); // older or damaged saves load clean
+  return {
+    world,
+    state: s,
+    /** Repair, then persist. Returns false (and keeps playing) if the state can't be written. */
+    save: () => {
+      repairState(s, { location: START_LOCATION });
+      try {
+        world.setKV("state", s);
+        return true;
+      } catch (e) {
+        console.error(`\n[save failed: ${e instanceof Error ? e.message : e}]`);
+        return false;
+      }
+    },
+  };
 }

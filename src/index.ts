@@ -13,7 +13,8 @@ import { DungeonMaster } from "./dm.js";
 import { ROOT, hasSave, openGame } from "./game.js";
 import { clockString, tierOf } from "./state.js";
 const args = process.argv.slice(2);
-const saveName = args.includes("--save") ? args[args.indexOf("--save") + 1] : "default";
+const saveArg = args.includes("--save") ? args[args.indexOf("--save") + 1] : undefined;
+const saveName = saveArg && !saveArg.startsWith("--") ? saveArg : "default";
 const debug = args.includes("--debug");
 const saveDir = path.join(ROOT, "saves", saveName.replace(/[^\w-]/g, "_"));
 
@@ -41,11 +42,19 @@ Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /ex
 async function main() {
   console.log(BANNER);
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  // Async iteration buffers lines typed or piped while a turn is running, and
+  // ends cleanly on EOF (Ctrl-D), unlike rl.question().
+  const lines = rl[Symbol.asyncIterator]();
+  const ask = async (prompt: string): Promise<string | null> => {
+    process.stdout.write(prompt);
+    const r = await lines.next();
+    return r.done ? null : String(r.value);
+  };
 
   let freshStart = true;
   if (hasSave(saveDir)) {
     const peek = openGame(saveDir);
-    const a = (await rl.question(c.dim(`Save "${saveName}" found (${peek.state.player.name || "unnamed"}, ${clockString(peek.state.clock)}). Continue? [Y/n] `))).trim().toLowerCase();
+    const a = ((await ask(c.dim(`Save "${saveName}" found (${peek.state.player.name || "unnamed"}, ${clockString(peek.state.clock)}). Continue? [Y/n] `))) ?? "").trim().toLowerCase();
     peek.world.close();
     freshStart = a === "n" || a === "no";
   }
@@ -55,7 +64,7 @@ async function main() {
   let showCode = debug;
   console.log(HELP + "\n");
 
-  const play = async (input: string) => {
+  const play = async (input: string, system = false) => {
     process.stdout.write("\n");
     let streamed = false;
     const rolls: string[] = [];
@@ -78,7 +87,7 @@ async function main() {
           if (!showCode) return void process.stdout.write(c.dim("·"));
           console.log(c.dim(`\n┌─ dm code ${ok ? "" : c.red("(error)")}\n${code}\n├─ result\n${out}\n└─`));
         },
-      });
+      }, { system });
     } catch (err) {
       if (err instanceof Anthropic.AuthenticationError) {
         console.log(c.red(`\nCredentials rejected by ${PROVIDER}. Check OPENROUTER_API_KEY / ANTHROPIC_API_KEY.`));
@@ -99,33 +108,31 @@ async function main() {
     if (!streamed) process.stdout.write(c.dim("(silence)"));
     if (rolls.length) process.stdout.write("\n" + c.dim(`⚄ ${rolls.join("   ")}`));
     process.stdout.write("\n\n");
-    game.save();
+    game.save(); // the background ledger audit is flushed (and saved) before the next turn / on quit
   };
 
   if (state.turn === 0) {
     await play(
-      "[New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.]",
+      "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.",
+      true,
     );
   }
 
   while (true) {
     const p = state.player;
     const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm === "manifold" ? "◇" : ""}[${state.mode.kind}] › `);
-    let line: string;
-    try {
-      line = (await rl.question(prompt)).trim();
-    } catch {
-      break; // stdin closed
-    }
+    const raw = await ask(prompt);
+    if (raw === null) break; // stdin closed (Ctrl-D / end of piped input)
+    const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("/")) {
       const cmd = line.slice(1).split(/\s+/)[0].toLowerCase();
-      if (cmd === "quit" || cmd === "exit") {
-        await dm.flush();
-        break;
-      }
+      if (cmd === "quit" || cmd === "exit") break;
       if (cmd === "help") console.log(HELP);
-      else if (cmd === "save") (game.save(), console.log(c.dim(`saved to ${saveDir}`)));
+      else if (cmd === "save") {
+        await dm.flush();
+        if (game.save()) console.log(c.dim(`saved to ${saveDir}`));
+      }
       else if (cmd === "status") {
         const t = tierOf(p.renown);
         console.log(c.dim([
@@ -152,10 +159,12 @@ async function main() {
     }
     await play(line);
   }
-  game.save();
+  // Shutdown: finish the background audit, save, close.
+  await dm.flush();
+  const ok = game.save();
   rl.close();
   world.close();
-  console.log(c.dim("Signal lost. Progress saved."));
+  console.log(c.dim(ok ? "Signal lost. Progress saved." : "Signal lost. (save failed — see above)"));
 }
 
 main();

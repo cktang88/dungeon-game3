@@ -161,7 +161,7 @@ async function runPath(id: string): Promise<Verdict> {
   const transcript: Array<{ p: string; d: string; code: number; errors: number; secs: number }> = [];
   const log = (s: string) => console.log(`[${id}] ${s}`);
 
-  const opening = "[New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
+  const opening = "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
   let action = opening;
   for (let turn = 0; turn <= TURNS; turn++) {
     const t0 = Date.now();
@@ -169,7 +169,7 @@ async function runPath(id: string): Promise<Verdict> {
     let errors = 0;
     let narration: string;
     try {
-      narration = await withRetry(() => dm.turn(action, { onText: () => {}, onCode: (_c, ok) => (code++, ok || errors++) }), `${id} dm`);
+      narration = await withRetry(() => dm.turn(action, { onText: () => {}, onCode: (_c, ok) => (code++, ok || errors++) }, { system: turn === 0 }), `${id} dm`);
     } catch (e) {
       narration = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
     }

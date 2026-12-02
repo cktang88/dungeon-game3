@@ -142,3 +142,111 @@ export function clockString(c: GameTime): string {
   const m = c.minute % 60;
   return `Day ${c.day}, ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const fin = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+const numMap = (v: unknown, lo: number, hi: number): Record<string, number> =>
+  isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.max(lo, Math.min(hi, Math.round(fin(x, 0))))]).filter(([, x]) => x !== 0)) : {};
+
+/**
+ * Repair anything the DM's code (or a bad save) left malformed: nulls,
+ * strings in numeric fields, NaN, wrong shapes, circular objects. Runs after
+ * every code execution and before every save, so one bad line of model code
+ * can never brick a campaign.
+ */
+export function repairState(state: GameState, defaults: { location: string }): void {
+  const p = state.player as unknown as Record<string, unknown> & Player;
+  p.name = typeof p.name === "string" ? p.name : String(p.name ?? "");
+  p.background = typeof p.background === "string" ? p.background : String(p.background ?? "");
+  p.maxHp = Math.max(1, Math.round(fin(p.maxHp, 10)));
+  p.hp = Math.min(p.maxHp, Math.max(0, Math.round(fin(p.hp, p.maxHp))));
+  p.credits = Math.max(0, Math.round(fin(p.credits, 0)));
+  p.debt = Math.max(0, Math.round(fin(p.debt, 0)));
+  p.renown = Math.max(0, Math.round(fin(p.renown, 0)));
+  p.restores = Math.max(0, Math.round(fin(p.restores, 0)));
+  const stats: Record<string, unknown> = isObj(p.stats) ? p.stats : {};
+  p.stats = Object.fromEntries(STATS.map((s) => [s, Math.max(-2, Math.min(5, Math.round(fin(stats[s], 0))))])) as Record<Stat, number>;
+  p.location = typeof p.location === "string" && p.location ? p.location : defaults.location;
+  p.realm = p.realm === "manifold" ? "manifold" : "physical";
+  p.covenant = typeof p.covenant === "string" ? p.covenant : "liquid-ward";
+  if (p.occupation !== null) {
+    const o = isObj(p.occupation) ? p.occupation : null;
+    p.occupation = o
+      ? {
+          path: String(o.path ?? "freelance"),
+          title: String(o.title ?? "freelancer"),
+          employer: String(o.employer ?? "self"),
+          rank: Math.max(0, Math.min(5, Math.round(fin(o.rank, 0)))),
+          wage: Math.round(fin(o.wage, 0)),
+        }
+      : null;
+  }
+  p.assets = (Array.isArray(p.assets) ? p.assets : [])
+    .filter((a) => isObj(a) && a.name)
+    .map((a) => ({ name: String(a.name), kind: String(a.kind ?? "asset"), income: Math.round(fin(a.income, 0)), ...(a.notes ? { notes: String(a.notes) } : {}) }));
+  p.inventory = (Array.isArray(p.inventory) ? p.inventory : [])
+    .filter((i) => isObj(i) && i.name)
+    .map((i) => ({ name: String(i.name), qty: Math.round(fin(i.qty, 1)), ...(i.notes ? { notes: String(i.notes) } : {}) }))
+    .filter((i) => i.qty > 0);
+  for (const k of ["augments", "conditions"] as const) p[k] = (Array.isArray(p[k]) ? p[k] : []).filter((x) => x != null).map(String);
+  p.reputation = { ...Object.fromEntries(FACTIONS.map((f) => [f, 0])), ...numMap(p.reputation, -3, 3) };
+  p.heat = numMap(p.heat, 0, 5);
+  const fr: Record<string, unknown> = isObj(p.frontier) ? p.frontier : {};
+  p.frontier = { depth: Math.min(0, Math.round(fin(fr.depth, 0))), layer: Math.max(0, Math.round(fin(fr.layer, 0))) };
+  p.clues = isObj(p.clues) ? Object.fromEntries(Object.entries(p.clues).map(([k, v]) => [k, String(v)])) : {};
+  p.flags = isObj(p.flags) ? p.flags : {};
+  try {
+    JSON.stringify(p.flags);
+  } catch {
+    p.flags = {}; // circular or unserializable
+  }
+
+  // clock
+  const c = isObj(state.clock) ? state.clock : ({} as GameTime);
+  state.clock = { day: Math.max(1, Math.round(fin(c.day, 1))), minute: Math.min(1439, Math.max(0, Math.round(fin(c.minute, 0)))) };
+  state.turn = Math.max(0, Math.round(fin(state.turn, 0)));
+
+  // sim
+  const s = (isObj(state.sim) ? state.sim : {}) as unknown as Record<string, unknown> & Sim;
+  s.clocks = (Array.isArray(s.clocks) ? s.clocks : [])
+    .filter((k) => isObj(k) && k.id)
+    .map((k) => {
+      const segments = Math.max(1, Math.round(fin(k.segments, 4)));
+      return {
+        ...k,
+        id: String(k.id),
+        faction: String(k.faction ?? "unknown"),
+        name: String(k.name ?? k.id),
+        segments,
+        filled: Math.max(0, Math.min(segments, Math.round(fin(k.filled, 0)))),
+        perDay: Math.max(0, fin(k.perDay, 0.4)),
+        visibility: (["hidden", "rumored", "known"] as const).includes(k.visibility) ? k.visibility : "hidden",
+        onFill: String(k.onFill ?? `${k.name ?? k.id} comes to pass`),
+      };
+    });
+  s.threads = (Array.isArray(s.threads) ? s.threads : [])
+    .filter((t) => isObj(t) && t.id)
+    .map((t) => ({
+      ...t,
+      id: String(t.id),
+      title: String(t.title ?? t.id),
+      kind: (["spine", "faction", "personal", "path"] as const).includes(t.kind) ? t.kind : "personal",
+      status: (["active", "dormant", "resolved", "failed"] as const).includes(t.status) ? t.status : "active",
+      stage: Math.max(0, Math.round(fin(t.stage, 0))),
+      next: String(t.next ?? ""),
+      beats: Array.isArray(t.beats) ? t.beats.map(String) : [],
+      involves: Array.isArray(t.involves) ? t.involves.map(String) : [],
+      known: Boolean(t.known),
+      lastTurn: Math.round(fin(t.lastTurn, 0)),
+    }));
+  s.events = (Array.isArray(s.events) ? s.events : []).filter((e) => isObj(e) && e.id && e.text);
+  s.tension = Math.max(0, Math.min(10, fin(s.tension, 3)));
+  s.quiet = Math.max(0, Math.round(fin(s.quiet, 0)));
+  s.reveals = numMap(s.reveals, 0, 3);
+  s.nextId = Math.max(1, Math.round(fin(s.nextId, s.events.length + 1)));
+  s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
+  s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";
+  s.offscreen = Array.isArray(s.offscreen) ? s.offscreen.map(String).slice(-5) : [];
+  state.sim = s;
+  if (!Array.isArray(state.recent)) state.recent = [];
+}

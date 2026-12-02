@@ -139,8 +139,9 @@ export async function referee(action: string, scene: RefereeScene): Promise<Refe
 /** Read typed answers defensively: refusal / missing / wrong type = unanswered. */
 export function parseVerdict(a: Record<string, Answer>, ms: number): RefereeVerdict {
   const choice = (k: string) => (a[k]?.type === "choice" ? (a[k] as { choice: string }).choice : undefined);
-  const score = (k: string) => (a[k]?.type === "score" ? (a[k] as { score: number }).score : undefined);
-  const noul = (k: string) => (a[k]?.type === "noul" ? (a[k] as { noul: number }).noul : undefined);
+  const finite = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+  const score = (k: string) => (a[k]?.type === "score" ? finite((a[k] as { score: unknown }).score) : undefined);
+  const noul = (k: string) => (a[k]?.type === "noul" ? finite((a[k] as { noul: unknown }).noul) : undefined);
   const v: RefereeVerdict = {
     intent: choice("intent"),
     stat: choice("stat"),
@@ -149,7 +150,8 @@ export function parseVerdict(a: Record<string, Answer>, ms: number): RefereeVerd
     dictating: noul("dictating"),
     ms,
   };
-  v.suggestedDc = v.risk === undefined || v.stat === "none" ? null : dcFor(v.risk);
+  const realStat = (STATS as readonly string[]).includes(v.stat ?? "");
+  v.suggestedDc = v.risk === undefined || !realStat ? null : dcFor(v.risk);
   return v;
 }
 

@@ -26,7 +26,8 @@ export interface TickReport {
 
 /** Advance the clock by `minutes`, ticking faction clocks and the daily economy. */
 export function passTime(state: GameState, minutes: number, rand: () => number = Math.random): TickReport {
-  const m = Math.max(0, Math.round(minutes));
+  // Never let a bad value corrupt the clock; cap a single jump at a year.
+  const m = Number.isFinite(minutes) ? Math.min(365 * 1440, Math.max(0, Math.round(minutes))) : 0;
   const before = state.clock.day;
   const total = state.clock.minute + m;
   state.clock.day += Math.floor(total / 1440);

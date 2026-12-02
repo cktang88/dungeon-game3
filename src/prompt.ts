@@ -51,7 +51,7 @@ Look, voice (a verbal habit), one-line vibe; what they are (embodied, fork, uplo
 ## Memory  (append what happened with the player; they remember)
 
 # Code mode
-You have one tool, run_code. Write JavaScript as an async function body; return a value to see it. Batch your work: one call can search, read, roll, mutate, write and tick the world. Globals:
+You have one tool, run_code. Write plain synchronous JavaScript as a function body (the whole API is synchronous; no await needed); return a value to see it. Batch your work: one call can search, read, roll, mutate, write and tick the world. Globals:
 WORLD: search(words, {type, dir, limit}) -> ranked [{path, section, name, snippet}] (best for fuzzy recall: search("tall man tide gauge")); grep(regex, {dir, max}) for exact matches; read(path); section(path, "Heading"); exists(path); ls(dir); links(path) -> {out, in}; write(path, md); append(path, text); patch(path, find, replace)
 PLAYER: player (live object; mutate directly): {name, background, hp, maxHp, credits (= cycles), debt, stats:{body,reflex,tech,wits,nerve,charm}, location, realm, covenant, occupation, assets, inventory, augments, conditions, reputation:{faction:-3..3}, heat:{jurisdiction:0..5}, renown, frontier:{depth, layer}, clues, flags, restores}
 - roll("2d6+1"); check(stat, dc, mod=0) -> {success, total, margin, crit, fumble}   (d20+stat; DC 8 easy, 12 real, 16 hard, 20 heroic)

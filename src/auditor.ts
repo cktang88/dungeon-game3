@@ -10,7 +10,7 @@
  * while the player reads, and fails open.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { MODEL } from "./config.js";
+import { EFFORT, MODEL } from "./config.js";
 import { makeApi } from "./sandbox.js";
 import { FACTIONS, type GameState } from "./state.js";
 import type { World } from "./world.js";
@@ -48,7 +48,7 @@ export async function audit(
   const r = await client.messages.create({
     model: MODEL,
     max_tokens: 3000,
-    output_config: { effort: "low" },
+    ...(EFFORT === "none" ? {} : { output_config: { effort: "low" as const } }),
     system: SYSTEM,
     messages: [
       {
@@ -61,23 +61,49 @@ export async function audit(
   const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
   if (!json) return [];
   const d = JSON.parse(json) as Delta;
+  const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   const logs: string[] = [];
   const api = makeApi(world, state, logs);
   const clamp = (n: unknown) => Math.max(-2, Math.min(2, Math.round(Number(n) || 0)));
-  for (const it of d.items_gained ?? []) if (it?.name) api.give(String(it.name), Math.max(1, Number(it.qty) || 1), it.notes);
-  for (const it of d.items_lost ?? []) {
-    if (!it?.name) continue;
-    const have = p.inventory.find((i) => i.name.toLowerCase() === String(it.name).toLowerCase());
-    if (have) api.take(have.name, Math.min(have.qty, Math.max(1, Number(it.qty) || 1)));
+  const qty = (n: unknown) => Math.max(1, Math.round(Number(n) || 1));
+  const safely = (fn: () => void) => {
+    try {
+      fn();
+    } catch {
+      /* skip one bad entry, keep the rest */
+    }
+  };
+  for (const it of arr<{ name?: unknown; qty?: unknown; notes?: unknown }>(d.items_gained)) {
+    if (it?.name) safely(() => api.give(String(it.name), qty(it.qty), it.notes ? String(it.notes) : undefined));
+  }
+  for (const it of arr<{ name?: unknown; qty?: unknown }>(d.items_lost)) {
+    const have = it?.name ? p.inventory.find((i) => i.name.toLowerCase() === String(it.name).toLowerCase()) : undefined;
+    if (have) safely(() => api.take(have.name, Math.min(have.qty, qty(it.qty))));
   }
   const cd = Math.round(Number(d.credits_delta) || 0);
-  if (cd > 0) api.earn(Math.min(cd, 5000), "(ledger)");
-  else if (cd < 0) p.credits = Math.max(0, p.credits + Math.max(cd, -5000));
-  for (const h of d.heat ?? []) if (h?.who && clamp(h.delta)) api.heat(String(h.who), clamp(h.delta));
-  for (const r2 of d.rep ?? []) if (FACTIONS.includes(r2?.faction as (typeof FACTIONS)[number]) && clamp(r2.delta)) api.rep(r2.faction, clamp(r2.delta));
-  for (const c of d.conditions_added ?? []) if (c && !p.conditions.includes(c)) p.conditions.push(String(c));
-  for (const c of d.conditions_removed ?? []) p.conditions = p.conditions.filter((x) => x.toLowerCase() !== String(c).toLowerCase());
-  for (const f of (d.facts ?? []).slice(0, 2)) api.note(`[ledger] ${f}`);
-  if (logs.length || d.facts?.length || d.conditions_added?.length) world.append("journal.md", `- [ledger] ${[...logs, ...(d.facts ?? [])].join("; ")}`);
+  if (cd > 0) safely(() => api.earn(Math.min(cd, 5000), "(ledger)"));
+  else if (cd < 0) {
+    const debit = Math.min(p.credits, -Math.max(cd, -5000));
+    p.credits -= debit;
+    logs.push(`spent ${debit} cyc (ledger)`);
+  }
+  for (const h of arr<{ who?: unknown; delta?: unknown }>(d.heat)) if (h?.who && clamp(h.delta)) safely(() => api.heat(String(h.who), clamp(h.delta)));
+  for (const r2 of arr<{ faction?: unknown; delta?: unknown }>(d.rep)) {
+    if (FACTIONS.includes(r2?.faction as (typeof FACTIONS)[number]) && clamp(r2.delta)) safely(() => api.rep(String(r2.faction), clamp(r2.delta)));
+  }
+  for (const c of arr<unknown>(d.conditions_added)) {
+    if (typeof c === "string" && c && !p.conditions.includes(c)) {
+      p.conditions.push(c);
+      logs.push(`condition: ${c}`);
+    }
+  }
+  for (const c of arr<unknown>(d.conditions_removed)) {
+    if (typeof c !== "string") continue;
+    const before = p.conditions.length;
+    p.conditions = p.conditions.filter((x) => x.toLowerCase() !== c.toLowerCase());
+    if (p.conditions.length < before) logs.push(`condition cleared: ${c}`);
+  }
+  const facts = arr<unknown>(d.facts).filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 2);
+  if (logs.length || facts.length) world.append("journal.md", `- [ledger] ${[...logs, ...facts].join("; ")}`);
   return logs;
 }

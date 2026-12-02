@@ -48,6 +48,12 @@ const ALLOWED: Record<ModeKind, ReadonlyArray<GameEvent["type"]>> = {
 
 export class TransitionError extends Error {}
 
+function num(v: unknown, what: string, min = -Infinity): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n) || n < min) throw new TransitionError(`${what} must be a number >= ${min} (got ${JSON.stringify(v)})`);
+  return Math.round(n);
+}
+
 export function transition(mode: Mode, ev: GameEvent): Mode {
   if (!ALLOWED[mode.kind].includes(ev.type)) {
     throw new TransitionError(
@@ -67,13 +73,17 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
       if (!Array.isArray(ev.enemies) || ev.enemies.length === 0) {
         throw new TransitionError("START_COMBAT needs at least one enemy");
       }
-      const enemies = ev.enemies.map((e) => ({
-        name: String(e.name),
-        hp: Number(e.hp),
-        maxHp: Number(e.maxHp ?? e.hp),
-        threat: Math.min(5, Math.max(1, Number(e.threat ?? 1))),
-        notes: e.notes,
-      }));
+      const enemies = ev.enemies.map((e) => {
+        if (!e || !e.name) throw new TransitionError("every enemy needs a name");
+        const hp = num(e.hp, `enemy ${e.name} hp`, 1);
+        return {
+          name: String(e.name),
+          hp,
+          maxHp: Math.max(hp, e.maxHp === undefined ? hp : num(e.maxHp, `enemy ${e.name} maxHp`, 1)),
+          threat: Math.min(5, Math.max(1, e.threat === undefined ? 1 : num(e.threat, "threat"))),
+          ...(e.notes ? { notes: String(e.notes) } : {}),
+        };
+      });
       return { kind: "combat", enemies, round: 1 };
     }
     case "HIT_ENEMY":
@@ -86,7 +96,7 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
         );
       }
       // DEFEAT takes an enemy out of the fight regardless of hp.
-      const dmg = ev.type === "DEFEAT" ? Infinity : ev.damage;
+      const dmg = ev.type === "DEFEAT" ? Infinity : num(ev.damage, "damage", 0);
       const enemies = m.enemies
         .map((e) => (e === target ? { ...e, hp: e.hp - dmg } : e))
         .filter((e) => e.hp > 0);
