@@ -1,0 +1,31 @@
+{
+  "name": "saltgrave",
+  "version": "1.0.0",
+  "description": "Infinite LLM dungeon-master text game: cyberpunk under-city, code-mode DM over a markdown world",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cktang88/dungeon-game3.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/cktang88/dungeon-game3/issues"
+  },
+  "homepage": "https://github.com/cktang88/dungeon-game3#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "type": "module"
+}

@@ -1,0 +1,120 @@
+/**
+ * Game-mode state machine.
+ *
+ * The DM (the model) never sets the mode directly: it sends typed events from
+ * inside its code, and this machine decides whether the transition is legal.
+ * Illegal events throw, and the error goes back to the model as a tool error,
+ * so it has to correct itself instead of drifting into an impossible state.
+ */
+
+export type Mode =
+  | { kind: "creation" }
+  | { kind: "explore" }
+  | { kind: "dialogue"; npc: string } // path of the NPC's markdown file
+  | { kind: "combat"; enemies: Enemy[]; round: number }
+  | { kind: "dead"; cause: string };
+
+export interface Enemy {
+  name: string;
+  hp: number;
+  maxHp: number;
+  threat: number; // 1-5, see lore/bestiary.md
+  notes?: string; // tell / weakness / behaviour, for the DM
+}
+
+export type GameEvent =
+  | { type: "BEGIN" } // character creation finished
+  | { type: "TALK"; npc: string }
+  | { type: "END_TALK" }
+  | { type: "START_COMBAT"; enemies: Array<Omit<Enemy, "maxHp"> & { maxHp?: number }> }
+  | { type: "HIT_ENEMY"; name: string; damage: number }
+  | { type: "NEXT_ROUND" }
+  | { type: "PARLEY"; npc: string } // combat -> dialogue (surrender, bargain, talk down)
+  | { type: "END_COMBAT"; outcome: "won" | "fled" | "resolved" }
+  | { type: "DIE"; cause: string }
+  | { type: "RESTORE" }; // respawn from backup at a Restore clinic
+
+export type ModeKind = Mode["kind"];
+
+/** Which events each mode accepts. Everything else is rejected. */
+const ALLOWED: Record<ModeKind, ReadonlyArray<GameEvent["type"]>> = {
+  creation: ["BEGIN"],
+  explore: ["TALK", "START_COMBAT", "DIE"],
+  dialogue: ["END_TALK", "TALK", "START_COMBAT", "DIE"],
+  combat: ["HIT_ENEMY", "NEXT_ROUND", "PARLEY", "END_COMBAT", "DIE"],
+  dead: ["RESTORE"],
+};
+
+export class TransitionError extends Error {}
+
+export function transition(mode: Mode, ev: GameEvent): Mode {
+  if (!ALLOWED[mode.kind].includes(ev.type)) {
+    throw new TransitionError(
+      `Event ${ev.type} is not allowed in mode "${mode.kind}". Allowed: ${ALLOWED[mode.kind].join(", ")}`,
+    );
+  }
+  switch (ev.type) {
+    case "BEGIN":
+      return { kind: "explore" };
+    case "TALK":
+    case "PARLEY":
+      if (!ev.npc) throw new TransitionError(`${ev.type} needs an npc file path`);
+      return { kind: "dialogue", npc: ev.npc };
+    case "END_TALK":
+      return { kind: "explore" };
+    case "START_COMBAT": {
+      if (!Array.isArray(ev.enemies) || ev.enemies.length === 0) {
+        throw new TransitionError("START_COMBAT needs at least one enemy");
+      }
+      const enemies = ev.enemies.map((e) => ({
+        name: String(e.name),
+        hp: Number(e.hp),
+        maxHp: Number(e.maxHp ?? e.hp),
+        threat: Math.min(5, Math.max(1, Number(e.threat ?? 1))),
+        notes: e.notes,
+      }));
+      return { kind: "combat", enemies, round: 1 };
+    }
+    case "HIT_ENEMY": {
+      const m = mode as Extract<Mode, { kind: "combat" }>;
+      const target = m.enemies.find((e) => e.name.toLowerCase() === ev.name.toLowerCase());
+      if (!target) {
+        throw new TransitionError(
+          `No enemy named "${ev.name}". Enemies: ${m.enemies.map((e) => e.name).join(", ")}`,
+        );
+      }
+      const enemies = m.enemies
+        .map((e) => (e === target ? { ...e, hp: e.hp - ev.damage } : e))
+        .filter((e) => e.hp > 0);
+      // Last enemy down ends the fight automatically.
+      if (enemies.length === 0) return { kind: "explore" };
+      return { ...m, enemies };
+    }
+    case "NEXT_ROUND": {
+      const m = mode as Extract<Mode, { kind: "combat" }>;
+      return { ...m, round: m.round + 1 };
+    }
+    case "END_COMBAT":
+      return { kind: "explore" };
+    case "DIE":
+      return { kind: "dead", cause: ev.cause || "unknown" };
+    case "RESTORE":
+      return { kind: "explore" };
+  }
+}
+
+/** Per-mode guidance injected into the DM's turn context. */
+export function modeGuidance(mode: Mode): string {
+  switch (mode.kind) {
+    case "creation":
+      return "CHARACTER CREATION. Help the player define who they are (name, what they did before the memory gap, a vice, one thing they'd die for). Ask at most one or two questions per turn. When you have enough: set player.name, player.background, stats (each -1..+3, total 6), starting gear that fits, then send({type:'BEGIN'}) and narrate waking in the clinic (see world file for the start location).";
+    case "explore":
+      return "EXPLORE. Describe, react, generate new places on demand (write them to files BEFORE describing them). Offer hooks, never railroads.";
+    case "dialogue":
+      return `DIALOGUE with the NPC in ${mode.npc}. Voice them per their file: wants, fears, secrets, how they talk. They remember past conversations (their ## Memory section) — append what happened. END_TALK when the conversation ends.`;
+    case "combat":
+      return `COMBAT round ${mode.round}. Enemies: ${mode.enemies.map((e) => `${e.name} ${e.hp}/${e.maxHp}hp threat${e.threat}${e.notes ? ` (${e.notes})` : ""}`).join("; ")}. Resolve the player's action with check(); enemies act back (damage() on a miss/consequence). Use HIT_ENEMY / NEXT_ROUND. Reward clever environmental play, allow PARLEY or fleeing (END_COMBAT outcome 'fled'). Keep it fast and visceral.`;
+    case "dead":
+      return `FLATLINED (${mode.cause}). If the player wants to continue: they wake in a Halden-Ito Restore clinic vat as a backup — call restore() (it handles debt and memory loss) and narrate the eerie awakening. Otherwise give them a short epitaph.`;
+  }
+}

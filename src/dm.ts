@@ -1,0 +1,179 @@
+/**
+ * One player turn = one fresh Messages conversation:
+ *   [user: compact scene context + recent transcript + player action]
+ *   -> model writes code (run_code) as many times as it needs
+ *   -> final narration text.
+ *
+ * Each turn starts from a fresh message list on purpose. Long-term memory
+ * lives in the world files (grep-able, unbounded), and short-term memory is the
+ * last few exchanges as plain text. The prompt per turn stays small no matter
+ * how long the campaign runs, and the stable system prompt + tool definition
+ * stay cached.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { modeGuidance } from "./machine.js";
+import { SYSTEM_PROMPT } from "./prompt.js";
+import { runCode } from "./sandbox.js";
+import { clockString, type GameState } from "./state.js";
+import type { World } from "./world.js";
+
+export const MODEL = process.env.DM_MODEL ?? "claude-haiku-5-5";
+const EFFORT = (process.env.DM_EFFORT ?? "medium") as "low" | "medium" | "high";
+const MAX_STEPS = 10; // code calls per turn
+const RECENT_TURNS = 6;
+
+const RunCodeInput = z.object({ code: z.string().min(1) });
+
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: "run_code",
+    description:
+      "Run JavaScript (async function body) against the game API described in the system prompt: world files (read/grep/write/append/patch/ls/section), player, dice and checks, inventory, movement, clues, clock and the game-mode state machine (send). Returns console.log output, the returned value, and a one-line state summary — or the error.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        code: { type: "string", description: "JavaScript body. Use `return` to see a value." },
+      },
+      required: ["code"],
+    },
+    cache_control: { type: "ephemeral" },
+  },
+];
+
+export interface TurnHooks {
+  onText(delta: string): void;
+  onCode?(code: string, ok: boolean, output: string): void;
+}
+
+export class DungeonMaster {
+  constructor(
+    private world: World,
+    private state: GameState,
+    private client: Pick<Anthropic, "messages"> = new Anthropic(),
+  ) {}
+
+  /** Context the DM needs every turn; everything else it greps for. */
+  private sceneContext(): string {
+    const s = this.state;
+    const p = s.player;
+    const loc = this.world.read(p.location) ?? `(missing location file ${p.location} — create it)`;
+    const npcFile = s.mode.kind === "dialogue" ? this.world.read(s.mode.npc) : null;
+    const journal = (this.world.read("journal.md") ?? "").trim().split("\n").slice(-8).join("\n");
+    const sheet = {
+      name: p.name || "(not yet created)",
+      background: p.background,
+      hp: `${p.hp}/${p.maxHp}`,
+      credits: p.credits,
+      debt: p.debt,
+      stats: p.stats,
+      inventory: p.inventory,
+      cyberware: p.cyberware,
+      conditions: p.conditions,
+      reputation: p.reputation,
+      clues: Object.keys(p.clues),
+      flags: p.flags,
+      restores: p.restores,
+    };
+    const recent = s.recent
+      .slice(-RECENT_TURNS)
+      .map((r) => `PLAYER: ${r.player}\nDM: ${r.dm}`)
+      .join("\n\n");
+
+    return [
+      `<mode>${modeGuidance(s.mode)}</mode>`,
+      `<clock>${clockString(s.clock)} — turn ${s.turn}</clock>`,
+      `<player_sheet>${JSON.stringify(sheet)}</player_sheet>`,
+      `<current_location path="${p.location}">\n${loc}\n</current_location>`,
+      npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
+      journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
+      recent ? `<recent_exchanges>\n${recent}\n</recent_exchanges>` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  async turn(playerInput: string, hooks: TurnHooks): Promise<string> {
+    const messages: Anthropic.MessageParam[] = [
+      {
+        role: "user",
+        content: `${this.sceneContext()}\n\n<player_action>\n${playerInput}\n</player_action>`,
+      },
+    ];
+    let narration = "";
+    let jsonRetries = 0;
+
+    for (let step = 0; step <= MAX_STEPS; step++) {
+      const lastStep = step === MAX_STEPS;
+      if (lastStep) {
+        messages.push({
+          role: "user",
+          content: "Tool budget for this turn is used up. Write the narration now from what you have.",
+        });
+      }
+      const stream = this.client.messages.stream({
+        model: MODEL,
+        max_tokens: 16000,
+        system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+        tools: TOOLS,
+        tool_choice: lastStep ? { type: "none" } : { type: "auto" },
+        output_config: { effort: EFFORT },
+        messages,
+      });
+      let text = "";
+      stream.on("text", (d) => {
+        text += d;
+        hooks.onText(d);
+      });
+
+      let message: Anthropic.Message;
+      try {
+        message = await stream.finalMessage();
+        jsonRetries = 0;
+      } catch (err) {
+        // A tool input that couldn't be parsed, or a dropped connection: retry
+        // the step a couple of times. Real API errors go up to the caller.
+        if (err instanceof Anthropic.APIError || jsonRetries++ >= 2) throw err;
+        step--;
+        continue;
+      }
+
+      if (message.stop_reason === "refusal") {
+        return narration + text || "(The feed glitches into static. The DM won't run that — try something else.)";
+      }
+
+      const toolUses = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+      if (toolUses.length === 0) {
+        narration += text;
+        break;
+      }
+      if (message.stop_reason === "max_tokens") throw new Error("DM output hit max_tokens mid tool call");
+
+      messages.push({ role: "assistant", content: message.content });
+      const results: Anthropic.ToolResultBlockParam[] = [];
+      for (const tu of toolUses) {
+        const parsed = RunCodeInput.safeParse(tu.input);
+        if (tu.name !== "run_code" || !parsed.success) {
+          results.push({
+            type: "tool_result",
+            tool_use_id: tu.id,
+            is_error: true,
+            content: `Invalid call. run_code takes {code: string}. Got: ${JSON.stringify(tu.input).slice(0, 300)}`,
+          });
+          continue;
+        }
+        const res = await runCode(parsed.data.code, this.world, this.state);
+        hooks.onCode?.(parsed.data.code, res.ok, res.output);
+        results.push({ type: "tool_result", tool_use_id: tu.id, is_error: !res.ok, content: res.output });
+      }
+      messages.push({ role: "user", content: results });
+    }
+
+    const finalText = narration.trim();
+    this.state.turn += 1;
+    this.state.recent.push({ player: playerInput, dm: finalText });
+    if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
+    return finalText;
+  }
+}
