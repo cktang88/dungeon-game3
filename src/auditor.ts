@@ -23,6 +23,8 @@ interface Delta {
   heat?: Array<{ who: string; delta: number }>;
   rep?: Array<{ faction: string; delta: number }>;
   conditions_added?: string[];
+  augments_lost?: string[];
+  augments_gained?: string[];
   conditions_removed?: string[];
   facts?: string[];
   job?: { path?: unknown; title?: unknown; employer?: unknown; rank?: unknown; wage?: unknown } | null;
@@ -65,6 +67,7 @@ CONTINUITY (always fill these; they are the game's long memory):
 - "chronicle": 1-3 terse lines of what happened THIS turn, with names: who told the player what, what the player told whom (only what the player's action actually says), who arrived or left, where the player went. E.g. "Odette (night carer) told Ines it is the 3rd", "Ines told Wen she wants work; Wen offered a trial shift at 6". Never invent.
 - "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
+- "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
 - "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming): one sentence: what it said, and what is actually true. Omit if none.`;
 
 export async function audit(
@@ -79,6 +82,7 @@ export async function audit(
     cycles: p.credits,
     heat: p.heat,
     conditions: p.conditions,
+    augments: p.augments,
     occupation: p.occupation,
     ambition: p.flags.ambition ?? null,
     known_factions: Object.keys(state.sim.registry.factions),
@@ -127,7 +131,10 @@ export async function audit(
     const have = it?.name ? p.inventory.find((i) => i.name.toLowerCase() === String(it.name).toLowerCase()) : undefined;
     if (have) safely(() => api.take(have.name, Math.min(have.qty, qty(it.qty))));
   }
-  const cd = Math.round(Number(d.credits_delta) || 0);
+  // money only appears if the narration actually talks money (a number, cycles, pay): no windfalls from a vague turn
+  const talksMoney = /\d|\bcyc|\bcycles?\b|\bpa(id|ys?)\b|\bwage|\btip|\bfee\b|\bprice|\bcost|\bcharge|\bbalance\b|\btransfer/i.test(turn.narration);
+  const raw = Math.round(Number(d.credits_delta) || 0);
+  const cd = raw > 0 && !talksMoney ? 0 : raw; // debits (fines, purchases) stay as before
   if (cd > 0) safely(() => api.earn(Math.min(cd, 5000), "(ledger)"));
   else if (cd < 0) {
     const debit = Math.min(p.credits, -Math.max(cd, -5000));
@@ -148,6 +155,15 @@ export async function audit(
       p.conditions.push(c);
       logs.push(`condition: ${c}`);
     }
+  }
+  for (const a0 of arr<unknown>(d.augments_lost).slice(0, 3)) {
+    const a = typeof a0 === "string" ? a0.toLowerCase().trim() : "";
+    const i = a ? p.augments.findIndex((x) => x.toLowerCase().includes(a) || a.includes(x.toLowerCase().split(/[ (:]/)[0])) : -1;
+    if (i >= 0) logs.push(`augment lost: ${p.augments.splice(i, 1)[0]}`);
+  }
+  for (const a0 of arr<unknown>(d.augments_gained).slice(0, 2)) {
+    const a = typeof a0 === "string" ? short(a0) : "";
+    if (a && !p.augments.some((x) => x.toLowerCase() === a.toLowerCase())) (p.augments.push(a), logs.push(`augment: ${a}`));
   }
   for (const c of arr<unknown>(d.conditions_removed)) {
     if (typeof c !== "string") continue;

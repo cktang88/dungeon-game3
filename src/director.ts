@@ -366,7 +366,9 @@ export function directorBrief(state: GameState, world?: World): string {
   if (endings.length >= 2 && endings.slice(0, -1).includes(endings.at(-1)!)) lint.push(`the closing line repeats an earlier turn ("${clip(endings.at(-1)!, 80)}")`);
   if (lint.length) out.push(`LAST NARRATION BROKE THE VOICE RULES: ${lint.join("; ")}. Fix it this turn.`);
   if (state.mode.kind !== "creation" && state.recent.length >= 3 && !state.recent.slice(-3).some((r) => MIND_RE.test(r.dm))) {
-    out.push("NO 2100 IN 3 TURNS: show the future this turn: a Mind or civic system speaking, a familiar's aside, a lens overlay, a drone, someone diving into a shard. Machines count, weigh and log; humans sign, taste, judge and care.");
+    // never ask for the familiar when the story has it missing or broken
+    const famGone = /familiar/i.test([...p.conditions, ...(s.canon ?? []).map((c) => c.fact)].filter((t) => /missing|lost|gone|stolen|broken|offline|silent|dead/i.test(t)).join(" ")) || !p.augments.some((a) => /familiar/i.test(a));
+    out.push(`NO 2100 IN 3 TURNS: show the future this turn: a Mind or civic system speaking, ${famGone ? "" : "a familiar's aside, "}a lens overlay, a drone, someone diving into a shard. Machines count, weigh and log; humans sign, taste, judge and care.`);
   }
   // paraphrased motifs: the same content word in most recent narrations ("lamp", "tea", "fig")
   {

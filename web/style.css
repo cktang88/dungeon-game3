@@ -117,6 +117,7 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 64px; line-height
   flex: 1; resize: none; border: 0; border-bottom: 1px solid var(--ink-3); background: transparent;
   padding: 8px 2px; font-size: 18px; line-height: 1.45; max-height: 160px; outline: none;
 }
+.composer .small { padding: 8px 10px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .composer textarea:focus { border-bottom-color: var(--sea); box-shadow: 0 1px 0 0 var(--sea); }
 .composer textarea::placeholder, .grid input::placeholder { color: var(--ink-3); opacity: .8; }
 .banner {

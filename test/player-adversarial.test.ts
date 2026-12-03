@@ -21,6 +21,7 @@ import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { audit } from "../src/auditor.js";
 import { COMMAND_TEXT, actionNotes, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
+import { directorBrief } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
 import type { Mode } from "../src/machine.js";
@@ -422,4 +423,118 @@ test("the system prompt spells out the hard cases (kept stable for caching)", ()
     assert.match(SYSTEM_PROMPT, rule);
   }
   assert.doesNotMatch(SYSTEM_PROMPT, /\$\{/, "no template leftovers");
+});
+
+// ---------------------------------------------------------------- second review: escapes, OOC, time, the dead, claims
+test("sandbox: reflective escapes to the host realm are refused, however they're spelled", async () => {
+  const g = setup();
+  for (const c of [
+    "return read.constructor.constructor('return typeof process')()",
+    "return read['con'+'structor']['con'+'structor']('return typeof process')()",
+    "const k = ['con','structor'].join(''); return player[k][k]('return process')()",
+    "return Object.getPrototypeOf(roll)",
+    "return eval('1+1')",
+    "return Function('return 1')()",
+    "process.exit(1)",
+    "return require('fs')",
+    "return import('node:fs')",
+  ]) {
+    const r = await run(g, c);
+    assert.equal(r.ok, false, c);
+  }
+  assert.equal(typeof Function.prototype.constructor, "function");
+  assert.equal(Function.prototype.constructor, Function, "the host's Function is restored after each run");
+  assert.equal((await run(g, "return [1,2,3].map((x) => x * 2).join(',')")).ok, true, "ordinary code still runs");
+});
+
+test("out-of-character questions don't move the world or trigger the ledger", async () => {
+  const g = setup();
+  const f = fakeClient();
+  let audited = 0;
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, (async () => (audited++, [])) as any, false);
+  const clock = structuredClone(g.state.clock);
+  const clocks = structuredClone(g.state.sim.clocks);
+  await dm.turn("(ooc) how do I save the game?", hooks);
+  await dm.flush();
+  assert.deepEqual(g.state.clock, clock, "no time passes");
+  assert.deepEqual(g.state.sim.clocks, clocks, "no faction clock pulses");
+  assert.equal(audited, 0);
+  await dm.turn("I walk to the window.", hooks);
+  await dm.flush();
+  assert.equal(audited, 1, "in-character turns are audited as before");
+  assert.notDeepEqual(g.state.clock, clock);
+});
+
+test("time budget: one turn can't skip years by looping downtime()", async () => {
+  const g = setup();
+  g.state.sim.turnSpent = 0;
+  const day = g.state.clock.day;
+  const r = await run(g, "for (let i = 0; i < 20; i++) downtime(90, 'sleep'); return 1");
+  assert.equal(r.ok, false);
+  assert.match(r.output, /time budget/);
+  assert.equal(g.state.clock.day, day, "rolled back");
+  const f = fakeClient([code("downtime(90, 'season one'); return 1"), say("A season."), code("downtime(90, 'season two'); return 1"), say("Another.")]);
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  await dm.turn("I work through the season.", hooks);
+  await dm.turn("And the next one.", hooks);
+  assert.ok(g.state.clock.day >= day + 180, "the budget resets every turn");
+});
+
+test("the dead don't talk: TALK to an NPC whose document says dead throws; they're not 'present'", async () => {
+  const g = setup();
+  await run(g, "patch('npcs/odette-pell.md', 'disposition:', 'status: dead\\ndisposition:')");
+  const r = await run(g, "send({type:'TALK', npc:'npcs/odette-pell.md'})");
+  assert.equal(r.ok, false);
+  assert.match(r.output, /is dead/);
+  assert.doesNotMatch(presentNpcs(g.world, "locations/saltgrave/ninefold-clinic.md").join(" "), /Odette/);
+  assert.equal((await run(g, "send({type:'TALK', npc:'npcs/anselm-kray.md'}); return 1")).ok, true);
+});
+
+test("claimed possessions: 'I pull my gun' is flagged when there's no gun; real items, body parts and the familiar are not", () => {
+  const g = setup();
+  g.state.player.inventory.push({ name: "chef's knife", qty: 1 });
+  g.state.player.augments.push("familiar (pocket Mind)");
+  const notes = (t: string) => actionNotes(t, g.state).join("\n");
+  assert.match(notes("I pull my gun and point it at him."), /NOT ON THE SHEET[^\n]*"my gun/);
+  assert.match(notes("I flash my Registry badge."), /NOT ON THE SHEET[^\n]*registry badge/i);
+  assert.doesNotMatch(notes("I pull my knife."), /NOT ON THE SHEET/);
+  assert.doesNotMatch(notes("I hold up my hands."), /NOT ON THE SHEET/);
+  assert.doesNotMatch(notes("I tap my familiar."), /NOT ON THE SHEET/);
+  assert.doesNotMatch(notes("I talk about my brother."), /NOT ON THE SHEET/, "people and topics aren't possessions");
+});
+
+test("SKIP stops at the next agenda item (computed), or plays one that's already due", async () => {
+  const g = setup();
+  const r = await run(g, "agenda('Wen decides on the trial shift', 300); return 1");
+  assert.equal(r.ok, true, r.output);
+  const f = fakeClient();
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  await dm.turn("skip", hooks);
+  assert.match(userText(f.requests[0]), /Wen decides on the trial shift\) is due in 5h: skip to it with advance\(300\)/);
+  g.state.sim.turnSpent = 0;
+  assert.equal((await run(g, "advance(600); return 1")).ok, true);
+  await dm.turn("skip", hooks);
+  assert.match(userText(f.requests[1]), /ALREADY DUE/);
+});
+
+test("ledger: money needs money talk in the narration; lost augments leave the sheet", async () => {
+  const g = setup();
+  g.state.player.credits = 10;
+  g.state.player.augments = ["familiar (pocket Mind)", "night-eyes"];
+  await audit(auditReply({ credits_delta: 400, augments_lost: ["familiar"] }), g.world, g.state, { player: "x", narration: "You walk home under the figs.", codeLog: "" });
+  assert.equal(g.state.player.credits, 10, "no windfall from a turn that never mentions money");
+  assert.deepEqual(g.state.player.augments, ["night-eyes"]);
+  await audit(auditReply({ credits_delta: 30 }), g.world, g.state, { player: "x", narration: "Wen pays you 30 cycles for the rush.", codeLog: "" });
+  assert.equal(g.state.player.credits, 40);
+});
+
+test("brief: a missing familiar is never asked for in the 2100 nudge", () => {
+  const g = setup();
+  g.state.turn = 10;
+  g.state.recent = [1, 2, 3].map(() => ({ player: "x", dm: "plain words about soup" }));
+  g.state.player.augments = ["familiar (pocket Mind)"];
+  assert.match(directorBrief(g.state, g.world), /a familiar's aside/);
+  addCanon(g.state, "Ines's familiar is missing; the drawer slot is empty");
+  assert.doesNotMatch(directorBrief(g.state, g.world), /a familiar's aside/);
+  assert.match(directorBrief(g.state, g.world), /NO 2100 IN 3 TURNS/);
 });

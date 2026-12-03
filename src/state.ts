@@ -205,6 +205,8 @@ export interface Sim {
   /** Where the player was before this location, and since which turn they've been here. */
   prevLoc?: string;
   locSince?: number;
+  /** In-game minutes skipped so far this turn (reset each turn). */
+  turnSpent?: number;
 }
 
 export const CHRONICLE_MAX = 160;
@@ -601,6 +603,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.correction = typeof s.correction === "string" && s.correction.trim() ? s.correction.slice(0, 600) : null;
   s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
+  s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];

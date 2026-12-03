@@ -44,6 +44,20 @@ export const COMMAND_TEXT: Record<Exclude<Command, null>, string> = {
   skip: "[SKIP] The player skips routine time. In a few sentences, summarise the uneventful stretch (advance() the clock; downtime() if it's days), then stop at the next point of interest: an AGENDA item coming due, someone arriving, news, or a choice only the player can make. Never skip past a decision, a danger, a promise coming due or a climax: stop on its threshold.",
 };
 
+/** The command instruction, with SKIP's natural stopping point computed from the agenda. */
+export function commandText(cmd: Exclude<Command, null>, state: GameState): string {
+  if (cmd !== "skip") return COMMAND_TEXT[cmd];
+  const now = state.clock.day * 1440 + state.clock.minute;
+  const next = (state.sim.agenda ?? []).filter((a) => a.due > now).sort((a, b) => a.due - b.due)[0];
+  const due = (state.sim.agenda ?? []).some((a) => a.due <= now);
+  const stop = due
+    ? " Something on the agenda is ALREADY DUE: don't skip past it; play it now."
+    : next
+      ? ` The next agenda item (${next.id}: ${next.text.slice(0, 120)}) is due in ${Math.round((next.due - now) / 60)}h: skip to it with advance(${next.due - now}) unless something comes up sooner.`
+      : " Nothing is scheduled: skip to the next natural break (the end of the shift, the evening, the next morning), at most a day, with advance().";
+  return COMMAND_TEXT.skip + stop;
+}
+
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
 
 /** Deterministic notes about THIS action (repeats, out-of-character talk, delegated choices, injection attempts). */
@@ -67,6 +81,19 @@ export function actionNotes(input: string, state: GameState): string[] {
   }
   if (/\b(i|we)\s+(decide|choose|pick|make up my mind|settle on|figure out)\b[^.?!]{0,60}\b(where|what|which|who|how|whether)\b/i.test(input) && !/["“]/.test(input)) {
     out.push("DELEGATED CHOICE: the player declared that they decide/say something without giving the content. Make the choice FOR them, in character: the option most consistent with their ambition, canon and the current scene. Narrate it as theirs (one line of their speech is fine here) and play out the result. Do not hand the question back.");
+  }
+  // "I pull my gun", "I show my badge": possessions that aren't on the sheet don't exist
+  const claimed = [...input.matchAll(/\b(?:pull|draw|take|get|whip|grab|hand|show|flash|use|wave|fire|load|swipe|tap|present|hold up|brandish|give (?:him|her|them)|offer)\s+(?:out\s+)?my\s+([a-z][\w-]*(?:\s+[a-z][\w-]*)?)/gi)].map((m) => m[1].toLowerCase());
+  if (claimed.length) {
+    const p = state.player;
+    const owned = [...p.inventory.map((i) => i.name), ...p.augments, ...p.assets.map((a) => a.name), p.occupation?.title ?? "", p.background].join(" ").toLowerCase();
+    const BODY = /^(hand|hands|arm|arms|fist|fists|eyes?|voice|face|head|feet|foot|legs?|teeth|mouth|lens|lenses|familiar|name|story|smile|palm|fingers?|knuckles|shoulders?|hair|breath|heart|time|best|own|way|mind|cycles?|account|balance)$/;
+    const missing = claimed.filter((c) => {
+      const head = c.split(/\s+/);
+      if (BODY.test(head[0])) return false;
+      return !head.some((w) => w.length > 2 && owned.includes(w.replace(/s$/, "")));
+    });
+    if (missing.length) out.push(`NOT ON THE SHEET: the player reaches for "my ${[...new Set(missing)].join('", "my ')}", which isn't in their inventory, augments, assets or background. Check has(); if they don't have it, they don't: their hand finds nothing (or the nearest real thing).`);
   }
   if (/\b(remember|recall|what did i (say|tell)|did i (tell|say|mention)|what was (my|the|her|his|their) name|who (told|said)|when did i|what (time|day) (is|was) it|earlier you said|you said earlier)\b/i.test(input)) {
     out.push("MEMORY PROBE: answer ONLY from <chronicle>, <recent_exchanges>, <canon> and the NPC's ## Memory. Attribute each remembered line to whoever actually said it. If it isn't there, the NPC doesn't remember it or says the player never said it: never invent a past conversation.");

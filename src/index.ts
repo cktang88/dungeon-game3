@@ -45,6 +45,7 @@ ${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_M
 `;
 
 const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the sealed old city below.
+Moves: /next (let the moment play out)  /skip (skip routine time to the next thing that matters)
 Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /save  /export  /debug  /help  /quit`;
 
 async function main() {
@@ -184,7 +185,7 @@ async function main() {
     if (!raw.trim().startsWith("/")) raw = [raw, ...(await drainPasted())].join(" ");
     const line = raw.trim();
     if (!line) continue;
-    if (line.startsWith("/")) {
+    if (line.startsWith("/") && !/^\/(next|skip)$/i.test(line)) {
       const cmd = line.slice(1).split(/\s+/)[0].toLowerCase();
       if (cmd === "quit" || cmd === "exit") break;
       if (cmd === "help") console.log(HELP);
@@ -207,7 +208,8 @@ async function main() {
       else if (cmd === "codex") console.log(c.dim((world.read("codex.md") ?? "").split("\n").slice(-25).join("\n") || "  nothing yet"));
       else if (cmd === "threads") console.log(state.sim.threads.filter((t) => t.known).map((t) => `  ${c.magenta(t.title)} [${t.status}] ${t.beats.at(-1) ?? ""}`).join("\n") || c.dim("  none yet"));
       else if (cmd === "export") console.log(c.dim(`exported ${world.exportDir(path.join(saveDir, "export"))} documents to ${path.join(saveDir, "export")}`));
-      else if (cmd === "debug") (showCode = !showCode, console.log(c.dim(`dm code ${showCode ? "visible" : "hidden"}`)));
+      // the DM's code reads secret lore: only visible when the game was started with --debug
+      else if (cmd === "debug") debug ? (showCode = !showCode, console.log(c.dim(`dm code ${showCode ? "visible" : "hidden"}`))) : console.log(c.dim("start with --debug to see the DM's code (it shows hidden lore)"));
       else if (cmd === "sheet") {
         // Player-facing fields only: flags, mode internals (enemy notes) and DM bookkeeping stay hidden.
         const sheet = {

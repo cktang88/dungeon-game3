@@ -324,7 +324,7 @@ test("auditor records hirings and ambition progress the DM forgot", async () => 
       }),
     },
   } as unknown as Pick<Anthropic, "messages">;
-  await audit(client, g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  await audit(client, g.world, g.state, { player: "x", narration: "Wen puts you on the line and pays you 30 cycles for the rush.", codeLog: "" });
   assert.equal(g.state.player.occupation?.title, "line hand");
   assert.equal(g.state.player.occupation?.wage, 30);
   assert.equal(g.state.sim.threads.find((t) => t.id === "ambition")?.stage, 1);

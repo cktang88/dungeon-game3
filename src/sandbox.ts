@@ -8,6 +8,32 @@
  * and all persistence goes through World/GameState.
  */
 import vm from "node:vm";
+// DM code runs in a vm context, but every API function and object it gets
+// comes from the host realm, and host fn.constructor is the host's Function: a
+// model coaxed by a player ("read.constructor.constructor('return process')()",
+// even spelled 'con'+'structor') could reach process. While DM code runs
+// (synchronously, microtasks included), the host's function constructors are
+// swapped for a thrower, so no reference to them is reachable at all.
+const FN_PROTOS = [
+  Function.prototype,
+  Object.getPrototypeOf(async function () {}),
+  Object.getPrototypeOf(function* () {}),
+  Object.getPrototypeOf(async function* () {}),
+] as Array<{ constructor: unknown }>;
+function sealed<T>(fn: () => T): T {
+  const saved = FN_PROTOS.map((p) => Object.getOwnPropertyDescriptor(p, "constructor")!);
+  const blocked = function () {
+    throw new Error("refused: code generation isn't available to game code");
+  };
+  for (const p of FN_PROTOS) Object.defineProperty(p, "constructor", { value: blocked, writable: false, configurable: true });
+  try {
+    return fn();
+  } finally {
+    FN_PROTOS.forEach((p, i) => Object.defineProperty(p, "constructor", saved[i]));
+  }
+}
+/** Defense in depth, and a clear error for the model: reflective escape hatches are never needed by game code. */
+const FORBIDDEN_CODE = /\b(__proto__|prepareStackTrace|captureStackTrace|getPrototypeOf|setPrototypeOf|__defineGetter__|__lookupGetter__)\b|\bprocess\s*\.|\brequire\s*\(|\bimport\s*\(/;
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
 import { COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
@@ -31,6 +57,8 @@ export function roll(expr: string): { total: number; rolls: number[]; expr: stri
   return { total: rolls.reduce((a, b) => a + b, 0) + mod, rolls, expr };
 }
 
+/** Most in-game time a single turn may skip (all advance()/downtime() calls together). */
+export const TURN_TIME_BUDGET = 120 * 1440;
 export const START_LOCATION = "locations/saltgrave/ninefold-clinic.md";
 
 /** Coerce a model-supplied number; throw a clear error instead of letting NaN or "5" corrupt state. */
@@ -66,7 +94,12 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     logs.push(`renown ${n >= 0 ? "+" : ""}${n} (${why}) -> ${p.renown}${after.tier !== before ? ` — TIER CHANGE: now ${after.name} (${after.reach})` : ""}`);
   };
   const time = (minutes: number) => {
-    const r = passTime(state, toNum(minutes, "minutes", { min: 0, max: 90 * 1440 }));
+    const m = toNum(minutes, "minutes", { min: 0, max: 90 * 1440 });
+    // one turn can't skip more than a season, however many calls it makes
+    const spent = (state.sim.turnSpent ?? 0) + m;
+    if (spent > TURN_TIME_BUDGET) throw new Error(`time budget: one turn can skip at most ${TURN_TIME_BUDGET / 1440} days (this would make ${Math.round(spent / 1440)}). End the montage on a threshold and let the player act.`);
+    state.sim.turnSpent = spent;
+    const r = passTime(state, m);
     for (const e of r.fired) logs.push(`WORLD EVENT ${e.id} fired [${e.source}]: ${e.text}`);
     for (const l of r.ledger) logs.push(`economy ${l}`);
     return r;
@@ -528,6 +561,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (e.type === "TALK" || e.type === "PARLEY") {
         const npc = world.canon(String(e.npc ?? ""));
         if (!e.npc || typeof e.npc !== "string" || !world.exists(npc)) throw new Error(`${e.type} needs npc: the path of an existing NPC document (got ${JSON.stringify(e.npc)}); write npcs/<slug>.md first`);
+        const status = /^status:\s*(.*)$/m.exec(/^---\n([\s\S]*?)\n---/.exec(world.read(npc) ?? "")?.[1] ?? "")?.[1] ?? "";
+        if (/^(dead|deceased|destroyed)\b/i.test(status.trim())) throw new Error(`${npc} is dead (status: ${status.trim()}). The dead don't talk; route the story around them (their effects, their people, their records).`);
         e = { ...e, npc };
       }
       state.mode = transition(state.mode, e);
@@ -614,13 +649,15 @@ function needsAsync(code: string): boolean {
  */
 export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {
   installRejectionHook();
+  const bad = FORBIDDEN_CODE.exec(String(code ?? ""));
+  if (bad) return { ok: false, output: `ERROR refused: "${bad[0]}" isn't available to game code (reflection, process and module access are off). Use the game API.\nNothing was run.` };
   const logs: string[] = [];
   const rejections: string[] = [];
   const snapshot = structuredClone(state);
   // microtaskMode "afterEvaluate": promise callbacks run inside the context and
   // inside the timeout, and are drained before runInContext returns, so nothing
   // can mutate state after sanitize() or hang the host.
-  const ctx = vm.createContext(Object.create(null), { microtaskMode: "afterEvaluate" });
+  const ctx = vm.createContext(Object.create(null), { microtaskMode: "afterEvaluate", codeGeneration: { strings: false, wasm: false } });
   const api = makeApi(world, state, logs);
   for (const key of Object.keys(api)) {
     const d = Object.getOwnPropertyDescriptor(api, key)!;
@@ -634,7 +671,8 @@ export async function runCode(code: string, world: World, state: GameState, time
   currentRejections = rejections;
   try {
     const value = world.atomic(() => {
-      new vm.Script(src, { filename: "dm.js" }).runInContext(ctx, { timeout: timeoutMs });
+      const script = new vm.Script(src, { filename: "dm.js" });
+      sealed(() => script.runInContext(ctx, { timeout: timeoutMs }));
       const done = (ctx as { __done?: { ok: boolean; v?: unknown; e?: unknown } }).__done;
       if (!done) throw new Error("code awaited something that never resolved (the game API is synchronous; no timers or network)");
       if (!done.ok) throw done.e;

@@ -312,6 +312,10 @@ async function turn(body) {
 
 function setBusy(b) {
   $("send").disabled = b;
+  for (const id of ["next", "skip"]) {
+    $(id).disabled = b;
+    $(id).hidden = state?.mode === "creation";
+  }
   $("creator").querySelector("button[type=submit]").disabled = b;
   $("input").placeholder = b ? "…" : state?.mode === "creation" ? "Or answer the clinic in your own words…" : "What do you do?";
 }
@@ -333,6 +337,7 @@ $("composer").onsubmit = (e) => {
   autosize();
   turn({ text });
 };
+for (const id of ["next", "skip"]) $(id).onclick = () => !busy && turn({ text: `/${id}` });
 $("input").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return; // IME composition (CJK input): Enter picks a candidate
   if (e.key === "Enter" && !e.shiftKey) {

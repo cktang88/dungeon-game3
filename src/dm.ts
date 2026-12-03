@@ -24,7 +24,7 @@ import type { World } from "./world.js";
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { COMMAND_TEXT, actionNotes, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, commandText, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -212,11 +212,13 @@ export class DungeonMaster {
   }
 
   private codeLog: string[] = [];
+  private lastOoc = false;
 
   private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
     const creating = this.state.mode.kind === "creation";
     const command: Command = opts.system || creating ? null : parseCommand(playerInput);
     const shownCorrection = this.state.sim.correction ?? null;
+    this.state.sim.turnSpent = 0;
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
     this.codeLog = [];
     let verdict: RefereeVerdict | null = null;
@@ -241,7 +243,9 @@ export class DungeonMaster {
     // The scene context is identical across every step of this turn: cache it.
     const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state) : [];
     const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
-    const action = command ? COMMAND_TEXT[command] : playerInput.slice(0, 4100);
+    const ooc = notes.some((n) => n.startsWith("OUT-OF-CHARACTER"));
+    this.lastOoc = ooc;
+    const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
@@ -363,7 +367,7 @@ export class DungeonMaster {
     if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
-    afterTurn(this.state, elapsed);
+    if (!ooc) afterTurn(this.state, elapsed); // talking to the game isn't time passing in the world
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.
     const unarchived = this.state.sim.events.filter((e) => !e.archived);
     if (unarchived.length) {
@@ -385,7 +389,7 @@ export class DungeonMaster {
     const codeLog = this.codeLog.join("\n\n");
     let chain = this.pendingAudit ?? Promise.resolve();
     // No audit during creation: backstory claims ("I'm rich") must not become real items or money.
-    if (this.auditor && finalText && !opts.system && !creating) {
+    if (this.auditor && finalText && !opts.system && !creating && !this.lastOoc) {
       const auditor = this.auditor;
       chain = chain.then(() =>
         auditor(this.client, this.world, this.state, { player: this.state.recent.at(-1)?.player ?? playerInput, narration: finalText, codeLog })
