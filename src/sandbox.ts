@@ -206,6 +206,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         wage: toNum(o.wage ?? prev?.wage ?? 0, "wage", { min: -1e6, max: 1e6, int: true }),
       };
       if (prev && p.occupation.rank > prev.rank) addRenown(3 * p.occupation.rank, `promoted to ${p.occupation.title}`);
+      // keep the career position in step with the actual job
+      if (sim.career) sim.career.position = { title: p.occupation.title, wage: p.occupation.wage, employer: p.occupation.employer };
       logs.push(`occupation: ${JSON.stringify(p.occupation)}`);
       return p.occupation;
     },
@@ -267,6 +269,37 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       }
       logs.push(`clue ${isNew ? "FOUND" : "updated"}: ${id}`);
       return isNew;
+    },
+    /**
+     * Promise something for later: an NPC's decision, a payment, a meeting.
+     * The Director reminds you when it's due (and when the player waits, jump to it).
+     */
+    agenda(text: string, inMinutes: number) {
+      if (!text) throw new Error("agenda(text, inMinutes) needs a description");
+      const mins = toNum(inMinutes, "inMinutes", { min: 0, max: 365 * 1440, int: true });
+      sim.agenda = sim.agenda ?? [];
+      const id = `ag${(sim.agenda.reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0) + 1)}`;
+      sim.agenda.push({ id, text: String(text).slice(0, 300), due: state.clock.day * 1440 + state.clock.minute + mins });
+      logs.push(`agenda ${id} in ${mins}m: ${text}`);
+      return id;
+    },
+    /** An agenda item happened (or was cancelled). */
+    done(id: string) {
+      const before = (sim.agenda ?? []).length;
+      sim.agenda = (sim.agenda ?? []).filter((a) => a.id !== String(id));
+      if (sim.agenda.length === before) throw new Error(`no agenda item ${id}; open: ${(sim.agenda ?? []).map((a) => a.id).join(", ") || "none"}`);
+      return true;
+    },
+    /** The career's first rung was completed: it counts as a career step and new directions get planned. */
+    firstRungDone(how = "") {
+      const c = sim.career;
+      if (!c?.firstRung) throw new Error("no first rung is open");
+      c.history.push(`First step: ${c.firstRung.task}${how ? ` (${String(how).slice(0, 120)})` : ""}`);
+      c.firstRung = null;
+      addRenown(3, "first career step");
+      sim.replan = `completed the first step: ${c.history.at(-1)}`;
+      writeCareerDoc(world, c);
+      logs.push("CAREER: first rung done (new directions will be planned)");
     },
     /** The player struck out in a direction nobody listed: record it as a career branch. */
     branch(b: { direction: string; title: string; milestone: string; wage?: number; fits?: string }) {

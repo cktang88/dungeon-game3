@@ -27,7 +27,7 @@ You wake in **Saltgrave**, a coastal city built over the drowned ruins of Port M
 
 ## The Manifold (the virtual universe) `#manifold`
 - A federated virtual universe of **billions of shards**: worlds with their own physics, laws, economies, time-rates and customs. Some are tiny rooms; some are galaxies.
-- Population: most of humanity spends most of its time here. **Transcribed** people (uploads) live here full-time, some running 50× faster than baseline and some 1000× slower. Embodied people **dive** in through a cradle (deep immersion, body asleep) or **glance** in through lenses (light overlay).
+- Population: most of humanity spends most of its time here. **Transcribed** people (uploads) live here full-time, some running 50× faster than baseline and some 1000× slower. Embodied people **dive** in through a cradle or pod (a couch for deep immersion, body asleep; fixing or renting pods is a common first job for would-be builders) or **glance** in through lenses (light overlay). Building in the Manifold happens inside it: you dive in, shape a shard with tools and permissions, and people visit.
 - **Economy**: the Manifold economy dwarfs the physical one. The currency is **cycles** (cyc), which is literally compute time and the one thing every mind needs. Also traded: provenance, attention, reputation, delegated votes, shard-land, titles, rare experiences, and **authentic memories**, which matter because synthetic anything is free and therefore worthless.
 - **Manifold depth bands** (the second infinite dungeon: "out" instead of "down"; bands past M6 are generated in play):
   | Layer | Name | Feel |

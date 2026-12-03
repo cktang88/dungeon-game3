@@ -118,6 +118,12 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
   const s = state.sim;
   s.quiet += 1;
   s.tension = Math.max(0, s.tension - 0.5);
+  // Off-path counter: turns in a row with no movement on the player's own goal.
+  const ambition = s.threads.filter((t) => t.kind === "path" && t.status === "active").reduce((a, t) => a + t.stage, 0);
+  const mark = `${ambition}|${s.career?.history.length ?? 0}|${state.player.occupation?.title ?? ""}|${s.career?.firstRung ? 1 : 0}`;
+  const prevMark = (s as { pathMark?: string }).pathMark;
+  s.offPath = prevMark === undefined || prevMark !== mark ? 0 : (s.offPath ?? 0) + 1;
+  (s as { pathMark?: string }).pathMark = mark;
   if (s.sceneLoc === state.player.location) s.sceneTurns += 1;
   else {
     s.sceneLoc = state.player.location;
@@ -244,6 +250,23 @@ export function directorBrief(state: GameState): string {
     }
     if (threads.length > 5) out.push(`  (+${threads.length - 5} more in sim.threads)`);
   }
+  // Promises and appointments: NPCs who said "tomorrow at nine" must show up.
+  const now = state.clock.day * 1440 + state.clock.minute;
+  const due = (s.agenda ?? []).filter((a) => a.due <= now);
+  const soon = (s.agenda ?? []).filter((a) => a.due > now).sort((a, b) => a.due - b.due).slice(0, 4);
+  if (due.length) {
+    out.push("AGENDA DUE NOW (resolve these this turn: the NPC shows up, pays, decides, or visibly fails to; then done(id)):");
+    for (const a of due.slice(0, 5)) out.push(`- ${a.id}: ${clip(a.text, 200)}`);
+  }
+  if (soon.length) {
+    out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} in ${fmtGap(a.due - now)}: ${clip(a.text, 120)}`).join("; ")}`);
+  }
+  if (state.mode.kind !== "creation" && (s.offPath ?? 0) >= 4) {
+    out.push(`OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`);
+  }
+  if (s.career && s.career.history.length === 0 && state.turn >= 4 && state.turn % 3 === 1) {
+    out.push("CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays.");
+  }
   if (s.offscreen.length) out.push(`RECENT OFF-SCREEN MOVES (foreshadow lightly; the player doesn't see these directly): ${s.offscreen.slice(-5).map((x) => clip(x, 120)).join("; ")}`);
 
   const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6).sort((a, b) => b.filled / b.segments - a.filled / a.segments);
@@ -266,7 +289,7 @@ export function directorBrief(state: GameState): string {
   if (s.sceneTurns >= 4) {
     out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
   }
-  const rep = repeatedPhrases(state.recent.slice(-3).map((r) => r.dm), [state.player.name]);
+  const rep = repeatedPhrases(state.recent.slice(-5).map((r) => r.dm), [state.player.name]);
   if (rep.length) out.push(`STOP REPEATING these phrases/motifs from recent turns: ${rep.map((r) => `"${r}"`).join(", ")}`);
   // Pacing
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
@@ -282,6 +305,10 @@ export function directorBrief(state: GameState): string {
   const tier = tierOf(p.renown, s.registry);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);
   return out.join("\n");
+}
+
+function fmtGap(min: number) {
+  return min >= 1440 ? `${Math.round(min / 144) / 10}d` : min >= 60 ? `${Math.round(min / 6) / 10}h` : `${min}m`;
 }
 
 function sign(n: number) {

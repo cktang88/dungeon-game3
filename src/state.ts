@@ -157,6 +157,8 @@ export interface Sim {
   registry: Registry;
   replan?: string | null; // set when a career milestone was achieved; the planner re-plans in the background
   planRetryTurn?: number; // after a failed plan, don't retry before this turn
+  agenda?: Array<{ id: string; text: string; due: number }>; // promised follow-ups (due = absolute game minute)
+  offPath?: number; // consecutive turns with no progress on the player's own path
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -503,6 +505,11 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
   s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";
   s.offscreen = Array.isArray(s.offscreen) ? s.offscreen.map(String).slice(-5) : [];
+  s.agenda = (Array.isArray(s.agenda) ? s.agenda : [])
+    .filter((a) => isObj(a) && a.text)
+    .map((a, i) => ({ id: String(a.id || `ag${i + 1}`), text: String(a.text).slice(0, 300), due: Math.round(fin(a.due, 0)) }))
+    .slice(-30);
+  s.offPath = Math.max(0, Math.round(fin(s.offPath, 0)));
   delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
   s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
   if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;

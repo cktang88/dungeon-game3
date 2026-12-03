@@ -28,6 +28,8 @@ interface Delta {
   job?: { path?: unknown; title?: unknown; employer?: unknown; rank?: unknown; wage?: unknown } | null;
   ambition_progress?: string;
   branch_achieved?: string; // branch id, or a short description of a new direction they clearly achieved
+  first_rung_done?: boolean;
+  promises?: Array<{ text?: unknown; in_hours?: unknown }>;
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
 }
 
@@ -37,6 +39,8 @@ Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job.
 - "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, finished a task for a gatekeeper, earned a credential, built something, made a key contact).
+- "first_rung_done": true if the narration shows the player completing the career's FIRST RUNG task (state.career_first_rung).
+- "promises": things an NPC promised or scheduled for later that the code didn't record (a payment, a decision, a shift, a meeting): [{"text": "Mags pays Tobiah 30 cyc for the rush", "in_hours": 9}].
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
 - "moment": if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
@@ -59,6 +63,8 @@ export async function audit(
     known_factions: Object.keys(state.sim.registry.factions),
     career_position: state.sim.career?.position ?? null,
     career_branches: state.sim.career?.branches.map((b) => ({ id: b.id, direction: b.direction, milestone: b.milestone })) ?? [],
+    career_first_rung: state.sim.career?.firstRung?.task ?? null,
+    agenda: (state.sim.agenda ?? []).map((a) => a.text),
   };
   const r = await client.messages.create({
     model: MODEL,
@@ -152,7 +158,16 @@ export async function audit(
     logs.push(`CAREER STEP: ${what}`);
     }
   }
-  if (d.moment && typeof d.moment.what === "string" && d.moment.what) {
+  if (d.first_rung_done === true && state.sim.career?.firstRung && !/\bfirstRungDone\s*\(/.test(turn.codeLog)) {
+    safely(() => api.firstRungDone("(ledger)"));
+  }
+  for (const pr of arr<{ text?: unknown; in_hours?: unknown }>(d.promises).slice(0, 3)) {
+    const t = short(pr?.text, 200);
+    const h = Number(pr?.in_hours);
+    if (t && Number.isFinite(h) && h >= 0 && !(state.sim.agenda ?? []).some((a) => a.text === t)) safely(() => api.agenda(t, Math.round(Math.min(h, 24 * 30) * 60)));
+  }
+  // the DM already logged a defining moment this turn: don't record it twice
+  if (d.moment && typeof d.moment.what === "string" && d.moment.what && !/\barc\s*\(/.test(turn.codeLog)) {
     // keep only real compass axes, so one invented axis can't sink the whole moment
     const raw = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
     const shifts = Object.fromEntries(Object.entries(raw).filter(([k, v]) => (COMPASS_AXES as readonly string[]).includes(k) && Number.isFinite(Number(v))));

@@ -366,3 +366,42 @@ test("tiers and renown can't break: bad saved tiers dropped, huge renown is fini
   assert.equal(g.state.player.stats.luck, 4);
   assert.equal(g.state.player.stats["night-vision"], 3);
 });
+
+// ---------- round-5 playtest findings ----------
+test("agenda: promises come due in the brief; waiting jumps to them; done() clears", async () => {
+  const g = setup();
+  const r = await run(g, "return agenda('Mags runs the nine o\\'clock rush with you', 9 * 60)");
+  assert.equal(r.ok, true, r.output);
+  assert.match(directorBrief(g.state), /AGENDA COMING UP[\s\S]*in 9h: Mags/);
+  await run(g, "advance(9 * 60)");
+  assert.match(directorBrief(g.state), /AGENDA DUE NOW[\s\S]*Mags/);
+  await run(g, "done('ag1')");
+  assert.doesNotMatch(directorBrief(g.state), /AGENDA DUE NOW/);
+});
+
+test("first rung completion is a real career step; job() keeps the career position in sync", async () => {
+  const g = setup();
+  g.state.sim.career = { title: "x", position: { title: "dispatcher", wage: 20, employer: "self" }, history: [], branches: [], firstRung: { who: "Mags", where: "the Brine Pan", task: "survive the rush" }, seq: 1 };
+  await run(g, "firstRungDone('plated forty bowls')");
+  assert.match(g.state.sim.career.history[0], /First step: survive the rush/);
+  assert.ok(g.state.sim.replan);
+  await run(g, "job({title:'line cook', employer:'slow-kitchens', wage:35})");
+  assert.equal(g.state.sim.career.position.title, "line cook");
+  // auditor can detect it too, and records promises
+  const h = setup();
+  h.state.sim.career = { title: "x", position: { title: "dispatcher", wage: 20, employer: "self" }, history: [], branches: [], firstRung: { who: "Oona", where: "her bench", task: "reflash the bots" }, seq: 1 };
+  await audit(reply({ first_rung_done: true, promises: [{ text: "Oona pays 60 cyc at dawn", in_hours: 6 }] }), h.world, h.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(h.state.sim.career?.firstRung, null);
+  assert.equal(h.state.sim.agenda?.[0]?.text, "Oona pays 60 cyc at dawn");
+});
+
+test("off-path counter: four turns without progress on the goal triggers a steer-back", async () => {
+  const g = setup();
+  g.state.sim.threads.push({ id: "ambition", title: "Cook", kind: "path", status: "active", stage: 0, next: "x", beats: [], involves: [], known: true, lastTurn: 0 });
+  const { afterTurn } = await import("../src/director.js");
+  for (let i = 0; i < 6; i++) afterTurn(g.state, 30);
+  assert.match(directorBrief(g.state), /OFF PATH for \d+ turns/);
+  await run(g, "beat('ambition', 'got a trial shift')");
+  afterTurn(g.state, 30);
+  assert.doesNotMatch(directorBrief(g.state), /OFF PATH/);
+});
