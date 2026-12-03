@@ -156,6 +156,7 @@ async function turn(body) {
   busy = true;
   setBusy(true);
   const playerEntry = body.text ? addEntry({ role: "player", text: body.text }) : null;
+  if (playerEntry && state?.mode === "creation") render(state);
   const out = document.createElement("div");
   out.className = "entry dm";
   out.innerHTML = `<div class="working"><i></i>the world is moving…</div>`;
@@ -208,6 +209,7 @@ async function turn(body) {
     playerEntry?.classList.add("unsent");
     addEntry({ role: "system", text: err.message });
     restoreInput();
+    if (state) render(state);
   } finally {
     $("story").setAttribute("aria-busy", "false");
     busy = false;
@@ -255,6 +257,61 @@ const autosize = () => {
 $("input").addEventListener("input", autosize);
 
 // ---------- character creator ----------
+// Starting people: a few whole characters to start from (edit anything), and
+// parts to roll endless new ones. Only seeds; the form takes anything.
+const PRESETS = [
+  { tag: "the cook", name: "Tobiah Quill", pronouns: "he/him", before: "a laundry-hall attendant in Steward Commons who spends his nights chasing a good meal", vice: "cheap synth-coffee", dear: "my younger sister, Mira", ambition: "cook my way to my own kitchen" },
+  { tag: "the fixer", name: "Vesna Kade", pronouns: "she/her", before: "a Dividend nobody who fixes maintenance creatures for tips", vice: "betting on Exchange markets", dear: "my sister Ilka", ambition: "become a real scientist" },
+  { tag: "the crook", name: "Dario Venn", pronouns: "he/him", before: "a debt collector for a Sump crew who stopped asking questions", vice: "winning fights I should walk away from", dear: "the old woman who raised me, Nan Okoro", ambition: "crime boss with a loyal crew, or the man who finally gets out" },
+  { tag: "the builder", name: "Ines Okafor", pronouns: "she/her", before: "a records clerk who builds tiny worlds in the Manifold after hours", vice: "never finishing anything", dear: "my brother Tunde", ambition: "Manifold worldbuilder people cross shards to visit" },
+  { tag: "the climber", name: "Corin Ashby", pronouns: "they/them", before: "a floor runner at the Accord Registry who reads everything they carry", vice: "flattery", dear: "my partner, Sef", ambition: "climb the Accord Registry until my signature matters" },
+  { tag: "the thief", name: "Wren Halloway", pronouns: "she/her", before: "a seawall gauge reader with quick hands and a lot of keys", vice: "taking things just to see if I can", dear: "my best friend Pip, who owes the wrong people", ambition: "legendary thief" },
+  { tag: "the diver", name: "Teodor Lisk", pronouns: "he/him", before: "a salvage diver who knows the Drowned Metro by touch", vice: "the hum; I go down just to hear it", dear: "my daughter, Ana", ambition: "map the drowned city deeper than anyone" },
+  { tag: "the organizer", name: "Priya Sandoval", pronouns: "she/her", before: "a pump-line welder in the Tidewarden guild", vice: "starting arguments in bars", dear: "my crew on the night shift", ambition: "union organizer for human work" },
+  { tag: "the nobody", name: "Sam Ellery", pronouns: "they/them", before: "nobody in particular, living on the Dividend in a pod above Kettle Street", vice: "Recall sessions, more than I should", dear: "my cat, Biscuit", ambition: "just survive, honestly, and find out what I'm good at" },
+];
+const FIRST = ["Ada", "Bao", "Cass", "Dima", "Eli", "Femi", "Gale", "Hana", "Ivo", "Jun", "Kit", "Lio", "Mae", "Nico", "Oona", "Pell", "Quinn", "Rafe", "Sol", "Tamsin", "Uri", "Vale", "Wynn", "Yara", "Zev", "Mika", "Rosa", "Theo", "Noor", "Aki"];
+const LAST = ["Achebe", "Brandt", "Castell", "Duarte", "Eskildsen", "Fairweather", "Grieve", "Hale", "Ishikawa", "Juarez", "Kowal", "Lindqvist", "Marrow", "Nakamura", "Osei", "Petrov", "Quell", "Reyes", "Strand", "Tallis", "Umber", "Varo", "Whitlock", "Yilmaz", "Zane", "Mbeki", "Sato", "Delacroix"];
+const PRONOUNS = ["she/her", "he/him", "they/them"];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+/** A fresh random person: parts mixed from the presets plus a new name. */
+function randomPerson() {
+  return {
+    name: `${pick(FIRST)} ${pick(LAST)}`,
+    pronouns: pick(PRONOUNS),
+    before: pick(PRESETS).before,
+    vice: pick(PRESETS).vice,
+    dear: pick(PRESETS).dear.replace(/\b(Mira|Ilka|Nan Okoro|Tunde|Sef|Pip|Ana|Biscuit)\b/, () => pick(FIRST)),
+    ambition: pick(SPARKS),
+  };
+}
+const FIELDS = ["name", "pronouns", "before", "vice", "dear", "ambition"];
+function fillForm(person) {
+  const f = $("creator").elements;
+  for (const k of FIELDS) f[k].value = person[k] ?? "";
+  syncChips();
+}
+let presetPage = 0;
+function renderPresets() {
+  const box = $("presets");
+  const n = 3;
+  const page = PRESETS.slice((presetPage * n) % PRESETS.length).concat(PRESETS).slice(0, n);
+  box.innerHTML =
+    `<span class="label">Start as</span>` +
+    page.map((p, i) => `<button type="button" class="preset" data-i="${PRESETS.indexOf(p)}"><b>${esc(p.name)}</b><span>${esc(p.tag)}</span></button>`).join("") +
+    `<button type="button" class="preset alt" id="surprise"><b>Surprise me</b><span>someone new</span></button>` +
+    `<button type="button" class="preset more" id="more-presets" title="Show other people" aria-label="Show other people"><b>↻</b><span>others</span></button>`;
+  box.querySelectorAll(".preset[data-i]").forEach((b) => (b.onclick = () => fillForm(PRESETS[Number(b.dataset.i)])));
+  $("surprise").onclick = () => fillForm(randomPerson());
+  $("more-presets").onclick = () => {
+    presetPage++;
+    renderPresets();
+  };
+}
+function syncChips() {
+  const v = $("creator").elements.ambition.value.trim();
+  $("path-chips").querySelectorAll(".chip:not(#more-sparks)").forEach((c) => c.setAttribute("aria-pressed", String(c.textContent === v)));
+}
 function renderChips() {
   const box = $("path-chips");
   box.innerHTML =
@@ -263,32 +320,54 @@ function renderChips() {
       .join("") + `<button type="button" class="chip" id="more-sparks" title="Show other ideas">↻ other ideas</button>`;
   box.querySelectorAll(".chip:not(#more-sparks)").forEach((c) => {
     c.onclick = () => {
-      box.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", "false"));
-      c.setAttribute("aria-pressed", "true");
       $("creator").elements.ambition.value = c.textContent;
+      syncChips();
     };
   });
-  $("more-sparks").onclick = renderChips;
+  $("more-sparks").onclick = () => {
+    renderChips();
+    syncChips();
+  };
 }
+renderPresets();
 renderChips();
+$("creator").elements.ambition.addEventListener("input", syncChips);
+$("clear-form").onclick = () => {
+  for (const k of FIELDS) $("creator").elements[k].value = "";
+  syncChips();
+  $("creator").elements.name.focus();
+};
+let creatorFilledFor = null; // the slot we've pre-filled the form for
 
 $("creator").onsubmit = (e) => {
   e.preventDefault();
   if (busy) return;
   const f = Object.fromEntries(new FormData($("creator")));
-  if (!f.name.trim()) {
-    $("creator").elements.name.value = "";
-    $("creator").elements.name.focus();
-    return;
-  }
-  const parts = [`My name is ${f.name.trim()}${f.pronouns.trim() ? ` (${f.pronouns.trim()})` : ""}.`];
-  if (f.before.trim()) parts.push(`Before the missing days I was ${f.before.trim().replace(/\.$/, "")}.`);
-  if (f.vice.trim()) parts.push(`My vice: ${f.vice.trim().replace(/\.$/, "")}.`);
-  if (f.dear.trim()) parts.push(`I'd die for ${f.dear.trim().replace(/\.$/, "")}.`);
-  parts.push(f.ambition.trim() ? `What I want now: ${f.ambition.trim().replace(/\.$/, "")}.` : "I don't know yet what I want. I'll find out.");
-  parts.push("That's who I am. Let's begin.");
+  // anything left blank is filled in, so Wake up always works
+  const fill = randomPerson();
+  for (const k of FIELDS) if (!String(f[k] ?? "").trim()) f[k] = fill[k];
+  fillForm(f);
+  const t = (k) => String(f[k]).trim().replace(/\.$/, "");
+  const parts = [
+    `My name is ${t("name")} (${t("pronouns")}).`,
+    `Before the missing days I was ${t("before")}.`,
+    `My vice: ${t("vice")}.`,
+    `I'd die for ${t("dear")}.`,
+    `What I want now: ${t("ambition")}.`,
+    "That's who I am. Let's begin.",
+  ];
   turn({ text: parts.join(" ") });
 };
+/** The form is for the first answer only: once the player has answered (form or free text), the clinic conversation takes over. */
+function showCreator(creating) {
+  const answered = !!$("story").querySelector(".entry.player:not(.unsent)");
+  $("creator").hidden = !creating || answered;
+  if (creating && !answered && creatorFilledFor !== currentSlot) {
+    creatorFilledFor = currentSlot;
+    const f = $("creator").elements;
+    if (FIELDS.every((k) => !f[k].value.trim())) fillForm(pick(PRESETS));
+  }
+}
 
 // ---------- render HUD ----------
 const phrase = (v, words) => words[Math.max(0, Math.min(words.length - 1, v))];
@@ -302,11 +381,11 @@ function render(s) {
   state = s;
   const p = s.player;
   const creating = s.mode === "creation";
-  $("creator").hidden = !creating;
+  showCreator(creating);
   const banner = $("mode-banner");
   banner.hidden = !(creating || s.mode === "combat" || s.mode === "dead" || s.mode === "dialogue" || s.mode === "scene");
   banner.textContent = creating
-    ? "Character creation: tell the clinic who you are (the form above), or just type"
+    ? ($("creator").hidden ? "Character creation: answer the clinic below" : "Character creation: tell the clinic who you are (the form above), or just type")
     : s.mode === "combat"
       ? "Fight: describe what you do; every round counts"
       : s.mode === "dead"
