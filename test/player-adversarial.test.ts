@@ -948,3 +948,10 @@ test("unrequested moves are refused by the engine, not just corrected afterwards
   await new DungeonMaster(g.world, g.state, f2.client, async () => null, null, false).turn("I refuse to leave and shout at the orderlies.", hooks);
   assert.notEqual(g.state.player.location, start, "a forced move is allowed and shown");
 });
+
+test("violence is flagged for a roll; ordinary words that contain 'hit' are not", () => {
+  const g = setup();
+  assert.match(actionNotes("I punch the nearest stranger in the face.", g.state).join("\n"), /VIOLENCE: an attack is never an automatic hit/);
+  assert.doesNotMatch(actionNotes("I ask Wen what the shift pays.", g.state).join("\n"), /VIOLENCE/);
+  assert.doesNotMatch(actionNotes("I refuse to hit him.", g.state).join("\n"), /VIOLENCE/);
+});

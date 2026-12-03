@@ -191,6 +191,9 @@ export function actionNotes(input: string, state: GameState, world?: World): str
   if (/\b(remember|recall|what did i (say|tell)|what did (she|he|they|you) (say|tell)|who (was|were) the (first|last)|who did i (speak|talk|meet)|first person i|did i (tell|say|mention)|what was (my|the|her|his|their) name|who (told|said)|when did i|what (time|day) (is|was) it|earlier you said|you said earlier)\b/i.test(input)) {
     out.push("MEMORY PROBE: answer ONLY from <chronicle>, <recent_exchanges>, <canon> and the NPC's ## Memory. Attribute each remembered line to whoever actually said it. If it isn't there, the NPC doesn't remember it or says the player never said it: never invent a past conversation.");
   }
+  if (/\b(punch|punches|hit|stab|shoot|kick|attack|strike|slap|headbutt|tackle|choke|strangle|swing at|lunge at|shove|bite)\b/i.test(input) && !/\b(don't|do not|refuse to|almost|want to)\b/i.test(input)) {
+    out.push("VIOLENCE: an attack is never an automatic hit. Send START_COMBAT (or roll() the attack against the target's defence) and narrate the rolled result; the target, bystanders and civic Minds react.");
+  }
   return out;
 }
 

@@ -109,7 +109,7 @@ export function clip(v: unknown, max = 200): string {
 }
 
 /** Minimum game time per turn, so the world never freezes in long scenes. */
-export const MIN_MINUTES_PER_TURN = 12;
+export const MIN_MINUTES_PER_TURN = 5; // a beat of talk; longer beats call advance() themselves
 
 /**
  * Called after each DM turn: ensure time moves, give one faction a nudge
