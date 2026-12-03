@@ -35,6 +35,7 @@ function sealed<T>(fn: () => T): T {
 /** Defense in depth, and a clear error for the model: reflective escape hatches are never needed by game code. */
 const FORBIDDEN_CODE = /\b(__proto__|prepareStackTrace|captureStackTrace|getPrototypeOf|setPrototypeOf|__defineGetter__|__lookupGetter__)\b|\bprocess\s*\.|\brequire\s*\(|\bimport\s*\(/;
 import { addEvent, passTime } from "./director.js";
+import { sameAs, tagCanonPerson } from "./people.js";
 import { transition, type GameEvent } from "./machine.js";
 import { COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve, writeCareerDoc } from "./planner.js";
@@ -135,7 +136,15 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     grep: (pattern: string, opts?: { dir?: string; ignoreCase?: boolean; max?: number }) => world.grep(pattern, opts),
     search: (query: string, opts?: { type?: string; dir?: string; limit?: number }) => world.search(query, opts),
     links: (path: string) => world.links(path),
-    write: (path: string, markdown: string) => world.write(path, markdown),
+    write: (path: string, markdown: string) => {
+      const key = world.canon(path);
+      // one person, one document: "npcs/the-carer.md" for someone who is already npcs/odette-pell.md is refused
+      if (key.startsWith("npcs/") && !world.exists(key) && !/^distinct_from:/m.test(String(markdown))) {
+        const dup = sameAs(state, world, key, String(markdown ?? ""));
+        if (dup) throw new Error(`write: ${key} looks like ${dup.id} (${dup.name}, "${dup.descriptor}"), who already has a document. Patch that one instead. If this really is someone else, give them their own name and add "distinct_from: ${dup.id}" to the frontmatter.`);
+      }
+      return world.write(path, markdown);
+    },
     append: (path: string, text: string) => world.append(path, text),
     patch: (path: string, find: string, replace: string) => world.patch(path, find, replace),
 
@@ -442,7 +451,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     note: (text: string) => world.append("journal.md", `- [${clockString(state.clock)}] ${text}`),
     /** Record an established fact the story must keep (a name, who is where, what is lost or broken, a promise). */
     fact: (text: string) => {
-      if (!addCanon(state, String(text ?? ""))) throw new Error("fact(text): give a short sentence");
+      if (!addCanon(state, tagCanonPerson(state, String(text ?? "")))) throw new Error("fact(text): give a short sentence");
       return `canon: ${String(text).slice(0, 120)}`;
     },
     /** Retire a canon fact that stopped being true (the familiar was found, the debt was paid). */

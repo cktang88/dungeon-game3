@@ -4,6 +4,7 @@ name: Odette Pell
 faction: halden-ito
 location: locations/saltgrave/ninefold-clinic.md
 disposition: wary
+descriptor: the night carer
 ---
 # Odette Pell
 Night carer, fifties, tired eyes, a rosary made of old transit tokens. Human, embodied, Charter employee (Charter law requires a human on shift). Speaks softly, ends sentences with "...alright?" when nervous.

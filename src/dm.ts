@@ -22,6 +22,7 @@ import { clockString, dayPhase, repairState, tierOf, type GameState } from "./st
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
+import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, commandText, turnTimeCap, scopeNotes, IMPOSSIBLE_RE, presentNpcs, exitNames, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
@@ -238,6 +239,7 @@ export class DungeonMaster {
     const command: Command = opts.system || creating ? null : parseCommand(playerInput);
     const shownCorrection = this.state.sim.correction ?? null;
     this.state.sim.turnSpent = 0;
+    if (!creating) syncPeople(this.state, this.world);
     this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
     this.turnInfo = {
       pre: null,
@@ -299,6 +301,13 @@ export class DungeonMaster {
       },
     ];
     let narration = "";
+    // names the player hasn't heard are replaced by descriptors as the text streams (src/people.ts)
+    const people = creating ? [] : Object.values(this.state.sim.people ?? {});
+    let shown = "";
+    const gate = new NameGate(people, (out) => {
+      shown += out;
+      hooks.onText(out);
+    });
     let retries = 0;
     let budgetNoted = false;
     let nudged = false;
@@ -323,6 +332,8 @@ export class DungeonMaster {
         messages,
       });
       let text = "";
+      shown = "";
+      gate.beginStep();
       stream.on("text", (d) => {
         // Prose written before a tool call is superseded by the final narration: the player sees one answer, not two.
         if (!text && narration.trim()) {
@@ -330,12 +341,13 @@ export class DungeonMaster {
           narration = "";
         }
         text += d;
-        hooks.onText(d);
+        gate.push(d);
       });
 
       let message: Anthropic.Message;
       try {
         message = await stream.finalMessage();
+        gate.flush();
         retries = 0;
       } catch (err) {
         // Retry: unparseable tool input, dropped connections, and errors that
@@ -349,12 +361,13 @@ export class DungeonMaster {
           (err.status !== undefined && err.status >= 500);
         if (!retryable || retries++ >= 2) throw err;
         if (text) hooks.onReset?.();
+        gate.reset();
         step--;
         continue;
       }
 
       if (message.stop_reason === "refusal") {
-        narration += text;
+        narration += shown;
         if (!narration.trim()) narration = "(The scene blurs. The DM won't run that; try something else.)";
         break;
       }
@@ -364,11 +377,12 @@ export class DungeonMaster {
         // A tool call cut off mid-input: never run it. Retry the step.
         if (retries++ >= 2) throw new Error("DM output hit max_tokens mid tool call");
         if (text) hooks.onReset?.();
+        gate.reset();
         step--;
         continue;
       }
       // Everything the player saw is part of the narration (and of the DM's memory).
-      narration += text;
+      narration += shown;
       if (toolUses.length === 0) {
         if (!narration.trim() && !nudged && !lastStep) {
           // Ended without narrating: ask once for the narration.
@@ -382,7 +396,7 @@ export class DungeonMaster {
         }
         break;
       }
-      if (text) narration += "\n\n";
+      if (shown) narration += "\n\n";
 
       messages.push({ role: "assistant", content: message.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
@@ -403,6 +417,8 @@ export class DungeonMaster {
         results.push({ type: "tool_result", tool_use_id: tu.id, is_error: !res.ok, content: res.output });
       }
       messages.push({ role: "user", content: results });
+      // the code may have written or renamed people: gate their names from the next step on
+      if (!creating) gate.setPeople(Object.values(syncPeople(this.state, this.world)));
     }
 
     const finalText = narration.trim();
@@ -410,6 +426,11 @@ export class DungeonMaster {
     if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
     const locked = this.state.sim.moveLock === true;
     this.state.sim.moveLock = undefined;
+    if (!creating) {
+      afterNarration(this.state, finalText, gate.learned, command ? "" : playerInput);
+      const named = opts.system ? [] : inventedNames(finalText, this.state, this.world);
+      if (named.length) this.state.sim.correction = [this.state.sim.correction, `The narration named ${named.map((n) => `"${n}"`).join(", ")} outside dialogue though nobody had introduced them. Strangers stay descriptions ("a broad man in a linesman's jacket") until they give a name aloud; if this person matters, write their npcs/ document with a descriptor: field.`].filter(Boolean).join(" ").slice(0, 1200);
+    }
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     this.lastElapsed = elapsed;

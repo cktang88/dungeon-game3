@@ -4,6 +4,8 @@ name: Auntie Wen
 faction: slow-kitchens
 location: locations/saltgrave/auntie-wen-kitchen.md
 disposition: friendly
+descriptor: the tiny old cook with the cleaver
+knows_player: a regular customer at her counter (always orders the extra egg); she has never employed them
 ---
 # Auntie Wen
 Tiny, ferocious, seventy, a cleaver she uses for punctuation. Calls everyone "skinny." Knows the player as a regular ("you always order the extra egg"). At war with the Bright Bowl across the street; losing slowly, cheerfully.

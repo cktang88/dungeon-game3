@@ -1,0 +1,380 @@
+/**
+ * People: the engine's registry of every documented NPC, and what the PLAYER
+ * knows about each of them.
+ *
+ * The world documents (npcs/*.md) hold the truth: a person's real name, where
+ * they are, whether they're alive. The registry adds the player's side, which
+ * the model kept getting wrong:
+ *
+ *  - known:   has the player heard this name on the page? Until they have, the
+ *             narrator may only use the person's descriptor ("the night carer").
+ *             Enforced as the text streams (NameGate), not just asked for.
+ *  - met:     has this person met the player on-screen (or in their backstory,
+ *             `knows_player:` in the document)? Stops "Oh, it's you, extra egg"
+ *             one turn and "never seen you" the next.
+ *  - one person, one entry: a second document for someone who already has one
+ *             is refused at write time (sameAs), and canon lines about "an
+ *             unnamed woman" are tied to the documented person they describe.
+ */
+import type { GameState } from "./state.js";
+import type { World } from "./world.js";
+
+export interface Person {
+  /** the NPC document, e.g. npcs/odette-pell.md */
+  id: string;
+  name: string;
+  /** how the player sees them before they know the name ("the night carer") */
+  descriptor: string;
+  known: boolean;
+  knownTurn?: number;
+  met: boolean;
+  metTurn?: number;
+  /** backstory relationship, from the document's knows_player: field */
+  knowsPlayer?: string;
+  location?: string;
+  dead?: boolean;
+}
+
+const fm = (raw: string, key: string) => {
+  const block = /^---\n([\s\S]*?)\n---/.exec(raw)?.[1] ?? "";
+  const m = new RegExp(`^${key}:\\s*(.*)$`, "m").exec(block);
+  return (m?.[1] ?? "").replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "").trim();
+};
+
+const HONORIFIC = /^(dr|mr|mrs|ms|mx|auntie|aunty|uncle|sister|brother|father|mother|grandma|grandpa|old|captain|chief|saint|madam|sir)\.?$/i;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** How the narrator may refer to someone whose name the player hasn't heard. */
+export function descriptorOf(raw: string): string {
+  const d = fm(raw, "descriptor");
+  if (d) return d.slice(0, 60);
+  const role = fm(raw, "role") || fm(raw, "occupation");
+  if (role) return `the ${role.toLowerCase().replace(/^(the|a|an)\s+/, "").slice(0, 40)}`;
+  // first clause of the description, if it's a short noun phrase ("Pawnbroker.", "Clinic director.")
+  const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/^#.*$/m, "").trim();
+  const clause = /^([^.,;:\n]{2,40})[.,;:]/.exec(body)?.[1]?.trim() ?? "";
+  const words = clause.split(/\s+/);
+  if (clause && words.length <= 4 && !/\b(is|was|has|owns|runs|keeps|works|lives|sells)\b/i.test(clause)) return `the ${clause.toLowerCase()}`;
+  return "the stranger";
+}
+
+/** Every way the name can appear: full, without honorific, honorific + surname, first, last. Longest first. */
+export function nameForms(name: string): string[] {
+  const parts = name.split(/\s+/).filter(Boolean);
+  const bare = parts.filter((w, i) => !(i === 0 && HONORIFIC.test(w)));
+  const hon = parts.length > bare.length ? parts[0] : "";
+  const forms = new Set<string>([name]);
+  if (bare.length) forms.add(bare.join(" "));
+  if (hon && bare.length) forms.add(`${hon} ${bare.at(-1)}`);
+  for (const w of bare) if (w.replace(/[^\p{L}]/gu, "").length >= 3) forms.add(w);
+  return [...forms].filter((f) => f.trim()).sort((a, b) => b.length - a.length);
+}
+
+const namePattern = (forms: string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(${forms.map(esc).join("|")})(?![\\p{L}\\p{N}])`, "gu");
+
+/** Has the player heard this name: in someone's quoted speech in narration, or in their own words? */
+function heard(state: GameState, name: string): boolean {
+  const re = namePattern(nameForms(name).filter((f) => f.split(/\s+/).length > 1 || !HONORIFIC.test(f)));
+  for (const r of state.recent) {
+    if (re.test(r.player)) return true;
+    re.lastIndex = 0;
+    for (const q of quotes(r.dm)) {
+      if (re.test(q)) return true;
+      re.lastIndex = 0;
+    }
+  }
+  return false;
+}
+
+/** The quoted spans of a text ("…" and “…”). */
+export function quotes(text: string): string[] {
+  return text.match(/"[^"]*"|“[^”]*”/g) ?? [];
+}
+
+/** Bring the registry in line with the NPC documents. Keeps what the player knows; picks up new and renamed people. */
+export function syncPeople(state: GameState, world: World): Record<string, Person> {
+  const reg = (state.sim.people ??= {});
+  const seen = new Set<string>();
+  let files: string[] = [];
+  try {
+    files = world.ls("npcs/");
+  } catch {
+    return reg;
+  }
+  for (const id of files) {
+    let raw: string | null = null;
+    try {
+      raw = world.read(id);
+    } catch {
+      continue;
+    }
+    if (!raw) continue;
+    seen.add(id);
+    const name = fm(raw, "name") || /^#\s+(.+)$/m.exec(raw)?.[1]?.trim() || id.replace(/^npcs\/|\.md$/g, "");
+    const knowsPlayer = fm(raw, "knows_player") || undefined;
+    const prev = reg[id];
+    const p: Person = prev ?? { id, name, descriptor: "", known: false, met: false };
+    if (prev && prev.name !== name) p.known = false; // renamed (e.g. "the carer" got a real name): they must say it
+    p.name = name;
+    p.descriptor = descriptorOf(raw);
+    p.knowsPlayer = knowsPlayer;
+    p.location = world.canon(fm(raw, "location") || "") || undefined;
+    p.dead = /^(dead|deceased|gone|destroyed)\b/i.test(fm(raw, "status"));
+    if (knowsPlayer) {
+      p.known = true; // they're in the player's own life: the player knows their name
+      p.met = true;
+    }
+    if (!p.known && heard(state, name)) {
+      p.known = true;
+      p.knownTurn ??= state.turn;
+    }
+    reg[id] = p;
+  }
+  for (const id of Object.keys(reg)) if (!seen.has(id)) delete reg[id];
+  return reg;
+}
+
+/** The people line for the WHERE block: who is here, and exactly what the player knows of each. */
+export function peopleHere(state: GameState, location: string, max = 8): string[] {
+  const out: string[] = [];
+  for (const p of Object.values(state.sim.people ?? {})) {
+    if (p.location !== location || p.dead) continue;
+    const name = p.known ? `${p.name}` : `"${p.descriptor}" (real name ${p.name}, NOT KNOWN to the player: narrate them as "${p.descriptor}" until someone says the name aloud in dialogue)`;
+    const rel = p.knowsPlayer ? `knows the player: ${p.knowsPlayer}` : p.met ? `met the player on-screen at turn ${p.metTurn ?? "?"} (no history before that)` : "has never met the player";
+    out.push(`${name} [${p.id}; ${rel}]`);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Streams narration through, replacing names the player hasn't heard with the
+ * person's descriptor, outside quoted speech. A name said aloud inside quotes
+ * ("I'm Odette," she says) teaches it, and from then on it passes untouched.
+ */
+export class NameGate {
+  private buf = "";
+  private inQuote = false;
+  private tail = ""; // last emitted characters, for sentence-start capitals
+  private hidden: Array<{ p: Person; re: RegExp; forms: string[] }>;
+  learned = new Set<string>();
+  private snap = new Set<string>();
+
+  constructor(people: Person[], private emit: (s: string) => void) {
+    this.hidden = people.filter((p) => !p.known && p.name.trim()).map((p) => {
+      const forms = nameForms(p.name);
+      return { p, re: namePattern(forms), forms };
+    });
+  }
+
+  /** People documents changed mid-turn: gate the new set (what was learned stays learned). */
+  setPeople(people: Person[]): void {
+    this.hidden = people.filter((p) => !p.known && p.name.trim()).map((p) => {
+      const forms = nameForms(p.name);
+      return { p, re: namePattern(forms), forms };
+    });
+  }
+
+  get active(): boolean {
+    return this.hidden.some((h) => !this.learned.has(h.p.id));
+  }
+
+  /** A new model step starts: its text begins outside quotes; remember what was learned before it. */
+  beginStep(): void {
+    this.snap = new Set(this.learned);
+    this.inQuote = false;
+    this.buf = "";
+  }
+
+  /** The step's streamed text was discarded: forget what it taught. */
+  reset(): void {
+    this.learned = new Set(this.snap);
+    this.inQuote = false;
+    this.buf = "";
+    this.tail = "";
+  }
+
+  push(delta: string): void {
+    if (!this.active && !this.buf) {
+      this.out(delta);
+      this.trackQuotes(delta);
+      return;
+    }
+    this.buf += delta;
+    let cut = Math.max(this.buf.lastIndexOf(" "), this.buf.lastIndexOf("\n")) + 1;
+    if (cut <= 0) return;
+    // don't split a multi-word name ("Dr. | Kray", "Odette | Pell") across the cut
+    const head = this.buf.slice(0, cut);
+    for (const h of this.hidden)
+      for (const f of h.forms) {
+        const words = f.split(/\s+/);
+        for (let k = 1; k < words.length; k++) {
+          const prefix = words.slice(0, k).join(" ") + " ";
+          if (head.endsWith(prefix) && /(^|[^\p{L}\p{N}])$/u.test(head.slice(0, head.length - prefix.length))) cut = Math.min(cut, head.length - prefix.length);
+        }
+      }
+    if (cut <= 0) return;
+    const safe = this.buf.slice(0, cut);
+    this.buf = this.buf.slice(cut);
+    this.out(this.process(safe));
+  }
+
+  flush(): void {
+    if (!this.buf) return;
+    const rest = this.buf;
+    this.buf = "";
+    this.out(this.active ? this.process(rest) : rest);
+    if (!this.active) this.trackQuotes(rest);
+  }
+
+  private out(s: string): void {
+    if (!s) return;
+    this.tail = (this.tail + s).slice(-8);
+    this.emit(s);
+  }
+
+  private trackQuotes(s: string): void {
+    for (const ch of s) {
+      if (ch === "“") this.inQuote = true;
+      else if (ch === "”") this.inQuote = false;
+      else if (ch === '"') this.inQuote = !this.inQuote;
+    }
+  }
+
+  private process(seg: string): string {
+    let res = "";
+    let run = "";
+    const flushRun = () => {
+      if (!run) return;
+      if (this.inQuote) {
+        for (const h of this.hidden) {
+          h.re.lastIndex = 0;
+          if (h.re.test(run)) this.learned.add(h.p.id);
+        }
+        res += run;
+      } else res += this.replace(run, res);
+      run = "";
+    };
+    for (const ch of seg) {
+      const isQ = ch === '"' || ch === "“" || ch === "”";
+      if (!isQ) {
+        run += ch;
+        continue;
+      }
+      flushRun();
+      res += ch;
+      if (ch === "“") this.inQuote = true;
+      else if (ch === "”") this.inQuote = false;
+      else this.inQuote = !this.inQuote;
+    }
+    flushRun();
+    return res;
+  }
+
+  private replace(run: string, before: string): string {
+    let text = run;
+    for (const h of this.hidden) {
+      if (this.learned.has(h.p.id)) continue;
+      h.re.lastIndex = 0;
+      text = text.replace(h.re, (m: string, _g, offset: number, whole: string) => {
+        // a name read off a lens tag, a badge or a sign is learned, not leaked
+        const from = Math.max(whole.lastIndexOf(".", offset), whole.lastIndexOf("\n", offset)) + 1;
+        const to = whole.slice(offset).search(/[.!?\n]/);
+        const sentence = whole.slice(from, to < 0 ? undefined : offset + to);
+        if (/\b(lens(es)?|badge|name ?tag|tags? (her|him|them)|tagged|label|nameplate|name plate|lanyard|overlay|reads|introduces|introduced)\b/i.test(sentence)) {
+          this.learned.add(h.p.id);
+          return m;
+        }
+        const prior = (this.tail + before + whole.slice(0, offset)).replace(/\s+$/, "");
+        const start = !prior || /[.!?:\n—]$/.test(prior);
+        const d = h.p.descriptor || "the stranger";
+        return start ? d.charAt(0).toUpperCase() + d.slice(1) : d;
+      });
+    }
+    return text;
+  }
+}
+
+/** One-shot version of the gate (tests, and narration that never streamed). */
+export function gateNames(text: string, people: Person[]): { text: string; learned: string[] } {
+  let out = "";
+  const g = new NameGate(people, (s) => (out += s));
+  g.beginStep();
+  g.push(text);
+  g.flush();
+  return { text: out, learned: [...g.learned] };
+}
+
+/** After a turn: names heard become known; documented people who appeared on the page have now met the player. */
+export function afterNarration(state: GameState, narration: string, learned: Iterable<string>, playerInput: string): void {
+  const reg = state.sim.people ?? {};
+  for (const id of learned) if (reg[id] && !reg[id].known) Object.assign(reg[id], { known: true, knownTurn: state.turn });
+  for (const p of Object.values(reg)) {
+    const re = namePattern(nameForms(p.name));
+    if (!p.known && re.test(playerInput)) Object.assign(p, { known: true, knownTurn: state.turn });
+    re.lastIndex = 0;
+    if (p.met || p.dead || p.location !== state.player.location) continue;
+    const onPage = re.test(narration) || (p.descriptor.length > 6 && narration.toLowerCase().includes(p.descriptor.toLowerCase().replace(/^the /, "")));
+    if (onPage) Object.assign(p, { met: true, metTurn: state.turn });
+  }
+}
+
+/**
+ * Two documents, one person? A new NPC document is the same person as an
+ * existing one when it has no real name of its own ("the carer", "unnamed
+ * woman") and its descriptor or role matches someone already documented at
+ * the same place, or when it repeats an existing person's full name.
+ */
+export function sameAs(state: GameState, world: World, path: string, content: string): Person | null {
+  const reg = syncPeople(state, world);
+  if (reg[path]) return null; // rewriting an existing document is fine
+  const name = fm(content, "name") || /^#\s+(.+)$/m.exec(content)?.[1]?.trim() || "";
+  const loc = world.canon(fm(content, "location") || "") || "";
+  const others = Object.values(reg).filter((p) => p.id !== path && !p.dead);
+  const full = name.toLowerCase().replace(/\s+/g, " ").trim();
+  const byName = others.find((p) => full && p.name.toLowerCase() === full);
+  if (byName) return byName;
+  const anonymous = !name || /^(the|a|an|unnamed|unknown|nameless)\b/i.test(name) || /\bunnamed\b/i.test(name) || name === name.toLowerCase();
+  if (!anonymous) return null;
+  const words = (t: string) => new Set((t.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !["with", "unnamed", "woman", "person", "young", "older", "stranger"].includes(w)));
+  const mine = words(`${name} ${descriptorOf(content)} ${fm(content, "role")} ${fm(content, "occupation")}`);
+  return others.find((p) => (!loc || !p.location || p.location === loc) && [...words(p.descriptor)].some((w) => mine.has(w))) ?? null;
+}
+
+/** Canon lines about a documented person under a description ("an unnamed woman in grey") get tied to them. */
+export function tagCanonPerson(state: GameState, fact: string): string {
+  if (!/\b(unnamed|nameless|unknown|a (woman|man|person|stranger)|an? \w+ (woman|man|person))\b/i.test(fact)) return fact;
+  if (/^\[= /.test(fact)) return fact;
+  const here = state.player.location;
+  const words = (t: string) => (t.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !["with", "unnamed", "woman", "person", "stranger", "night"].includes(w));
+  const lower = fact.toLowerCase();
+  const hit = Object.values(state.sim.people ?? {}).find((p) => !p.dead && (p.location === here || !here) && words(p.descriptor).some((w) => lower.includes(w)));
+  return hit ? `[= ${hit.name}] ${fact}` : fact;
+}
+
+const STARTERS = new Set("the then when while your you she he they her his their its our behind outside inside above below across after before somewhere someone something nobody everyone outside over under near past through there here this that these those what who where why how one two three four five six seven eight nine ten every each some most many few all both neither either nothing no not yes and but for with without from into onto upon at by in on of to as if so yet still even just only maybe perhaps later now today tonight tomorrow yesterday morning evening night day week down up out off back again around beyond against along among between beside besides toward towards within until".split(" "));
+
+/**
+ * Capitalised two-word names the narration introduced outside dialogue that no
+ * document, lore file or earlier dialogue knows: a stranger named by the
+ * narrator ("Your fist catches Teodor Lusk").
+ */
+export function inventedNames(narration: string, state: GameState, world: World): string[] {
+  const outside = narration.replace(/"[^"]*"|“[^”]*”/g, " ");
+  const said = [...state.recent.map((r) => r.player), ...state.recent.flatMap((r) => quotes(r.dm)), state.player.name].join(" ");
+  const out = new Set<string>();
+  for (const m of outside.matchAll(/(?<![\p{L}])([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,}(?:-[A-Z][a-z]+)?)(?![\p{L}])/gmu)) {
+    if (STARTERS.has(m[1].toLowerCase())) continue;
+    const full = `${m[1]} ${m[2]}`;
+    if (said.includes(full) || said.includes(m[2])) continue;
+    let known = false;
+    try {
+      known = world.grep(esc(full), { max: 1 }).length > 0;
+    } catch {
+      known = true; // can't check: don't accuse
+    }
+    if (!known) out.add(full);
+    if (out.size >= 3) break;
+  }
+  return [...out];
+}

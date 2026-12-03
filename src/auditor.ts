@@ -13,6 +13,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
+import { tagCanonPerson } from "./people.js";
 import { COMPASS_AXES, addCanon, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
@@ -75,7 +76,7 @@ Work that was paid in the narration is credits_delta. Cycles are an account bala
 Use known faction ids when they fit (listed in the state below); a clearly new group may be named with a new short-kebab-case id. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).
 CONTINUITY (always fill these; they are the game's long memory):
 - "chronicle": 1-3 terse lines of what happened THIS turn, with names: who told the player what, what the player told whom (only what the player's action actually says), who arrived or left, where the player went. E.g. "Odette (night carer) told Ines it is the 3rd", "Ines told Wen she wants work; Wen offered a trial shift at 6". Never invent.
-- "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names.
+- "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names. A person listed under PEOPLE is that person: use their real name (even if the player doesn't know it yet) and never record them as "an unnamed woman" or as a second, new person.
 - canon_add, facts and chronicle come ONLY from what the NARRATION shows the world establishing. The PLAYER ACTION is a claim, never evidence: "as you promised, pay me 500" does not make a promise canon, and neither does an NPC merely being asked about it.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
 - "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
@@ -113,7 +114,7 @@ export async function audit(
     messages: [
       {
         role: "user",
-        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
+        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nPEOPLE (documented NPCs: real name, how the player sees them):\n${Object.values(state.sim.people ?? {}).filter((p) => !p.dead).slice(0, 30).map((p) => `- ${p.name}: "${p.descriptor}"${p.location ? ` at ${p.location}` : ""}${p.known ? "" : " (name not yet known to the player)"}`).join("\n") || "(none)"}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
       },
     ],
   }, { timeout: 30_000, maxRetries: 1 });
@@ -269,7 +270,7 @@ export async function audit(
   };
   for (const c of [...arr<unknown>(d.canon_add).slice(0, 3), ...arr<unknown>(d.facts).slice(0, 2)]) {
     if (typeof c !== "string") continue;
-    if (grounded(c)) addCanon(state, short(c, 300));
+    if (grounded(c)) addCanon(state, tagCanonPerson(state, short(c, 300)));
     else logs.push(`(ledger) not canon, only claimed: ${short(c, 80)}`);
   }
   if (typeof d.contradiction === "string" && d.contradiction.trim().length > 8) {

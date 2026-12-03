@@ -4,6 +4,8 @@ name: Mara Oyelaran-Sixx
 faction: lantern-compact
 location: locations/saltgrave/lamplight.md
 disposition: wary
+descriptor: the fixer
+knows_player: her side-job partner; she knows them well
 ---
 # Mara Oyelaran-Sixx
 Lantern Compact fixer (a "Saint", as members call themselves). Shaved head, night-eyes grown in so her pupils go wide as coins in the dark, a grown left arm of dark ridged skin she swapped for her own after an accident. Talks fast, swears creatively, never sits with her back to the door.

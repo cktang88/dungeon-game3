@@ -10,6 +10,7 @@
  * added latency): a chronicle of the whole campaign, a canon of facts, where
  * the player is and who is there, and an input guard for adversarial text.
  */
+import { peopleHere } from "./people.js";
 import { addChronicle, type GameState } from "./state.js";
 import type { World } from "./world.js";
 import { frontmatter } from "./world.js";
@@ -254,10 +255,10 @@ export function whereLine(state: GameState, world: World): string {
   const here = state.player.location;
   const since = s.locSince ? ` since turn ${s.locSince}` : "";
   const from = s.prevLoc && s.prevLoc !== here ? `, came from ${locName(world, s.prevLoc)} (${s.prevLoc})` : "";
-  const people = presentNpcs(world, here, 8, state);
+  const people = state.sim.people && Object.keys(state.sim.people).length ? peopleHere(state, here) : presentNpcs(world, here, 8, state);
   return [
     `WHERE: ${locName(world, here)} (${here})${since}${from}. Narrate from HERE: ${from ? "the previous place, its doors, sounds and people are behind the player now unless someone followed on-screen. " : ""}Keep every layout detail you've stated (which way stairs go, what's next door).`,
-    `PEOPLE WHOSE DOCUMENT PUTS THEM HERE: ${people.length ? people.join(", ") : "none"}. Anyone else present arrived on-screen; when an NPC moves, patch their location: line.`,
+    `PEOPLE WHOSE DOCUMENT PUTS THEM HERE: ${people.length ? people.join("; ") : "none"}. Anyone else present arrived on-screen; when an NPC moves, patch their location: line. Each person is ONE person: never describe a documented person as a new stranger, and never give a stranger a name the page hasn't heard. How well someone knows the player is exactly as stated: nobody "remembers" the player from before unless it says so.`,
   ].join("\n");
 }
 

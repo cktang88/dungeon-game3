@@ -209,6 +209,8 @@ export interface Sim {
   turnSpent?: number;
   /** Most minutes this turn's action may cover (from what the player asked for); unset = TURN_TIME_BUDGET. */
   turnCap?: number;
+  /** Every documented NPC and what the player knows of them (src/people.ts). */
+  people?: Record<string, import("./people.js").Person>;
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
   moveLock?: boolean;
   /** This turn's dice stream (seed + position); see diceStream(). */
@@ -611,6 +613,18 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
   if (typeof s.moveLock !== "boolean") delete s.moveLock;
+  if (!isObj(s.people)) delete s.people;
+  else
+    for (const [id, p] of Object.entries(s.people as Record<string, any>)) {
+      if (!isObj(p) || typeof p.name !== "string") {
+        delete (s.people as Record<string, unknown>)[id];
+        continue;
+      }
+      p.id = id;
+      p.descriptor = typeof p.descriptor === "string" ? p.descriptor : "the stranger";
+      p.known = p.known === true;
+      p.met = p.met === true;
+    }
   if (s.turnCap != null) s.turnCap = Math.max(0, fin(s.turnCap, 0));
   s.dice = isObj(s.dice) ? { seed: Math.round(fin(s.dice.seed, 1)) >>> 0, n: Math.max(0, Math.round(fin(s.dice.n, 0))) } : undefined;
   if (!s.dice) delete s.dice;

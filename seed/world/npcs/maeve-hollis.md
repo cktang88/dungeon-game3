@@ -3,6 +3,7 @@ type: npc
 name: Maeve Hollis
 location: locations/saltgrave/hollis-yard.md
 disposition: wary
+descriptor: the laundry owner
 ---
 # Maeve Hollis
 Owns the Hollis laundry and runs the Yard. Forty, broken nose set crooked on purpose, hands raw from the presses. Fought in the Yard herself for ten years, unbeaten until she wasn't.

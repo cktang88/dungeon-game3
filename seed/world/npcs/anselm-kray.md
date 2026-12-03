@@ -4,6 +4,7 @@ name: Dr. Anselm Kray
 faction: halden-ito
 location: locations/saltgrave/ninefold-clinic.md
 disposition: neutral
+descriptor: the clinic director
 ---
 # Dr. Anselm Kray
 Clinic director. Silver temples, perfect teeth, a voice like a meditation app. Wears a slightly too-young body he had resleeved into last year. Calls everyone "friend."
