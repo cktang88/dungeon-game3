@@ -131,7 +131,7 @@ async function main() {
       ["/sheet", /"name": "Vesna/i],
       ["/inv", /×|pockets empty/],
       ["/clues", /self-message|nothing yet/],
-      ["/where", /type: location/],
+      ["/where", /^(?![\s\S]*(type: location|## Secrets|clue `))[\s\S]*\w{4,}/],
     ] as const) {
       cli.send(cmd);
       const o = await cli.waitFor(PROMPT, 5000);
