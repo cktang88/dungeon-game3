@@ -227,10 +227,20 @@ export function voiceLint(narration: string, playerName = ""): string[] {
 const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
 
 /** The per-turn brief injected into the DM's context. */
+/** How many make-something-happen directives the DM gets in one turn. */
+export const MAX_PUSHES = 2;
+
 export function directorBrief(state: GameState, world?: World): string {
   const s = state.sim;
   const p = state.player;
   const out: string[] = [];
+  // Pushes ask the DM to make something happen. They are ranked and capped (at most
+  // MAX_PUSHES a turn), and the ones that need the story to cut, move or skip only
+  // apply on turns where the player asked for that (no TURN SCOPE cap, no STAY PUT):
+  // the player's own action always comes first.
+  const free = s.turnCap == null && !s.moveLock;
+  const pushes: Array<{ rank: number; text: string; needsFree?: boolean }> = [];
+  const push = (rank: number, text: string, needsFree = false) => pushes.push({ rank, text, needsFree });
 
   const pending = s.events.filter((e) => !e.surfaced).slice(-4);
   if (pending.length) {
@@ -266,7 +276,7 @@ export function directorBrief(state: GameState, world?: World): string {
         const idle = state.turn - t.lastTurn;
         if (idle >= 4 && !stalledShown) {
           stalledShown = true;
-          out.push(`  AMBITION STALLED (${idle} turns without progress). This turn, put a concrete step in reach: a trial, a test task, a first job, a paid gig, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
+          push(4, `AMBITION STALLED (${idle} turns without progress). This turn, put a concrete step in reach: a trial, a test task, a first job, a paid gig, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
         }
       }
       if (ambition.length > 2) out.push(`  (+${ambition.length - 2} more personal goals in sim.threads)`);
@@ -308,19 +318,19 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} in ${fmtGap(a.due - now)}: ${clip(a.text, 120)}`).join("; ")}`);
   }
   if (state.mode.kind !== "creation" && (s.offPath ?? 0) >= 4) {
-    out.push(`OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`);
+    push(5, `OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`, true);
   }
   const working = (s.careerTurn ?? 0) > 0 && (s.careerTurn ?? 0) >= state.turn - 2;
   if (s.career && (s.career.history.length === 0 || (s.offPath ?? 0) >= 3) && state.turn >= 4 && state.turn % 3 === 1 && !working && s.career.branches.length) {
     const b = s.career.branches[Math.floor(state.turn / 3) % s.career.branches.length];
-    out.push(`CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays. Try [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}.`);
+    push(6, `CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays. Try [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}.`);
   }
   if (working) {
     out.push("CAREER IN PROGRESS: the player is working toward a rung right now. Don't re-offer a rung they already have or restart the trial. Bring the current test to a verdict: if they met the condition, pay out (hire, pay, promote with grow()/job()) THIS turn. One condition per test; no stacking new ones.");
   }
   const shape = arcShape(`${p.flags.ambition ?? ""} ${p.flags.creation_said ?? ""}`);
   if (state.mode.kind !== "creation" && shape.manifold && state.turn >= 3 && !p.frontier.manifold && p.realm === "physical") {
-    out.push("MANIFOLD AMBITION, NEVER DIVED: their goal lives in the Manifold. This turn, put a dive in reach: a cradle hour (the cradle parlour above the chandlery on Kettle Street, 2 cyc/hour) or the glance-point into locations/manifold/kettle-commons.md, where Builders' Row has starter plots and the job board has building gigs. Building happens there, hands-on.");
+    push(7, "MANIFOLD AMBITION, NEVER DIVED: their goal lives in the Manifold. This turn, put a dive in reach: a cradle hour (the cradle parlour above the chandlery on Kettle Street, 2 cyc/hour) or the glance-point into locations/manifold/kettle-commons.md, where Builders' Row has starter plots and the job board has building gigs. Building happens there, hands-on.");
   }
   if (state.mode.kind !== "creation" && shape.dark && !(shape.turn && p.arc.moments.length >= 4)) {
     out.push("DARK PATH: the player wants a criminal life. Offer real crimes with real marks and real payouts (and real risks). Don't steer them into honest work, don't make every mark sympathetic, don't let crowds veto it: disapproval is heat or reputation, not a closed door. They decide how kind to be.");
@@ -330,10 +340,10 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`GRANTED: they hold "${clip(p.occupation.title, 80)}" at ${clip(p.occupation.employer, 60)} (~${p.occupation.wage}/day). Never re-gate it: nobody treats them as a visitor or applicant for it again unless they're fired on-screen with job(null).`);
   }
   if ((s.gateStall ?? 0) >= 2) {
-    out.push(`PAY OUT NOW: gatekeepers have added ${s.gateStall} conditions in a row without paying out. This turn the player gets what the last test promised (hired, paid, promoted, recorded with job()/grow()/earn()). No new conditions.`);
+    push(1, `PAY OUT NOW: gatekeepers have added ${s.gateStall} conditions in a row without paying out. This turn the player gets what the last test promised (hired, paid, promoted, recorded with job()/grow()/earn()). No new conditions.`);
   }
   if ((s.failStreak ?? 0) >= 2) {
-    out.push(`FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress. The gatekeeper does NOT close the door this turn (no "come back tomorrow", no "trial's off").`);
+    push(2, `FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress. The gatekeeper does NOT close the door this turn (no "come back tomorrow", no "trial's off").`);
   }
   try {
     const names = (world?.ls("npcs/") ?? []).map((f) => f.replace(/^npcs\/|\.md$/g, "").replace(/-/g, " ")).filter((n) => n.length > 2);
@@ -362,9 +372,9 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`FACTIONS WITH NO RUNNING CLOCK (give each a next move with clock({...})): ${shown.join(", ")}`);
   }
   if (s.sceneTurns >= 6) {
-    out.push(`SCENE HAS RUN ${s.sceneTurns} TURNS at ${state.player.location}: END IT THIS TURN. Resolve what's pending (pay, verdict, consequence), then cut: time-skip with advance()/downtime() or move the player somewhere new.`);
+    push(3, `SCENE HAS RUN ${s.sceneTurns} TURNS at ${state.player.location}: END IT THIS TURN. Resolve what's pending (pay, verdict, consequence), then cut: time-skip with advance()/downtime() or move the player somewhere new.`, true);
   } else if (s.sceneTurns >= 4) {
-    out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
+    push(3, `SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`, true);
   }
   const rep = repeatedPhrases(state.recent.slice(-8).map((r) => r.dm), [state.player.name]);
   const lint = state.recent.length ? voiceLint(state.recent.at(-1)!.dm, p.name) : [];
@@ -394,7 +404,7 @@ export function directorBrief(state: GameState, world?: World): string {
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
   else if (s.quiet >= 4 && s.tension < 6 && s.quiet % 3 === 1)
     // every third quiet turn, not every turn: give the DM room to set it up
-    out.push(`PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: ${pull < 3 ? "on the player's own turf (a rival, a boss in a crisis, a customer with a problem, a friend in trouble)" : "a faction acts, a thread advances, a stranger arrives with a problem"}.`);
+    push(8, `PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: ${pull < 3 ? "on the player's own turf (a rival, a boss in a crisis, a customer with a problem, a friend in trouble)" : "a faction acts, a thread advances, a stranger arrives with a problem"}.`);
   else out.push(`PACING: tension ${Math.round(s.tension)}/10.`);
 
   const arcLabel = compassLabel(p.arc);
@@ -403,9 +413,12 @@ export function directorBrief(state: GameState, world?: World): string {
     const lastMoment = s.lastMomentTurn ?? 0;
     if (state.turn >= 6 && state.turn - lastMoment >= 6 && state.turn % 3 === 0) {
       const turnArc = arcShape(`${p.flags.ambition ?? ""} ${p.flags.creation_said ?? ""}`).turn;
-      out.push(`${p.arc.moments.length ? "NO DEFINING CHOICE IN A WHILE" : "NO DEFINING CHOICE YET"}: within their own work, put a real moral choice on the table${turnArc ? " that tests the turn their ambition names (the old life pulls; the new one costs)" : ""} (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; consequences follow either way; don't judge.`);
+      push(9, `${p.arc.moments.length ? "NO DEFINING CHOICE IN A WHILE" : "NO DEFINING CHOICE YET"}: within their own work, put a real moral choice on the table${turnArc ? " that tests the turn their ambition names (the old life pulls; the new one costs)" : ""} (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; consequences follow either way; don't judge.`);
     }
   }
+  const chosen = pushes.filter((x) => free || !x.needsFree).sort((a, b) => a.rank - b.rank).slice(0, MAX_PUSHES);
+  if (chosen.length)
+    out.push(`DIRECTOR'S PRIORITIES (at most ${MAX_PUSHES}; the player's action${free ? "" : ", TURN SCOPE and STAY PUT"} come first: work these in only where they fit what the player did):\n${chosen.map((x) => `- ${x.text}`).join("\n")}`);
   const tier = tierOf(p.renown, s.registry);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);
   return out.join("\n");

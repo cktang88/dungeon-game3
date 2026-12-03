@@ -405,3 +405,27 @@ test("off-path counter: four turns without progress on the goal triggers a steer
   afterTurn(g.state, 30);
   assert.doesNotMatch(directorBrief(g.state), /OFF PATH/);
 });
+
+test("director pushes are capped and never contradict TURN SCOPE / STAY PUT", async () => {
+  const g = setup();
+  const s = g.state.sim;
+  s.threads.push({ id: "ambition", title: "Cook", kind: "path", status: "active", stage: 0, next: "x", beats: [], involves: [], known: true, lastTurn: 0 });
+  Object.assign(s, { offPath: 6, sceneTurns: 7, gateStall: 3, failStreak: 3, quiet: 7, tension: 2 });
+  g.state.turn = 12;
+  // an ordinary beat the player didn't ask to cut: no scene-ending cut, no steer-away, at most two pushes
+  s.turnCap = 45;
+  s.moveLock = true;
+  let b = directorBrief(g.state);
+  assert.doesNotMatch(b, /END IT THIS TURN|SCENE RUNNING LONG|OFF PATH/);
+  const block = /DIRECTOR'S PRIORITIES[^\n]*\n((?:- .*\n?)*)/.exec(b)?.[1] ?? "";
+  assert.ok(block.trim().split("\n").length <= 2, block);
+  assert.match(block, /PAY OUT NOW/);
+  assert.match(b, /TURN SCOPE and STAY PUT come first/);
+  // NEXT / travel / long actions: the cut is allowed (still ranked under paying out)
+  s.turnCap = undefined;
+  s.moveLock = false;
+  s.gateStall = 0;
+  s.failStreak = 0;
+  b = directorBrief(g.state);
+  assert.match(b, /END IT THIS TURN/);
+});
