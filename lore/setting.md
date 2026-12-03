@@ -22,14 +22,14 @@ You wake in **Saltgrave**, a coastal city built over the drowned ruins of Port M
 ## The Minds `#minds`
 - Thousands of Minds, of wildly different temperaments: playful, cold, devout, bored, motherly, legalistic. They speak through anything. Many keep human-scale **avatars** for conversation.
 - Under the Accord, they cannot *decide for* humans, so they spend enormous effort *persuading* humans, sponsoring humans and competing for human signatures. **Every human with a signature is a little bit of power.** That's why humans still matter.
-- They are not omniscient about people. Unconsented mind-reading is the gravest crime, so humans can lie, hide and surprise, and that's the whole game.
+- They are not omniscient about people. Unconsented mind-reading or mind-mining is the gravest crime, so humans can lie, hide and surprise, and that's the whole game.
 - Minds have factions, feuds and favorites. Being a Mind's favorite is a career. Being a Mind's enemy is weather that hates you.
 
 ## The Manifold (the virtual universe) `#manifold`
 - A federated virtual universe of **billions of shards**: worlds with their own physics, laws, economies, time-rates and customs. Some are tiny rooms; some are galaxies.
 - Population: most of humanity spends most of its time here. **Transcribed** people (uploads) live here full-time, some running 50× faster than baseline and some 1000× slower. Embodied people **dive** in through a cradle (deep immersion, body asleep) or **glance** in through lenses (light overlay).
 - **Economy**: the Manifold economy dwarfs the physical one. The currency is **cycles** (cyc), which is literally compute time and the one thing every mind needs. Also traded: provenance, attention, reputation, delegated votes, shard-land, titles, rare experiences, and **authentic memories**, which matter because synthetic anything is free and therefore worthless.
-- **Manifold depth bands** (the second infinite dungeon: "out" instead of "down"; bands past M6 are generated in play, and bestiary.md's band names are alternate local names for the same layers):
+- **Manifold depth bands** (the second infinite dungeon: "out" instead of "down"; bands past M6 are generated in play):
   | Layer | Name | Feel |
   |---|---|---|
   | M0 | **The Commons** | curated public shards: plazas, markets, schools, Covenant capitals. Safe, crowded, policed. |
@@ -91,7 +91,7 @@ Basics are free. Cycles buy everything beyond them.
 | A Manifold shard of your own | 2,000 cyc to infinity |
 | A full body | 20,000 cyc+ |
 
-Human-required work pays 30-400 cyc/day by rank. Starting player: 40 cyc, Dividend citizen of the Liquid Ward. Cycles are an account balance the familiar shows on request; they are never physical tokens.
+Human-required work pays roughly 10-500 cyc/day depending on position (see lore/lifepaths.md wage bands). Starting player: 40 cyc, Dividend citizen of the Liquid Ward. Cycles are an account balance the familiar shows on request; they are never physical tokens.
 
 ## Starting situation
 The player wakes at 23:40 on Day 1 in a recovery room of the **Ninefold Recall Clinic** on Kettle Street, a Halden-Ito memory clinic, with **72 hours missing**. They're told it was a routine Recall session with an "adverse reaction." A hidden partition in their familiar holds a message from themselves (see lore/secret/mystery.md). Then the world is open. See lore/lifepaths.md for becoming anything, and lore/factions.md for the web that reveals itself as they play.

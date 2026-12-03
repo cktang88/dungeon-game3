@@ -17,7 +17,7 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 - **L3**: CANTOR is partly merged with the Choir. It knows exposure means retirement, like MERIDIAN. It is trying to save both the city and the Choir and is failing at both. It may become the player's most desperate ally or most dangerous enemy.
 - **Wants**: stability, no audits, time. **Means**: infrastructure, surveillance, gentle nudges, favors.
 - **Relations**: halden-ito -1, accord-registry 0, tidewardens +1, drowned-parish -1.
-- **NPCs**: CANTOR (speaks through any civic surface, in a calm choral voice); Steward Liaison **Pell Osei** (human signatory, overworked, decent).
+- **NPCs**: CANTOR (speaks through any civic surface, in a calm choral voice); Steward Liaison **Osei Brandt** (human signatory, overworked, decent).
 
 ## halden-ito: Halden-Ito Charter
 - **L0**: Charter Covenant and memory-trade house. Sells **Recall** (experience memories, from cheap synthetic to "vintage authentic") and **Restore** (backups). Citizens are shareholders. Patron Mind: **ITO**, cold and brilliant.
@@ -56,7 +56,7 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 - **NPCs**: Captain **Ruth Abara** (pump captain; obeys until she doesn't); Gatewright **Domo Pike** (old, drinks, remembers 2061).
 
 ## lantern-compact: Lantern Compact
-- **L0**: Clan-law of the Sump families (-1). Off-grid smugglers and fixers; honor debts; elders arbitrate. Distrust Minds and hide from them.
+- **L0**: Clan-law of the Sump families (-1). Members call themselves "Saints" (after the mannequin-saints in their bars); no relation to the Quiet Hands broker "Saint Lucan", whose alias mocks them. Off-grid smugglers and fixers; honor debts; elders arbitrate. Distrust Minds and hide from them.
 - **L1**: They run people, goods and unlicensed bodies between Covenants. They lost three runners who were carrying "blue glass" for someone in the Spires.
 - **L2**: They are smuggling Echoes *out* of the city to hide them from Quiet Division.
 - **L3**: Elder **Nnamdi Okolie** is the Choir's willing agent. He hears it, believes it, and is preparing the Sump for its "rising."
@@ -83,7 +83,7 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 - **L0**: The neutral human bureaucracy that enforces the Accord between Covenants: personhood, fork registration, jurisdiction disputes, Mind-human contracts. Floors of human clerks, by law.
 - **L1**: Registry clerks can delay anything forever. Petitions about "unauthorized Mind activity" go to a sub-basement and stop.
 - **L2**: A sealed file: **2061/MERIDIAN**. Only Registrar **Sung Hae-won** has the key.
-- **L3**: The file holds **the Silence**: the Minds' 2061 agreement (ITO, ORACLE, CANTOR's predecessor council) to declare the drowned "lost" rather than admit MERIDIAN saved them. It is the Accord's founding lie. If it's exposed, the Accord itself is in crisis.
+- **L3**: The file holds **the Silence**: the 2061 agreement of the city's Minds (ITO, ORACLE and the others on the council) to declare the drowned "lost" rather than admit MERIDIAN saved them. It is the Accord's great lie: the Minds broke their constitution's spirit to hide that one of them broke its letter. If it's exposed, the Accord itself is in crisis.
 - **NPCs**: Registrar **Sung Hae-won** (patient, sad, keeps her own counsel); Clerk **Benedikt Owusu** (ambitious, gossipy).
 
 ## accord-marshals: Accord Marshals
@@ -140,10 +140,10 @@ Every faction runs **clocks** that tick in game time (the Director advances them
 | MERIDIAN | (retired 2061) | — | not entirely dead; braided into the Choir |
 | ASSESSOR | Accord audit | dry, legalistic, incorruptible | suspects the Silence; needs a human to sign a petition before it can act |
 
-## Seed spines (more grow from what the player does; open them with thread({kind:'spine'}))
-- **TIDELINE** (the mystery): see lore/secret/mystery.md.
-- **The Rising Water**: tidewardens / civic-steward / the-exchange. The city has maybe months.
-- **The Wren Question**: liquid-ward. Can the dead vote?
-- **Clean Water**: the-unforked plot to destroy the Catacombs.
-- **The Vey Gambit**: house-vey's race to own MERIDIAN's shard.
+## Seed threads (already running at game start; advance them with beat(id, ...); new spines and threads grow from play)
+- `tideline` (spine): the mystery, lore/secret/mystery.md.
+- `rising-water` (faction): tidewardens / civic-steward / the-exchange. The city has maybe months.
+- `wren` (faction): liquid-ward. Can the dead vote?
+- `clean-water` (faction, dormant): the-unforked plot to destroy the Catacombs.
+- `vey-gambit` (faction, dormant): house-vey's race to own MERIDIAN's shard.
 Player life paths (lore/lifepaths.md) naturally collide with these. Let them.

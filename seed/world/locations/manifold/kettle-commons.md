@@ -2,7 +2,7 @@
 type: location
 name: Kettle Commons (Manifold)
 realm: manifold
-layer: M0
+depth: M0
 faction: liquid-ward
 exits: [locations/saltgrave/kettle-street.md]
 tags: [manifold, commons, doorway, market, liquid-ward]

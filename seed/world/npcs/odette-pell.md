@@ -14,6 +14,6 @@ Night carer, fifties, tired eyes, a rosary made of old tide-tokens. Human, embod
 ## Secrets
 - She was on shift when QD brought the player in unconscious. She's seen four "wipes" this week.
 ## Knows
-- `nurse-pell` (if treated kindly / reassured / bribed 50¢+): "You weren't the first this week."
+- `nurse-pell` (if treated kindly / reassured / bribed 50 cyc+): "You weren't the first this week."
 - `clinic-records` (if pushed hard): the 03:10 intake and "QD" escorts.
 ## Memory

@@ -42,6 +42,8 @@ These words grew out of 2020s internet, office, legal, finance and game talk. No
 | **sunk** | Port Meridian | from or about the drowned city; also "lost for good" | "That's sunk money." |
 | **heat** (kept from old usage) | | attention from a jurisdiction's law | "I've got Steward heat." |
 
+> Slang only: "thread" and "clock" in NPC speech never mean the thread()/clock() functions; forking is narrated, not a thread() call.
+
 Coining new words: clip (provenance → prov), noun-to-verb (thread, delegate), borrow a legal or version-control term (trunk, rejoin, queue), or invert an old word (flat). Save coined words to state.
 
 ---
@@ -139,7 +141,7 @@ Rules of thumb:
 - **Improvised = 1-3 uses** unless reinforced.
 - **Patterns** (blueprints, code) turn improvised into reliable gear; they're exploration rewards.
 - **Reward creativity:** novel combos get a bonus effect.
-- **Consistency:** once a recipe works, it always works (add to `known_recipes[]`).
+- **Consistency:** once a recipe works, it always works (add to the codex (learn(topic, text))).
 - **Costs:** time (clock tick), cycles, noise or attention, and sometimes a ledger trail.
 - **Hand-made bonus:** something made by hand with provenance is worth 10-100× its fabbed equivalent.
 - **Mind approval is a conversation**, not a roll: the Mind asks *why*, and the player's answer matters.
@@ -228,7 +230,7 @@ Rules of thumb:
 11. A sports shard with altered physics: low gravity, three-dimensional fields.
 12. An animal shard where uplifted octopuses run a government.
 13. A fork-lineage's ancestral home: a thousand versions of one person.
-14. A choir-shard where merged minds sing as one.
+14. A braid-shard where merged minds sing as one.
 15. A school shard designed for children's tutor-familiars.
 16. An abandoned shard: physics still running, nobody home.
 17. A Mind's guest house (tidy, enormous, unsettling).
@@ -335,14 +337,14 @@ Each is half-true.
 
 Saltgrave is multicultural and partly post-human. Mix freely. Names reflect Covenant, lineage and choice.
 
-**Given names** (global mix): Ama, Bilal, Chiara, Dao, Emeka, Freya, Gaurav, Hana, Ilse, Joaquín, Kemal, Leilani, Mirela, Ngozi, Oskar, Pita, Qiu, Rahel, Santiago, Tove, Uche, Valentina, Wen, Xochitl, Yusuf, Zainab, Aiko, Benedikt, Catalina, Dmitri, Esi, Farhan, Ginevra, Haruto.
+**Given names** (global mix): Ama, Bilal, Chiara, Dao, Emeka, Freya, Gaurav, Hana, Inès, Joaquín, Kemal, Leilani, Mirela, Ngozi, Oskar, Pita, Qiu, Rahel, Santiago, Tove, Uche, Valentina, Wei, Xochitl, Yusuf, Zainab, Aiko, Bastian, Catalina, Dmitri, Esi, Farhan, Ginevra, Haruto.
 
-**Surnames**: Adeyemi, Bergström, Castillo-Wu, Dlamini, Esposito, Farouk, Gallagher, Hoang, Iyer, Jansen, Kowalczyk, Lindqvist, Mbeki, Nakamura, Okonkwo, Petrov, Quispe, Rahman, Sato-Mendes, Tran, Uzoma, Vasquez, Whitlock, Xu, Yilmaz, Zhou.
+**Surnames**: Adeyemi, Bergström, Castillo-Wu, Dlamini, Esposito, Farouk, Gallagher, Hoang, Iyer, Jansen, Kaminski, Lindqvist, Mabuza, Nakamura, Okonkwo, Petrov, Quispe, Rahman, Sato-Mendes, Tran, Uzoma, Vasquez, Whitlock, Xu, Yilmaz, Zhou.
 
 **Post-human naming patterns**:
-- Fork suffix: `Name·N` (Rahel·4) or `Name-of-[when/where]` (Wen-of-Tuesday, Oskar-of-the-Breach).
+- Fork suffix: `Name·N` (Rahel·4) or `Name-of-[when/where]` (Wei-of-Tuesday, Oskar-of-the-Breach).
 - Lineage names: `[Original] lineage, branch [N]` → "Adeyemi-17".
-- Merge names: blends of both originals (Ilse + Dao → "Ilsedao"), or a new chosen word ("Tidewell").
+- Merge names: blends of both originals (Inès + Dao → "Inèsdao"), or a new chosen word ("Tidewell").
 - Chosen surnames at 12: often virtues, places, or drowned relatives (Harbor, Kestrel, Meridian, Patience).
 - Slow-timers: often keep 2060s-era names (Brayden, Nevaeh, Kai).
 - Uplifted animals: given by humans (Pickle, Senator) or self-chosen (Seven Arms Listening, Glints-Twice).

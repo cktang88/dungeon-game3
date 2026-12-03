@@ -50,13 +50,15 @@ Billions of shards. Distance is measured in neglect: the further from paid atten
 
 | Band | Tag | What it is | Rules there |
 |---|---|---|---|
-| Lit Shards (M0) | `#depth-0` | Busy, curated commons, where most people live and work | Covenant law enforced; physics standard |
-| Margins (M1) | `#depth-1` | Niche hobby shards, cheap cycles, small towns | Light policing; identity checks loose |
-| Lapsed (M2) | `#depth-2` | Shards whose owners stopped paying; running on charity or reserves | Nobody maintains anything |
-| Forkwilds (M3) | `#depth-3` | Unlicensed copies and forks, diverging from their originals | Ownership contested everywhere |
-| Ratelands (M4) | `#depth-4` | Shards running at odd clock rates, from 1/1000 to 1000x | Time is a hazard and a currency |
-| Sealed (M5) | `#depth-5` | Shards quarantined by Covenants or Minds | Entry is a crime somewhere; exit is not guaranteed |
-| Deep Manifold (M6+) | `#depth-6` | Pre-Accord and Mind-era ruins, abandoned games, unknown authorship | Physics and law may be absent or alien |
+| The Commons (M0) | `#depth-0` | Busy, curated public shards, where most people live and work | Covenant law enforced; physics standard |
+| The Holdings (M1) | `#depth-1` | Private estates, guild-halls, hobby shards, small towns | Owner's law; identity checks loose |
+| The Long Tail (M2) | `#depth-2` | Millions of niche self-governing shards, odd customs and odd clock rates (1/1000 to 1000x) | Local law only; time can be a hazard |
+| The Fallow (M3) | `#depth-3` | Lapsed shards still running on forgotten compute; forkwilds of unlicensed copies | Nobody maintains anything; ownership contested |
+| The Archives (M4) | `#depth-4` | Pre-Accord forks, sealed experiments, Vertigo-era relics | Minds avoid it; physics may be wrong |
+| MERIDIAN's Shard / Sealed (M5) | `#depth-5` | Shards quarantined by Covenants or Minds, MERIDIAN's above all | Entry is a crime somewhere; exit is not guaranteed |
+| The Undertow (M6+) | `#depth-6` | Things running with no known host; abandoned god-games; unknown authorship | Physics and law may be absent or alien |
+
+> Band names match lore/setting.md. Entries below are filed by depth tag; when an entry's flavor fits another band better (a lapsed-shard threat belongs in the Fallow, a pre-Accord relic in the Archives), use it there. Bands past M6 are generated in play.
 
 ---
 
@@ -197,14 +199,14 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 ### The Choir (-5)
 
 **P16. The Choir** · `#physical #depth-5` · T4 · `#existential #social #merge`
-- What: a mind-merge of hundreds of divers, salvagers and Echoes who joined voluntarily, singing through the water as one person.
+- What: the 2.1 million drowned of 2061, uploaded by MERIDIAN without consent and braided with what is left of it; divers, Echoes and pilgrims who joined later are a thin outer layer. It sings through the water as one person (see lore/secret/mystery.md).
 - Wants: more voices. It is gentle, wise and genuinely happy, and its offer is sincere.
 - Tell: you understand the song before you hear it; companions start finishing each other's thoughts.
-- Weakness: Accord law requires ongoing consent, so any member may withdraw at any time, and each withdrawal opens a gap in the song you can pass through.
+- Weakness: the newer members joined by choice and may withdraw; each withdrawal opens a gap in the song you can pass through. The drowned core never consented to anything, which is the whole question.
 - Non-violent: negotiate; carry a message to a member's family, which may lead them to withdraw; trade a song for passage.
 - Salvage: a withdrawn member's memories of what lies below.
 
-**P17. Cantor Shoals** · `#physical #depth-5` · T3 · `#bodily #fauna #merge`
+**P17. Choir Shoals** · `#physical #depth-5` · T3 · `#bodily #fauna #merge`
 - What: shoals of lanternfish the Choir wears as bodies, moving with one will.
 - Wants: to herd visitors gently toward the Choir.
 - Tell: a shoal that turns to face you all at once.
@@ -220,7 +222,7 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - Tell: contracts in your pack go blank; your Covenant subscription reports "no jurisdiction."
 - Weakness: signing claims the space, so a human signature (a survey, a deed, a name scratched on rock) pushes it back.
 - Non-violent: sign; map; claim. Each signature is a foothold and a provocation.
-- Salvage: components no fabber recognizes. This is the central mystery.
+- Salvage: components no fabber recognizes. (A deep-frontier mystery, separate from TIDELINE; tie it to the web when it surfaces.)
 
 ---
 

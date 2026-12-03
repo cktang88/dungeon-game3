@@ -20,6 +20,6 @@ A small, warm room grown from pale coral-concrete, the walls faintly ridged like
 - npcs/odette-pell.md — night carer, human (Charter law requires a human carer on shift), keeps glancing at the player.
 - npcs/anselm-kray.md — clinic director; in his office until 01:00.
 ## Secrets
-- The player arrived 72 hours ago at 03:10, unconscious, escorted by Quiet Division (`clinic-records`).
+- The player arrived at 03:10 three days ago, unconscious, escorted by Quiet Division; 72 hours of memory were removed (`clinic-records`).
 - Kray's office holds a wipe order countersigned "I.V. / QD" (halden-ito L2).
 ## Log

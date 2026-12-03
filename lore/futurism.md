@@ -154,7 +154,7 @@ Use freely; recombine; invent more in the same spirit. Each line is a seed, not 
 - **Reputation fraud**: rings of fake vouches; "rep-washing" through ancient accounts.
 - **Delegation fraud** in liquid-democracy Covenants: buying, stealing or coercing delegated votes.
 - **Market manipulation** in futarchy Covenants: betting to make bad policy pass, then profiting.
-- **Accord-breaking**: helping a Mind act directly on humans (the gravest crime, punished by every Covenant).
+- **Accord-breaking**: helping a Mind act directly on humans (one of the gravest crimes, punished by every Covenant).
 - **Embodiment crimes**: hijacking a rented body; squatting a sleeper's body.
 - **Authenticity crimes**: passing synthetic art or food as human; impersonating "unrevised".
 - Old crimes persist: theft of rare physical things (wood, wine, heirlooms), smuggling to Covenant-exiles, plain fraud.

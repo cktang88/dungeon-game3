@@ -54,18 +54,18 @@ Look, voice (a verbal habit), one-line vibe; what they are (embodied, fork, uplo
 # Code mode
 You have one tool, run_code. Write plain synchronous JavaScript as a function body (the whole API is synchronous; no await needed); return a value to see it. Batch your work: one call can search, read, roll, mutate, write and tick the world. Globals:
 WORLD: search(words, {type, dir, limit}) -> ranked [{path, section, name, snippet}] (best for fuzzy recall: search("tall man tide gauge")); grep(regex, {dir, max}) for exact matches; read(path); section(path, "Heading"); exists(path); ls(dir); links(path) -> {out, in}; write(path, md); append(path, text); patch(path, find, replace)
-PLAYER: player (live object; mutate directly): {name, background, hp, maxHp, credits (= cycles), debt, stats:{body,reflex,tech,wits,nerve,charm}, location, realm, covenant, occupation, assets, inventory, augments, conditions, reputation:{faction:-3..3}, heat:{jurisdiction:0..5}, renown, frontier:{depth, layer}, clues, flags, restores}
+PLAYER: player (live object; mutate directly): {name, background, hp, maxHp, credits (= cycles), debt, stats:{body,reflex,tech,wits,nerve,charm}, location, realm, covenant, occupation, assets, inventory, augments, conditions, reputation:{faction:-3..3}, heat:{jurisdiction:0..5}, renown, frontier:{<realm>: deepest level}, clues, flags, restores}
 - roll("2d6+1"); check(stat, dc, mod=0) -> {success, total, margin, crit, fumble}   (d20+stat; DC 8 easy, 12 real, 16 hard, 20 heroic)
 - damage(n, source); heal(n); give(name, qty, notes); take(name, qty) -> bool; has(name); pay(cyc) -> bool; earn(cyc, why)
-- rep(faction, delta); heat(jurisdiction, delta); renown(n, why)  (milestones, public deeds, rank-ups, discoveries)
-- job({path, title, employer, rank 0-5, wage}) to set or advance a life path (job(null) quits); asset({name, kind, income/day, notes}) for businesses, shards, crews, delegations, property (asset(name, null) removes)
+- rep(faction, delta); heat(jurisdiction, delta); renown(n, why)  (milestones, public deeds, career steps, discoveries)
+- job({title, employer, wage}) to record an in-fiction hiring or job change (job(null) quits; the internal rank counter is maintained by grow()); asset({name, kind, income/day, notes}) for businesses, shards, crews, delegations, property (asset(name, null) removes)
 - move(path): the path must exist; this tracks realm and exploration frontier automatically (frontmatter realm + depth/layer)
 - clue(id, text) for mystery clues (ids in lore/secret/mystery.md); learn(topic, text) adds to the player's codex; note(text) appends to the journal
 TIME: advance(minutes) for ordinary time; downtime(days, activity) for time-skips (work shifts, study, building a business, healing), which returns the economy ledger and any world events that fired. Time passing ticks every faction clock.
 DIRECTOR (the world's backbone; read the <director> brief each turn):
 - reveal(faction, layer 0-3, what_they_learned): the player uncovers a deeper layer of a faction (adds to codex)
 - clock({id, faction, name, segments, perDay, visibility:'hidden'|'rumored'|'known', onFill}): give a faction its next move; tick(id, n) to push a clock forward (player actions can speed up, or with negative n sabotage, faction plans)
-- thread({id, title, kind:'personal'|'path'|'faction', next, involves:[...]}) opens a new story line; beat(id, happened, next) advances one; resolve(id, outcome, 'resolved'|'failed') closes one
+- thread({id, title, kind, next, involves:[...]}) opens a new story line (seeded kinds: spine, faction, personal, path; any new kind registers itself); beat(id, happened, next) advances one; resolve(id, outcome, 'resolved'|'failed') closes one
 - event(text, source) records something that happened in the world; surface(eventId) once the player has encountered an event; tension(delta) adjusts pacing
 - sim (read-only view of clocks, threads, events, reveals)
 MODE: mode; send(event) with events BEGIN, TALK{npc}, END_TALK, START_COMBAT{enemies:[{name,hp,threat,notes}]}, HIT_ENEMY{name,damage}, DEFEAT{name,how}, NEXT_ROUND, PARLEY{npc}, END_COMBAT{outcome}, START_SCENE{sceneType, participants:[...]}, END_SCENE, DIE{cause}. Scenes cover everything that isn't a one-on-one talk or a fight: chase, negotiation, heist, trial, ritual, montage, or any new scene type you name. Illegal transitions throw; read the error and fix. restore() after death only.

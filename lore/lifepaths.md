@@ -8,18 +8,19 @@
 
 ## 1. How careers work  `#careers` `#branches`
 
-**Positions, not ranks** (record shape below is illustrative). The player has a **position**: a free-form title, an employer or patron (if any), and a daily wage. They also have **2-4 open branches**, which are directions they could grow next, and each branch has one concrete milestone. Nobody climbs a fixed ladder. Titles are whatever the story made them: "Night pot-washer who knows every fence on Kettle Street" is a fine position.
+**Positions, not ranks** (record shape below is illustrative). The player has a **position**: a free-form title, an employer or patron (if any), and a daily wage. They also have a few **open branches** (usually 2-4), which are directions they could grow next, and each branch has one concrete milestone. Nobody climbs a fixed ladder. Titles are whatever the story made them: "Night pot-washer who knows every fence on Kettle Street" is a fine position.
 ```
-position { title: "Line cook, runs banned saffron on the side", patron: "slow-kitchens", wage: 55, seeds: ["line-cook","smuggler"] }
-branch   { label: "Own the pass", milestone: "cook the guild tasting and have a regular ask for you by name", seeds: ["line-cook"], factions: ["slow-kitchens"] }
-branch   { label: "Lantern supplier", milestone: "complete a three-jurisdiction run without the kitchen knowing", seeds: ["smuggler"], factions: ["lantern-compact","accord-marshals"] }
+position { title: "Line cook, runs banned saffron on the side", employer: "slow-kitchens", wage: 55 }
+branch   { direction: "Own the pass", title: "station chef", wage: 80, milestone: "cook the guild tasting and have a regular ask for you by name", fits: "line-cook" }
+branch   { direction: "Lantern supplier", title: "Lantern-side runner", wage: 70, milestone: "complete a three-jurisdiction run without the kitchen knowing", fits: "smuggler" }
 ```
+When a milestone is played, call grow(branchId): it moves the position and triggers a background re-plan. When the player heads somewhere unlisted, call branch({direction, title, milestone, wage, fits}). Seeds and factions are inspiration, not fields.
 
 **Milestones are scenes.** A branch closes when the player *plays* its milestone: a case solved, a dish praised, a dive survived, a vote won. Never "work 30 days". When a milestone lands, update the position (new title, new wage, maybe a new patron), then **re-plan fresh branches from where the player actually is**, not from where a seed said they'd be. Drop branches the player ignored for a long time; the world moved on.
 
 **Follow the player.** Whatever they keep doing *is* their career. If a marshal spends every evening preaching on the seawall, offer a branch that fuses the two ("the cop who preaches") rather than nagging them back to the station. Hybrids are the norm, not the exception: a cook who smuggles, a clerk who forges, a diver who prays, a fork-wrangler running for Ward delegate. At least one branch in each re-plan should be a **hybrid** or a **left turn**, and at least one should deepen what they're already good at.
 
-**Read playstyle.** Watch the last few sessions for signals: *violent, social, sneaky, builder, scholarly, spiritual, entrepreneurial, explorer*. Weight new branches toward the dominant signal and keep one branch for the second signal. See section 3.
+**Read playstyle.** Watch the last few sessions for signals (a seed list; name new ones): *violent, social, sneaky, builder, scholarly, spiritual, entrepreneurial, explorer*. Weight new branches toward the dominant signal and keep one branch for the second signal. See section 3.
 
 **Legality.** Any path can tilt **legal**, **gray** (legal under some Covenants, not others) or **criminal** (illegal under the Accord). Gray is where most of the interesting money is. Let the player slide along this axis through choices, not through picking a "criminal path".
 
@@ -27,14 +28,14 @@ branch   { label: "Lantern supplier", milestone: "complete a three-jurisdiction 
 - *starting out* 10-40 · *trusted* 40-110 · *established, can work alone* 100-200 · *leads others or owns something* 180-350 · *shapes a faction* 300-500 · *city-famous* 450+, mostly paid in assets, favor and signature value.
 Gray and criminal work pays lumpier: big scores, long dry spells, plus heat. Asset income (section 1b) often outgrows wages at the top.
 
-**Every road brushes the web.** Within two or three milestones a career should have put the player in a room with at least two faction ids. Within four or five, it should have surfaced a seam of the TIDELINE thread (Recall clinics, the hum, the drowned levels, the vanished, sealed files, odd Manifold hosts). Each domain below lists its natural seam. Use the Three Clue Rule (lore/design-principles.md).
+**Mystery intersection: every road brushes the web.** Within two or three milestones a career should have put the player in a room with at least two faction ids. Within four or five, it should have surfaced a seam of the TIDELINE thread (Recall clinics, the hum, the drowned levels, the vanished, sealed files, odd Manifold hosts). Each domain below lists its natural seam. Use the Three Clue Rule (lore/design-principles.md).
 
-**Inventing a path on the fly `#new-path`.** The player wants to be a heron-keeper, a rain-tuner or a debt-poet? Build a seed in the same shape as section 2: fantasy line, two ways in near Kettle Street, 3-5 branches, a hybrid, factions, a 2100 twist. Then ask: *when a Mind could do this better, why does a human still get paid?* The answer is always one of signature, presence, provenance, taste or trust. Name one NPC with a faction tie. Save the seed as careers/<slug>.md with write() so it stays consistent.
+**Inventing a path on the fly `#new-path`.** The player wants to be a heron-keeper, a rain-tuner or a debt-poet? Build a seed in the same shape as section 2: fantasy line, two ways in near Kettle Street, 3-5 branches, a hybrid, factions, a 2100 twist. Then ask: *when a Mind could do this better, why does a human still get paid?* The answer is usually one of signature, presence, provenance, taste or trust (or a new reason play discovers). Name one NPC with a faction tie. Save the seed as careers/<slug>.md with write() so it stays consistent.
 
 **Falling is a story too.** Revoked delegations, a guild knife taken back, a cancelled Covenant membership. Re-plan from the wreckage and always leave a way back, at a price.
 
 ### 1a. Downtime and time-skips  `#downtime`
-`downtime(days, activity)`: pay the wage (or the activity's result) per day, roll one complication per 7 days (at least one per skip), and stop early when a complication becomes a scene. Cap a skip at about 30 days unless the player insists; rivals act and clocks tick meanwhile. Downtime can *set up* a milestone but never completes one.
+`downtime(days, activity)` pays the Dividend, wages and asset income and ticks faction clocks; YOU then roll one complication (d20, `#complications`) per 7 days (at least one per skip) and apply it, and stop early when a complication becomes a scene. Cap a skip at about 30 days unless the player insists; rivals act and clocks tick meanwhile. Downtime can *set up* a milestone but never completes one.
 
 | Activity | Per week | Tie-in |
 |---|---|---|
@@ -50,7 +51,7 @@ Gray and criminal work pays lumpier: big scores, long dry spells, plus heat. Ass
 | Build (shard, business, faith, crew) | +1 segment on its progress clock | depends on the path |
 
 ### 1b. Assets and money  `#assets` `#money`
-Income is **wage** (days worked), **asset income** (daily, working or not) and **lumps** (jobs, deals, heists, grants). Each asset's upkeep is 10-30% of its income; skipped upkeep becomes a complication, not a number. Big purchases (a sleeve, an authentic memory, a board seat) are scenes.
+Income is **wage** (days worked), **asset income** (daily, working or not) and **lumps** (jobs, deals, heists, grants). Upkeep (roughly 10-30% of income) is recorded as lower or negative asset income; skipped upkeep becomes a complication. Debt accrues 1%/day interest; each restore() adds 1,500 × restores to debt and wakes the player at Ninefold. Big purchases (a sleeve, an authentic memory, a board seat) are scenes.
 - **Stall** 500-2,000 cyc → 20-60/day; guild dues, three Covenants' inspectors.
 - **Kitchen, clinic or studio** 5,000-20,000 → 80-250; needs a human license-holder present.
 - **Manifold shard** 2,000+ plus rent → 10-500; compute rent, griefers, residents who vote.
@@ -64,19 +65,21 @@ Income is **wage** (days worked), **asset income** (daily, working or not) and *
 - **Renting your signature** pays 50-500 per use and is gray to criminal; every signature leaves a document that can come back.
 
 ### 1c. Heat, reputation, renown  `#heat` `#reputation` `#renown`
-- **Heat 0-5 per jurisdiction** (each Covenant id, plus **Accord**, enforced by accord-marshals): 0 unknown · 1 noticed · 2 watched · 3 warrant · 4 hunted · 5 expelled (Accord 5: sealed-trial summons). Decays 1 per 14 quiet days; a favor, bribe or advocate cuts one level once per case.
+- **Heat 0-5 per jurisdiction** (each Covenant id, plus **Accord**, enforced by accord-marshals): 0 unknown · 1 noticed · 2 watched · 3 warrant · 4 hunted · 5 expelled (Accord 5: sealed-trial summons). Decay is manual: heat(j, -1) per 14 quiet days; a favor, bribe or advocate cuts one level once per case.
 - **Overlap**: one street can sit under three Covenants; crimes are judged by victim's, perpetrator's and place's law, and gaps are exploitable. Lantern law is honor-debt (inherited), Tidewarden law is labor-day fines, Parish law is penance, Exchange law sells you the fine. Civic Steward rarely arrests: at heat 3+ CANTOR's agents politely persuade your friends, landlord and boss to step away.
 - **Accord crimes** (signature theft, unconsented forking or mind-reading, memory theft, influence-laundering, kidnapping-for-signature) go straight to Accord heat.
-- **Standing -3 to +3** with each faction and place (Kettle Street, Pumpline, Glasswater, Registry Hill, the Sump, the Spires, the Breach); a ±2 swing leaks 1 to neighbors within a week. **Provenance score** tracks how far people trust your claims; it multiplies the price of your work, memories and testimony. **Mind regard** is tracked per named Mind.
+- **Standing -3 to +3** with each faction (rep(id, delta)); districts don't carry separate standing, so use the faction that runs them. A ±2 swing leaks 1 to allied factions within a week. **Provenance** (how far people trust your claims; track it in player.flags or NPC memories when it matters) it multiplies the price of your work, memories and testimony. **Mind regard** is tracked per named Mind.
 
 | Renown | Who knows you | Unlocks | Costs |
 |---|---|---|---|
-| 0 Nobody | nobody | anonymity | no credit, no doors |
-| 1 Local | your block | stall credit, a regular table | gossip |
-| 2 Known | district and trade | recruiters, invitations, bigger branches | rivals notice; heat sticks |
-| 3 Notable | the city | faction leaders, a Mind's attention, press | blackmailers, signature thieves |
-| 4 Powerful | Covenants, some Minds | negotiating law, sponsoring others | kidnapping-for-signature, forks impersonating you |
-| 5 Legendary | the Manifold | Minds court you, your memories sell | no privacy; every act is politics |
+| 0+ Nobody | nobody | anonymity | no credit, no doors |
+| 10+ Local | your block | stall credit, a regular table | gossip |
+| 30+ Known | district and trade | recruiters, invitations, bigger branches | rivals notice; heat sticks |
+| 70+ Notable | the city | faction leaders, a Mind's attention, press | blackmailers, signature thieves |
+| 150+ Powerful | Covenants, some Minds | negotiating law, sponsoring others | kidnapping-for-signature, forks impersonating you |
+| 300+ Legendary | the city and the Manifold; you can change what Saltgrave is | Minds court you, your memories sell | no privacy; every act is politics |
+
+Renown thresholds are the engine's (renown(n, why) adds points). Tiers are a seed: past 300 every doubling is a new tier; name it with register('tiers', {id, name, desc, meta:{min}}). The <director> brief shows the current tier.
 
 As renown rises, competing offers arrive in the same week, gifts come with strings (a fork, a better sleeve, a shard), friends ask for money, the press digs into the missing three days, and finally the TIDELINE thread starts coming to the player instead of the other way round.
 

@@ -58,7 +58,7 @@ Source: Justin Alexander, *The Alexandrian* — "Three Clue Rule" and "Node-Base
 
 ### Applying to the under-city mystery
 - Store the mystery as a **revelation list**: R1, R2, R3 … each with ≥3 clue placements spread across *different depth bands and node types*.
-- Track in state: `clues_found[]`, `revelations_reached[]`. A revelation is "reached" when the player *says* the conclusion or acts on it — not when they just see a clue.
+- Track in state: Clues found live in player.clues (clue(id, text)); conclusions are A-E in lore/secret/mystery.md; note reached conclusions in player.flags.
 - When procedurally generating a room/NPC, check: "Is there an unplanted clue for the next unreached revelation? Can this node host it?" Plant opportunistically.
 - Red herrings: allowed but cheap. Never more red herrings than real clues for the current revelation.
 - Escalating layers: each revelation should *reframe* earlier ones (the "onion" structure), and point downward.
@@ -101,7 +101,7 @@ A choice is **meaningful** if:
 5. **Risk of being wrong** — meaningful choice implies the possibility of a bad one.
 
 - Classic dilemma shapes: save the person vs. grab the data · fast route (dangerous) vs. slow route (costs supplies) · pay now vs. owe a favor · loud and quick vs. quiet and slow · help faction A (angers B).
-- Don't present menus by default — the player types free text. But when the player seems stuck, offer **2–3 concrete options + "or something else"**.
+- Never print a menu of options: the player types free text. When the player seems stuck, have the world offer a lead (an NPC, a message, a visible door) inside the fiction.
 - "Nuke or don't nuke" is not interesting; *how* to avoid needing to is (Meier/Civilization commentary).
 
 **DO:** echo consequences of past choices visibly within a few turns. **DON'T:** give choices where all outcomes converge silently.
@@ -113,7 +113,7 @@ A choice is **meaningful** if:
 Sources: Warren Spector's Deus Ex post-mortem (term "immersive sim", credited to Doug Church); Looking Glass/Ion Storm/Arkane tradition (Ultima Underworld, System Shock, Thief, Deus Ex, Dishonored, Prey 2017); PC Gamer designer roundtables.
 
 - **Problems, not puzzles** (Spector): a puzzle has one answer; a problem has many. Describe situations as obstacles with properties, not locks with one key.
-- **Consistent rules:** if fire burns crates once, fire burns crates always. If water conducts electricity here, it does everywhere. Write discovered rules into world state (`world_rules[]`).
+- **Consistent rules:** if fire burns crates once, fire burns crates always. If water conducts electricity here, it does everywhere. Write discovered rules into world state (the codex (learn(topic, text))).
 - **Multiple solutions** (Deus Ex goal: sneak or fight past any problem). Default every obstacle to having at least: force / stealth / social / tech / environment solutions.
 - **Objects have properties, not purposes.** Prey's GLOO cannon was a weapon that players used to build stairs and plug leaks; Prey's Mimic power let you be any object; its Recycler charge turned clutter into crafting matter. Lesson: tools with *physical verbs* (stick, freeze, conduct, dissolve, float, light, jam) combine.
 - **Honor exploits that obey the rules** (Steve Gaynor on players combining systems in ways designers didn't expect). If it's consistent and clever, it works. Cleverness is the player's best weapon.
@@ -122,7 +122,7 @@ Sources: Warren Spector's Deus Ex post-mortem (term "immersive sim", credited to
 ### Property vocabulary for adjudication
 Materials: conductive, flammable, buoyant, brittle, magnetic, absorbent, corrosive, toxic, insulating, transparent.
 States: wet, powered, pressurized, frozen, burning, rusted, networked, locked, alarmed, watched.
-Interactions to keep consistent: water+power=shock · fire+oil=spread · EMP+electronics=off (temporarily) · magnets+drones=stuck · noise+predators=attract · light+abyssal creatures=attract OR repel (per species, fixed once stated).
+Interactions to keep consistent: water+power=shock · fire+oil=spread · a revoked signature (the device refuses)+electronics=off (temporarily) · magnets+drones=stuck · noise+predators=attract · light+abyssal creatures=attract OR repel (per species, fixed once stated).
 
 **DO:** ask "what properties does this thing have, and what does the player's action do to them?" **DON'T:** invent a new rule that contradicts one the player already relied on.
 
@@ -146,7 +146,7 @@ Sources: Pathfinder GameMastery Guide (depth scales with importance; secrets twi
 
 Minimum NPC card (store in state when the NPC is named):
 ```
-name | role | look (1 vivid detail) | voice/mannerism | WANT (now) | FEAR | SECRET | leverage (what moves them) | attitude to player (-3..+3) | memory[] (what player did)
+name | role | look (1 vivid detail) | voice/mannerism | WANT (now) | FEAR | SECRET | leverage (what moves them) | disposition toward player (hostile/wary/neutral/friendly/loyal) | memory[] (what player did)
 ```
 - **Want drives behavior:** every NPC is trying to get something *this scene*. They act on it even if the player does nothing.
 - **Secret = plot fuel.** Revealing a major NPC's secret should change the story's direction.
@@ -163,7 +163,7 @@ name | role | look (1 vivid detail) | voice/mannerism | WANT (now) | FEAR | SECR
 
 Source: Blades in the Dark (John Harper) — faction tier, status −3..+3, project clocks advanced "offscreen" between scenes.
 
-- Each faction: `name | tier (0–5) | want | method | turf (depth bands) | status with player (−3..+3) | active clock`.
+- Each faction: `name | | want | method | turf (depth bands) | status with player (−3..+3) | active clock`.
 - **Factions act offscreen.** Every ~10 turns or on a rest/travel, advance 1–2 faction clocks and show the result in the world (new graffiti, a patrol, a price change, a body).
 - **Status effects:** +2/+3 = help, discounts, safe houses, warnings. −2/−3 = hunted, bounties, closed doors. 0 = transactional.
 - **Every big deed shifts ≥2 factions** (one up, one down). No universally popular moves.
@@ -176,8 +176,8 @@ Source: Blades in the Dark (John Harper) — faction tier, status −3..+3, proj
 
 Sources: roguelike design analyses (food clocks; "the eight rules of roguelike design"); Brogue's metered food; permadeath lessons (Spelunky etc.).
 
-- **Pressure resources** (track numerically): health, power cells (light!), air/filters, credits, ammo/charges, time (flood clock / heat). The "food clock" stops infinite backtracking and turtling.
-- **Light is the core resource in the under-city.** Darkness = danger + attracts abyssal things; light = sight + attracts others.
+- **Pressure resources** (track numerically): health, rebreather time, light below -2, air/filters, credits, ammo/charges, time (flood clock / heat). The "food clock" stops infinite backtracking and turtling.
+- **Light and air are the core resources below -2.** Darkness = danger + attracts abyssal things; light = sight + attracts others.
 - **Rewards scale with depth and risk.** Deeper = better salvage, more clues, more danger. Make the scale explicit through rumors and prices.
 - **Push-your-luck moments:** "One more room?" Offer a visible extra reward behind a visible extra risk.
 - **Lethality with fairness:** deaths/serious losses must be (a) telegraphed by a tell, (b) the result of a choice, (c) avoidable by cleverness. Never random gotchas.
@@ -238,10 +238,10 @@ Adjudication procedure (use for any uncertain action):
 
 ## 13. Tone Guardrails for This Setting
 
-- Cyberpunk = high tech, low life — tech should *cause* problems, not just decorate (see toolkit).
+- This is NOT cyberpunk (see lore/futurism.md). Tech should *cause* problems (permissions, provenance, consent, a Mind being too helpful), not just decorate.
 - The under-city is wet, cold, dark, loud with machinery, and full of people surviving — not just monsters. People live down here; it's a society.
 - Horror comes from the unknown and the depth, not gore. Mystery escalates with depth.
-- Humor is allowed (gallows humor, weird ads, absurd corporate signage) — it makes the dread land harder.
+- Humor is allowed (gallows humor, weird ads, absurd Covenant notices and consent-queue paperwork) — it makes the dread land harder.
 
 ---
 
@@ -256,5 +256,5 @@ Adjudication procedure (use for any uncertain action):
 7. **Plant or reinforce a clue** if a node can host one (Three Clue Rule) — keep 3+ leads open.
 8. **Honor consistent systems & clever ideas** — if the player combined properties sensibly, it works.
 9. **Echo a past choice** when relevant (NPC memory, faction reaction, consequence).
-10. **End on the situation**: what's happening now + implicit "what do you do?" Offer 2–3 options only if the player seems stuck.
+10. **End on the situation**: what's happening now + an implicit "what do you do?" If they seem stuck, the world offers a lead inside the fiction; never a menu.
 11. **Update state** (inventory, HP, clocks, NPC memory, clues found, world rules).
