@@ -14,6 +14,7 @@
  * player does, and reveals the faction web layer by layer. The Director just
  * makes sure the world never stands still and never forgets.
  */
+import type { World } from "./world.js";
 import { MONEY_CAP, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
 
 export const DIVIDEND_PER_DAY = 20;
@@ -123,7 +124,9 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
   const ambition = s.threads.filter((t) => t.kind === "path" && t.status === "active").reduce((a, t) => a + t.stage, 0);
   const mark = `${ambition}|${s.career?.history.length ?? 0}|${state.player.occupation?.title ?? ""}|${s.career?.firstRung ? 1 : 0}`;
   const prevMark = (s as { pathMark?: string }).pathMark;
-  s.offPath = prevMark === undefined || prevMark !== mark ? 0 : (s.offPath ?? 0) + 1;
+  // a turn the ledger saw spent on their own career is on path, even without a milestone
+  const working = (s.careerTurn ?? 0) >= state.turn - 1 && (s.careerTurn ?? 0) > 0;
+  s.offPath = prevMark === undefined || prevMark !== mark || working ? 0 : (s.offPath ?? 0) + 1;
   (s as { pathMark?: string }).pathMark = mark;
   if (s.sceneLoc === state.player.location) s.sceneTurns += 1;
   else {
@@ -197,14 +200,18 @@ export function repeatedPhrases(narrations: string[], names: string[] = []): str
 }
 
 /** The per-turn brief injected into the DM's context. */
-export function directorBrief(state: GameState): string {
+export function directorBrief(state: GameState, world?: World): string {
   const s = state.sim;
   const p = state.player;
   const out: string[] = [];
 
   const pending = s.events.filter((e) => !e.surfaced).slice(-4);
   if (pending.length) {
-    out.push("WORLD EVENTS not yet surfaced (bring one or two in naturally: news on a public surface, gossip, a message, a changed street, an NPC reacting; then call surface(id)):");
+    out.push(
+      (s.mysteryPull ?? 0) === 0
+        ? "WORLD EVENTS not yet surfaced. The player hasn't chosen the mystery, so these are DISTANT NEWS: a line on a public surface, a stranger's gossip, a changed street. Never in the player's own scene, never through people they work with, never aimed at them. Then surface(id):"
+        : "WORLD EVENTS not yet surfaced (bring one or two in naturally: news on a public surface, gossip, a message, a changed street, an NPC reacting; then call surface(id)):",
+    );
     for (const e of pending) out.push(`- ${e.id} [${clip(e.when, 60)}, ${clip(e.source, 40)}] ${clip(e.text, 300)}`);
   }
 
@@ -276,12 +283,27 @@ export function directorBrief(state: GameState): string {
   if (state.mode.kind !== "creation" && (s.offPath ?? 0) >= 4) {
     out.push(`OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`);
   }
-  if (s.career && s.career.history.length === 0 && state.turn >= 4 && state.turn % 3 === 1) {
-    out.push("CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays.");
+  const working = (s.careerTurn ?? 0) > 0 && (s.careerTurn ?? 0) >= state.turn - 2;
+  if (s.career && s.career.history.length === 0 && state.turn >= 4 && state.turn % 3 === 1 && !working && s.career.branches.length) {
+    const b = s.career.branches[Math.floor(state.turn / 3) % s.career.branches.length];
+    out.push(`CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays. Try [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}.`);
+  }
+  if (working && s.career?.history.length === 0) {
+    out.push("CAREER IN PROGRESS: the player is working toward a rung right now. Don't re-offer the first rung or restart the trial. Bring the current test to a verdict: if they met the condition, pay out (hire, pay, promote with grow()/job()) THIS turn.");
+  }
+  if ((s.failStreak ?? 0) >= 2) {
+    out.push(`FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress.`);
+  }
+  try {
+    const names = (world?.ls("npcs/") ?? []).map((f) => f.replace(/^npcs\/|\.md$/g, "").split("-")[0]).filter((n) => n.length > 2);
+    const used = [...new Set([p.name.split(/\s+/)[0]?.toLowerCase(), ...names].filter(Boolean))];
+    if (used.length) out.push(`NAMES IN USE (new NPCs need different first AND last names, and a distinct age, look and way of talking): ${used.slice(0, 40).join(", ")}`);
+  } catch {
+    /* no world handy */
   }
   if (s.offscreen.length) out.push(`RECENT OFF-SCREEN MOVES (foreshadow lightly; the player doesn't see these directly): ${s.offscreen.slice(-5).map((x) => clip(x, 120)).join("; ")}`);
 
-  const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6).sort((a, b) => b.filled / b.segments - a.filled / a.segments);
+  const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6 && (c.gate ?? 0) <= pull).sort((a, b) => b.filled / b.segments - a.filled / a.segments);
   if (hot.length) {
     out.push("CLOCKS NEAR FILLING (foreshadow them — signs, rumors, nervous NPCs):");
     for (const c of hot.slice(0, 5)) out.push(`- ${c.id} [${c.faction}] ${clip(c.name, 100)} ${c.filled}/${c.segments} (${c.visibility})`);
@@ -307,12 +329,15 @@ export function directorBrief(state: GameState): string {
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
   else if (s.quiet >= 4 && s.tension < 6 && s.quiet % 3 === 1)
     // every third quiet turn, not every turn: give the DM room to set it up
-    out.push(`PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: a faction acts, a thread advances, a stranger arrives with a problem.`);
+    out.push(`PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: ${pull < 3 ? "on the player's own turf (a rival, a boss in a crisis, a customer with a problem, a friend in trouble)" : "a faction acts, a thread advances, a stranger arrives with a problem"}.`);
   else out.push(`PACING: tension ${Math.round(s.tension)}/10.`);
 
   const arcLabel = compassLabel(p.arc);
   if (state.mode.kind !== "creation") {
     out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).map((m) => clip(m, 160)).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
+    if (state.turn >= 6 && p.arc.moments.length === 0 && state.turn % 3 === 0) {
+    out.push("NO DEFINING CHOICE YET: within their own work, put a small moral choice on the table (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; don't judge.");
+  }
   }
   const tier = tierOf(p.renown, s.registry);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);

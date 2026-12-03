@@ -29,6 +29,8 @@ interface Delta {
   ambition_progress?: string;
   branch_achieved?: string; // branch id, or a short description of a new direction they clearly achieved
   first_rung_done?: boolean;
+  career_scene?: boolean;
+  agenda_resolved?: Array<{ id?: unknown; paid?: unknown }>;
   promises?: Array<{ text?: unknown; in_hours?: unknown }>;
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
 }
@@ -37,8 +39,10 @@ const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described wh
 Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if nothing is missing):
 {"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}], "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
-- "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job.
-- "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, finished a task for a gatekeeper, earned a credential, built something, made a key contact).
+- "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job. A TRIAL or probation shift at a named employer counts: title ends with " (trial)", wage = what the trial pays per day (0 if unpaid). Convert hourly pay to per day.
+- "career_scene": true if this turn was mostly the player working at, training for, or pursuing their own career/ambition (even with no milestone reached).
+- "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, passed a test, finished a task for a gatekeeper, earned a credential, built something, made a key contact, a partial step on a milestone).
+- "agenda_resolved": agenda items (state.agenda, by id) that the narration resolved this turn, and cycles paid if any: [{"id":"ag3","paid":30}].
 - "first_rung_done": true if the narration shows the player completing the career's FIRST RUNG task (state.career_first_rung).
 - "promises": things an NPC promised or scheduled for later that the code didn't record (a payment, a decision, a shift, a meeting): [{"text": "Mags pays Tobiah 30 cyc for the rush", "in_hours": 9}].
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
@@ -64,7 +68,7 @@ export async function audit(
     career_position: state.sim.career?.position ?? null,
     career_branches: state.sim.career?.branches.map((b) => ({ id: b.id, direction: b.direction, milestone: b.milestone })) ?? [],
     career_first_rung: state.sim.career?.firstRung?.task ?? null,
-    agenda: (state.sim.agenda ?? []).map((a) => a.text),
+    agenda: (state.sim.agenda ?? []).map((a) => `${a.id}: ${a.text}`),
   };
   const r = await client.messages.create({
     model: MODEL,
@@ -172,6 +176,15 @@ export async function audit(
     const raw = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
     const shifts = Object.fromEntries(Object.entries(raw).filter(([k, v]) => (COMPASS_AXES as readonly string[]).includes(k) && Number.isFinite(Number(v))));
     safely(() => api.arc(short(d.moment!.what, 300), shifts));
+  }
+  if (d.career_scene === true || d.ambition_progress || d.branch_achieved || d.first_rung_done) state.sim.careerTurn = state.turn;
+  for (const a of arr<{ id?: unknown; paid?: unknown }>(d.agenda_resolved).slice(0, 4)) {
+    const id = short(a?.id, 20);
+    if (!id || !(state.sim.agenda ?? []).some((x) => x.id === id)) continue;
+    safely(() => api.done(id));
+    // payment the narration gave but the code didn't book (credits_delta covers the general case; avoid double-booking)
+    const paid = Math.round(Number(a?.paid) || 0);
+    if (paid > 0 && cd <= 0 && !/\bearn\s*\(/.test(turn.codeLog)) safely(() => api.earn(Math.min(paid, 5000), `(ledger) ${id}`));
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, short(d.ambition_progress, 300)));

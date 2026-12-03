@@ -141,7 +141,7 @@ export class DungeonMaster {
       `<mode>${modeGuidance(s.mode)}</mode>`,
       `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
-      `<director>\n${directorBrief(s)}\n</director>`,
+      `<director>\n${directorBrief(s, this.world)}\n</director>`,
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",

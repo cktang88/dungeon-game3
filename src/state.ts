@@ -167,6 +167,10 @@ export interface Sim {
    * the background until the player chooses to dig, and only then deepens.
    */
   mysteryPull?: number;
+  /** Last turn the ledger saw a scene about the player's own career (keeps the off-path alarm quiet while they work). */
+  careerTurn?: number;
+  /** Consecutive failed checks; after two, the next attempt at the same goal gets a way through. */
+  failStreak?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -521,6 +525,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
     .slice(-30);
   s.offPath = Math.max(0, Math.round(fin(s.offPath, 0)));
   s.mysteryPull = Math.max(0, Math.round(fin(s.mysteryPull, 0)));
+  s.careerTurn = Math.max(0, Math.round(fin(s.careerTurn, 0)));
+  s.failStreak = Math.max(0, Math.round(fin(s.failStreak, 0)));
   delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
   s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
   if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;

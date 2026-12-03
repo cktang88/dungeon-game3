@@ -419,3 +419,32 @@ test("mystery is opt-in: pull grows only from digging; personal clocks wait; bri
   assert.ok(!("gate" in copy.sim.clocks[0]) || copy.sim.clocks[0].gate === undefined);
   assert.equal(JSON.parse(JSON.stringify(copy)).sim.clocks[0].gate, undefined);
 });
+
+test("career work keeps the off-path alarm quiet; fail streaks, trials and agenda payouts are handled", async () => {
+  const { directorBrief, afterTurn } = await import("../src/director.js");
+  const g = setup();
+  // a gated clock can't be ticked by hand before the player digs
+  const r = await run(g, "tick('qd-reacquire', 2)");
+  assert.equal(r.ok, false);
+  assert.match(r.output, /waits until they dig/);
+  // two failed checks in a row -> the brief offers a way through
+  g.state.sim.failStreak = 2;
+  assert.match(directorBrief(g.state), /FAILED 2 CHECKS IN A ROW/);
+  // the ledger saw a career scene: off-path doesn't climb
+  g.state.sim.offPath = 5;
+  g.state.turn = 10;
+  g.state.sim.careerTurn = 10;
+  afterTurn(g.state, 15, () => 0.99);
+  assert.equal(g.state.sim.offPath, 0);
+  // agenda resolved by the ledger, with the promised pay
+  await run(g, "agenda('Brannoch pays 30 cycles once he signs', 60)");
+  const id = g.state.sim.agenda![0].id;
+  const before = g.state.player.credits;
+  const reply = (o: unknown) => ({ messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify(o) }] }) } }) as unknown as Pick<Anthropic, "messages">;
+  await audit(reply({ agenda_resolved: [{ id, paid: 30 }], career_scene: true, job: { title: "Pot wash (trial)", employer: "Brinehouse", wage: 0 } }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.sim.agenda!.length, 0);
+  assert.equal(g.state.player.credits, before + 30);
+  assert.equal(g.state.player.occupation?.title, "Pot wash (trial)");
+  // names already in use are listed so new NPCs don't collide
+  assert.match(directorBrief(g.state, g.world), /NAMES IN USE/);
+});

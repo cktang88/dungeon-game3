@@ -110,6 +110,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const d = roll("d20").total;
       const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod;
       const success = d === 20 || (d !== 1 && total >= dc);
+      sim.failStreak = success ? 0 : (sim.failStreak ?? 0) + 1;
       logs.push(`check ${stat} dc${dc}: d20=${d} total=${total} -> ${success ? "SUCCESS" : "FAIL"}`);
       return { stat, dc, die: d, total, success, margin: total - dc, crit: d === 20, fumble: d === 1 };
     },
@@ -413,6 +414,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       n = toNum(n, "tick n", { int: true });
       const c = sim.clocks.find((x) => x.id === id && !x.done);
       if (!c) throw new Error(`no running clock "${id}". Running: ${sim.clocks.filter((x) => !x.done).map((x) => x.id).join(", ")}`);
+      if (n > 0 && (c.gate ?? 0) > (sim.mysteryPull ?? 0)) throw new Error(`clock "${id}" targets the player personally and waits until they dig into the mystery (pull ${sim.mysteryPull ?? 0} of ${c.gate}). Leave it.`);
       c.filled = Math.max(0, Math.min(c.segments, c.filled + n));
       logs.push(`clock ${id} ${c.filled}/${c.segments}`);
       if (c.filled >= c.segments) {

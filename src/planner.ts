@@ -19,6 +19,9 @@ const SYSTEM = `You plan careers for an open-ended text RPG set in 2100 (post-su
 - The first rung must take place in the ambition's own setting: a working kitchen for cooks, the Lyceum or a lab for science, INSIDE the Manifold (diving through a cradle or pod into a shard) for virtual-world builders, a Covenant office or the Accord Registry for officials, a crew's job for criminals.
 - Every milestone is concrete and reachable within 3-6 scenes from where they stand (who must be convinced or what must be done, where), about the career itself rather than any mystery, and grounded only in facts already established; never invent backstory for the player.
 - Every person you name must be a plausible new NPC who can be met near Kettle Street; prefer people already in play.
+- If the ambition starts dark (enforcer, crook, turncoat), the first rung is that dark work itself, with a built-in pressure point (someone sympathetic to collect from, a job that hurts a bystander) so the player's moral choices have something to bite on.
+- Political or official ambitions get rungs in Covenant service, ward stewardship, delegation-gathering in the Liquid Ward, or witness/clerk work at the Accord Registry.
+- Keep the first rung and milestones clear of the city's hidden conspiracy (memory clinics, Halden-Ito, Quiet Division, the drowned dead): the career stands on its own.
 - Translate to the setting: there are no ministries, departments or 20th-century civil services. Government is Covenant administration (Civic Steward, Halden-Ito Charter, the Exchange, Liquid Ward, Tidewardens...) and the human-run Accord Registry; credentials are Mind-witnessed trials, Covenant terms, guild vouching. Wages are rough cycles/day: early 20-60, established 60-150, serious 150-400, power 400+; crime is lumpier.
 Output ONLY JSON:
 {"title": "the arc in a few words", "position": {"title": string, "wage": number, "employer": string},
