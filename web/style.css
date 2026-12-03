@@ -292,3 +292,10 @@ details > div, details > ul { padding: 0 0 14px; }
 .preset.alt { border-style: dashed; }
 .presets #more-presets { align-self: center; }
 .preset.more { flex: 0 0 auto; min-width: 72px; align-items: center; }
+
+/* --- UI audit fixes --- */
+.entry.player { white-space: pre-wrap; }
+.where { display: flex; align-items: baseline; gap: 0; }
+#loc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#clock, .where .sep { flex: none; }
+.notice { font-family: var(--mono); font-size: 13px; color: var(--coral); border-left: 2px solid var(--coral); padding: 6px 12px; margin: 0 0 16px; }

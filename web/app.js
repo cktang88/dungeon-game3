@@ -56,10 +56,27 @@ async function streamTurn(body, onEvent) {
 }
 
 // ---------- title ----------
+const titleNote = (msg) => {
+  $("save-list").querySelector(".notice")?.remove();
+  if (msg) $("save-list").insertAdjacentHTML("afterbegin", `<p class="notice">${esc(msg)}</p>`);
+};
+const onTitle = (v) => {
+  try {
+    v ? sessionStorage.setItem("sg-title", "1") : sessionStorage.removeItem("sg-title");
+  } catch {}
+};
 async function showTitle() {
   $("game").hidden = true;
   $("title").hidden = false;
-  const { saves } = await api("/api/saves");
+  document.title = "Saltgrave";
+  onTitle(true);
+  let saves;
+  try {
+    ({ saves } = await api("/api/saves"));
+  } catch (err) {
+    titleNote(`Can't reach the game server (${err.message}). Is it running?`);
+    return;
+  }
   $("save-list").innerHTML = saves.length
     ? `<p class="label">Continue</p>` +
       saves
@@ -71,21 +88,81 @@ async function showTitle() {
 
 /** On reload, go straight back into the game that's open on the server. */
 async function boot() {
+  let wantTitle = false;
+  try {
+    wantTitle = sessionStorage.getItem("sg-title") === "1";
+  } catch {}
   const { current } = await api("/api/saves");
-  if (current) {
+  if (current && !wantTitle) {
     const r = await api("/api/state");
     if (r.state) {
       currentSlot = current;
       $("title").hidden = true;
       $("game").hidden = false;
-      $("story").innerHTML = "";
-      for (const e of r.transcript) addEntry(e);
-      render(r.state);
-      scrollStory(true);
+      showTranscript(r);
+      // reloaded while a turn was still running: wait for it, then show it
+      if (r.busy) await waitForTurn();
+      else if (r.state.turn === 0 && !r.transcript.length) await turn({ opening: true });
+      else watchLedger(r);
       return;
     }
   }
   await showTitle();
+}
+function showTranscript(r) {
+  $("story").innerHTML = "";
+  for (const e of r.transcript) addEntry(e);
+  render(r.state);
+  scrollStory(true);
+}
+/** A turn is finishing on the server (we reloaded or lost the stream): poll, then show the result. */
+async function waitForTurn() {
+  busy = true;
+  setBusy(true);
+  const note = document.createElement("div");
+  note.className = "entry dm";
+  note.innerHTML = `<div class="working"><i></i>a turn is finishing…</div>`;
+  $("story").appendChild(note);
+  scrollStory(true);
+  let r = null;
+  try {
+    for (let i = 0; i < 300; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      r = await api("/api/state").catch(() => null);
+      if (r && !r.busy) break;
+    }
+  } finally {
+    note.remove();
+    busy = false;
+    setBusy(false);
+  }
+  if (r?.state && (!r.state.slot || r.state.slot === currentSlot)) {
+    showTranscript(r);
+    watchLedger(r);
+  }
+  return r;
+}
+/** The ledger/career pass runs after each turn; poll until it lands so the HUD isn't stale. */
+let ledgerTimer = null;
+function watchLedger(r) {
+  clearTimeout(ledgerTimer);
+  if (r && r.ledger === false) return;
+  let n = 0;
+  const tick = async () => {
+    if (busy || ++n > 30) return;
+    const s = await api("/api/state").catch(() => null);
+    if (!s || busy) return;
+    if (s.state && s.state.slot && s.state.slot !== currentSlot) return otherSave();
+    if (s.state) render(s.state);
+    if (s.ledger) ledgerTimer = setTimeout(tick, 2000);
+  };
+  ledgerTimer = setTimeout(tick, 1500);
+}
+let otherNoted = false;
+function otherSave() {
+  if (otherNoted) return;
+  otherNoted = true;
+  addEntry({ role: "system", text: "Another save was opened in a different tab. Reload this page to continue there, or go back to the title." });
 }
 
 let opening = false;
@@ -105,18 +182,18 @@ async function openGame(slot, fresh) {
   try {
     r = await api("/api/open", { slot, fresh });
   } catch (err) {
-    $("save-list").insertAdjacentHTML("afterbegin", `<p class="entry system">${esc(err.message)}</p>`);
+    titleNote(err.message);
     return;
   } finally {
     opening = false;
     document.querySelectorAll("#title button").forEach((b) => (b.disabled = false));
   }
   currentSlot = slot;
+  otherNoted = false;
+  onTitle(false);
   $("title").hidden = true;
   $("game").hidden = false;
-  $("story").innerHTML = "";
-  for (const e of r.transcript) addEntry(e);
-  render(r.state);
+  showTranscript(r);
   if (r.needsOpening) await turn({ opening: true });
   scrollStory(true);
 }
@@ -165,6 +242,8 @@ async function turn(body) {
   let text = "";
   const rolls = [];
   let finished = false;
+  let lost = false;
+  const turnBefore = state?.turn ?? -1;
   $("story").setAttribute("aria-busy", "true");
   const restoreInput = () => {
     if (body.text && !$("input").value) {
@@ -189,7 +268,7 @@ async function turn(body) {
         finished = true;
         out.innerHTML = paragraphs(text || "…") + rollChips(rolls);
         render(ev.state);
-        setTimeout(refresh, 4000); // pick up the background ledger / career planner
+        watchLedger(null); // pick up the background ledger / career planner when it lands
       } else if (ev.type === "error") {
         finished = true;
         out.remove(); // a failed turn is rolled back: nothing it narrated happened
@@ -199,24 +278,35 @@ async function turn(body) {
         if (ev.state) render(ev.state);
       }
     });
-    if (!finished) {
-      out.querySelector(".caret")?.classList.remove("caret");
-      addEntry({ role: "system", text: "Connection lost before the turn finished. Refreshing…" });
-      refresh();
-    }
+    if (!finished) lost = true;
   } catch (err) {
+    lost = err;
+  }
+  if (lost) {
+    // The stream broke. The server may still finish (and save) the turn: never let the player send it twice.
     out.remove();
-    playerEntry?.classList.add("unsent");
-    addEntry({ role: "system", text: err.message });
-    restoreInput();
-    if (state) render(state);
-  } finally {
+    const r = await api("/api/state").catch(() => null);
+    if (r?.busy || (r?.state && r.state.turn > turnBefore)) {
+      busy = false;
+      if (r.busy) await waitForTurn();
+      else showTranscript(r);
+    } else {
+      playerEntry?.classList.add("unsent");
+      addEntry({ role: "system", text: r ? `Connection lost; that turn didn't happen. Your action is back in the box.${lost instanceof Error && lost.message !== "network error" && !/fetch/i.test(lost.message) ? ` (${lost.message})` : ""}` : "Can't reach the game server. Your action is back in the box; try again once it's running." });
+      restoreInput();
+      if (state) render(state);
+    }
+  }
+  {
     $("story").setAttribute("aria-busy", "false");
     busy = false;
     setBusy(false);
     scrollStory();
-    if (!$("creator").hidden) $("creator").querySelector("input")?.focus();
-    else $("input").focus();
+    // on phones, don't pop the keyboard over the new narration
+    if (!window.matchMedia("(pointer: coarse)").matches) {
+      if (!$("creator").hidden) $("creator").querySelector("input")?.focus();
+      else $("input").focus();
+    }
   }
 }
 
@@ -230,6 +320,7 @@ async function refresh() {
   if (busy) return;
   try {
     const r = await api("/api/state");
+    if (r.state && r.state.slot && r.state.slot !== currentSlot) return otherSave();
     if (r.state) render(r.state);
   } catch {}
 }
@@ -376,8 +467,10 @@ function hpWord(hp, max) {
   return f >= 1 ? "whole" : f > 0.7 ? "bruised" : f > 0.4 ? "hurt" : f > 0.15 ? "badly hurt" : f > 0 ? "barely standing" : "down";
 }
 
+const openNotes = new Set(); // expanded inventory notes / career branches survive re-renders
 function render(s) {
   if (!s) return;
+  if (currentSlot && s.slot && s.slot !== currentSlot) return otherSave();
   state = s;
   const p = s.player;
   const creating = s.mode === "creation";
@@ -428,19 +521,19 @@ function render(s) {
       (c.history.length ? `<ol class="trail">${c.history.map((h) => `<li>${esc(h.split(":")[0])}</li>`).join("")}</ol>` : "") +
       (c.firstRung ? `<div class="next"><b>First step</b>${esc(c.firstRung.who)}: ${esc(c.firstRung.task)}</div>` : "") +
       `<p class="label" style="margin:12px 0 4px">Could grow toward</p><ul class="branches">${c.branches
-        .map((b) => `<li><button type="button"><span class="b-dir">${esc(b.direction)}</span><span class="b-to">→ ${esc(b.title)}</span></button><div class="b-more" hidden>${esc(b.milestone)}${b.fits ? `<span class="fits">grows from ${esc(b.fits)}</span>` : ""}</div></li>`)
+        .map((b) => `<li><button type="button" data-k="b:${esc(b.direction)}" aria-expanded="${openNotes.has(`b:${b.direction}`)}"><span class="b-dir">${esc(b.direction)}</span><span class="b-to">→ ${esc(b.title)}</span></button><div class="b-more"${openNotes.has(`b:${b.direction}`) ? "" : " hidden"}>${esc(b.milestone)}${b.fits ? `<span class="fits">grows from ${esc(b.fits)}</span>` : ""}</div></li>`)
         .join("")}</ul><p class="fine-print">Or anywhere else. Your career follows what you actually do.</p>`
     : `<p class="empty">${creating ? "Who you become starts with who you say you are." : "Your direction is still taking shape. Do something."}</p>`;
-  $("career").querySelectorAll(".branches button").forEach((b) => (b.onclick = () => (b.nextElementSibling.hidden = !b.nextElementSibling.hidden)));
+  $("career").querySelectorAll(".branches button").forEach(toggler);
 
   // inventory with expandable notes
   $("inv-count").textContent = p.inventory.length || "";
   $("inventory").innerHTML = p.inventory.length
     ? p.inventory
-        .map((i) => `<li><button type="button"><span class="qty">${i.qty > 1 ? `×${i.qty}` : ""}</span><span>${esc(i.name)}</span></button>${i.notes ? `<div class="note" hidden>${esc(i.notes)}</div>` : ""}</li>`)
+        .map((i) => `<li><button type="button" data-k="i:${esc(i.name)}"${i.notes ? ` aria-expanded="${openNotes.has(`i:${i.name}`)}"` : ""}><span class="qty">${i.qty > 1 ? `×${i.qty}` : ""}</span><span>${esc(i.name)}</span></button>${i.notes ? `<div class="note"${openNotes.has(`i:${i.name}`) ? "" : " hidden"}>${esc(i.notes)}</div>` : ""}</li>`)
         .join("")
     : `<li class="empty">Empty pockets.</li>`;
-  $("inventory").querySelectorAll("button").forEach((b) => (b.onclick = () => b.nextElementSibling && (b.nextElementSibling.hidden = !b.nextElementSibling.hidden)));
+  $("inventory").querySelectorAll("button").forEach(toggler);
 
   // self: stats, compass, augments, conditions, assets
   const st = Object.entries(p.stats).map(([k, v]) => `<div class="stat"><span class="label">${esc(k)}</span><span class="v">${Number(v) >= 0 ? "+" : ""}${esc(Number(v))}</span></div>`).join("");
@@ -481,6 +574,16 @@ function render(s) {
   $("here").innerHTML = `<p>${esc(s.location.text).replace(/\n- /g, "<br>· ").replace(/\n/g, "<br>")}</p>`;
 }
 
+function toggler(b) {
+  b.onclick = () => {
+    const more = b.nextElementSibling;
+    if (!more) return;
+    more.hidden = !more.hidden;
+    b.setAttribute("aria-expanded", String(!more.hidden));
+    more.hidden ? openNotes.delete(b.dataset.k) : openNotes.add(b.dataset.k);
+  };
+}
+
 // ---------- HUD drawer (narrow screens) ----------
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const setDrawer = (open) => {
@@ -489,6 +592,8 @@ const setDrawer = (open) => {
   $("hud-toggle").setAttribute("aria-expanded", String(open));
   // closed off-canvas drawer: not focusable, not read out
   $("hud").inert = narrow() && !open;
+  // while the drawer is open, nothing behind it takes focus
+  for (const el of document.querySelectorAll(".topbar, .story-wrap")) el.inert = open;
   if (open) $("hud-close").focus();
   else if (narrow()) $("hud-toggle").focus();
 };
@@ -496,7 +601,16 @@ $("hud-close").onclick = () => setDrawer(false);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("hud").classList.contains("open")) setDrawer(false);
 });
-const syncInert = () => ($("hud").inert = narrow() && !$("hud").classList.contains("open"));
+const syncInert = () => {
+  // widened past the drawer breakpoint with the drawer open: close it (no stuck scrim)
+  if (!narrow() && $("hud").classList.contains("open")) {
+    $("hud").classList.remove("open");
+    $("scrim").hidden = true;
+    $("hud-toggle").setAttribute("aria-expanded", "false");
+    for (const el of document.querySelectorAll(".topbar, .story-wrap")) el.inert = false;
+  }
+  $("hud").inert = narrow() && !$("hud").classList.contains("open");
+};
 window.matchMedia("(max-width: 900px)").addEventListener("change", syncInert);
 syncInert();
 $("hud-toggle").onclick = () => setDrawer(!$("hud").classList.contains("open"));

@@ -37,6 +37,7 @@ interface Entry {
 
 let game: (Game & { slot: string; dm: DungeonMaster }) | null = null;
 let busy = false;
+let ledgerPending = 0; // background ledger/career passes still running (the HUD polls until 0)
 
 const RESERVED = new Set(["e2e", "lifepaths", "lifepaths-round1", "lifepaths-round2", "lifepaths-round3"]);
 class HttpError extends Error {
@@ -133,7 +134,10 @@ function snapshot() {
     career: C ? { title: C.title, position: C.position, history: C.history, branches: C.branches, firstRung: C.firstRung } : null,
     arc: { label: compassLabel(p.arc), compass: p.arc.compass, moments: p.arc.moments.slice(-6).map((m) => m.replace(/^\[[^\]]*\]\s*/, "")) },
     location: { path: p.location, name: locName, text: locText },
-    threads: state.sim.threads.filter((t) => t.known).map((t) => ({ title: t.title, kind: t.kind, status: t.status, last: t.beats.at(-1)?.replace(/^\[[^\]]*\]\s*/, "") ?? t.next })),
+    // only what the player has actually lived: never the DM's "next" notes, never dormant threads
+    threads: state.sim.threads
+      .filter((t) => t.known && t.status !== "dormant" && (t.beats.length || t.kind === "path"))
+      .map((t) => ({ title: t.title, kind: t.kind, status: t.status, last: t.beats.at(-1)?.replace(/^\[[^\]]*\]\s*/, "") ?? "" })),
     codex: lines(world.read("codex.md")).slice(-40),
     journal: lines(world.read("journal.md"))
       .filter((l) => !l.includes("[ledger]"))
@@ -236,12 +240,14 @@ async function runTurn(res: http.ServerResponse, input: string, system: boolean)
     g.save();
     send({ type: "done", state: snapshot() });
     // Background ledger/career work: save THIS game when it lands (not whichever is open by then).
+    ledgerPending++;
     g.dm
       .flush()
       .then(() => {
         if (game === g) g.save();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => ledgerPending--);
   } catch (err) {
     let msg = err instanceof Error ? err.message : String(err);
     if (err instanceof Anthropic.AuthenticationError) msg = `Credentials rejected by ${PROVIDER}. Set OPENROUTER_API_KEY or ANTHROPIC_API_KEY.`;
@@ -272,7 +278,7 @@ const server = http.createServer(async (req, res) => {
     if (!sameOrigin(req)) return json(res, 403, { error: "forbidden: this local game server only accepts requests from its own page" });
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
     if (url.pathname === "/api/saves" && req.method === "GET") return json(res, 200, { saves: listSaves(), current: game?.slot ?? null });
-    if (url.pathname === "/api/state" && req.method === "GET") return json(res, 200, { state: snapshot(), transcript: transcript() });
+    if (url.pathname === "/api/state" && req.method === "GET") return json(res, 200, { state: snapshot(), transcript: transcript(), busy, ledger: ledgerPending > 0 });
     if (url.pathname === "/api/open" && req.method === "POST") {
       const b = await readBody(req); // read the body FIRST, then check busy (no race with a starting turn)
       const slot = checkSlot(b.slot);
