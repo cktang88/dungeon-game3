@@ -11,6 +11,8 @@ import { openGame } from "../src/game.js";
 import { transition, TransitionError, type Mode } from "../src/machine.js";
 import { roll, runCode } from "../src/sandbox.js";
 import { tierOf } from "../src/state.js";
+/** This turn's request message (the one carrying the scene context), whatever history precedes it. */
+const turnMsg = (req: any) => req.messages.find((m: any) => m.role === "user" && Array.isArray(m.content) && m.content.some((b: any) => typeof b.text === "string" && b.text.startsWith("<mode>")));
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-"));
@@ -225,7 +227,7 @@ test("DM turn: director brief + referee in context, tool loop, narration", async
   const out = await dm.turn("I'm Ash.", { onText: () => {} });
   assert.equal(out, "The sea breathes under the window, Ash.");
   assert.equal(requests[0].model, MODEL);
-  const blocks = requests[0].messages[0].content as Array<{ text: string; cache_control?: unknown }>;
+  const blocks = turnMsg(requests[0]).content as Array<{ text: string; cache_control?: unknown }>;
   assert.ok(blocks[0].cache_control, "scene context is cached across the turn's steps");
   const ctx = blocks.map((b) => b.text).join("");
   assert.match(ctx, /<director>[\s\S]*MYSTERY: not pulled/);

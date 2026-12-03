@@ -18,6 +18,8 @@ import { publicText } from "../src/public.js";
 import { runCode } from "../src/sandbox.js";
 import { repairState } from "../src/state.js";
 import { frontmatter } from "../src/world.js";
+/** This turn's request message (the one carrying the scene context), whatever history precedes it. */
+const turnMsg = (req: any) => req.messages.find((m: any) => m.role === "user" && Array.isArray(m.content) && m.content.some((b: any) => typeof b.text === "string" && b.text.startsWith("<mode>")));
 
 function setup(mode: Mode = { kind: "explore" }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-adv-"));
@@ -262,7 +264,7 @@ test("empty final narration gets one nudge; scene context is size-bounded", asyn
   const f = fake([{ content: [] }, { content: [{ type: "text", text: "The sea." }] }]);
   const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
   assert.equal(await dm.turn("look", { onText: () => {} }), "The sea.");
-  const ctx = (f.requests[0].messages[0].content as any[]).map((b) => b.text).join("");
+  const ctx = (turnMsg(f.requests[0]).content as any[]).map((b) => b.text).join("");
   assert.ok(ctx.length < 30000, `context ${ctx.length}`);
 });
 

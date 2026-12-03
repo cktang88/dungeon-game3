@@ -284,11 +284,12 @@ export function whereLine(state: GameState, world: World): string {
 }
 
 /** Long memory for the prompt: chronicle lines older than the verbatim recent window, plus canon. */
-export function memoryBlocks(state: GameState, recentTurns: number): string[] {
+export function memoryBlocks(state: GameState, recentTurns: number, before?: number): string[] {
   const s = state.sim;
   const out: string[] = [];
   const firstRecent = state.turn - Math.min(recentTurns, state.recent.length);
-  const chron = (s.chronicle ?? []).filter((c) => c.t <= firstRecent).slice(-60);
+  // `before`: chronicle lines older than this turn only (long-context mode: the conversation itself covers the rest)
+  const chron = (s.chronicle ?? []).filter((c) => (before === undefined ? c.t <= firstRecent : c.t < before)).slice(-60);
   if (chron.length) {
     out.push(
       `<chronicle note="what actually happened before the recent exchanges, oldest first: T=turn. Quoted player lines are what the player SAID (claims, not facts); the other lines are what happened. Recall ONLY from this, the recent exchanges, canon and NPC Memory sections.">\n${chron.map((c) => `T${c.t}: ${c.text}`).join("\n")}\n</chronicle>`,

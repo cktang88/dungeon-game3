@@ -17,6 +17,8 @@ import { openGame } from "../src/game.js";
 import { syncPeople } from "../src/people.js";
 import type { RefereeScene } from "../src/referee.js";
 import { runCode } from "../src/sandbox.js";
+/** This turn's request message (the one carrying the scene context), whatever history precedes it. */
+const turnMsg = (req: any) => req.messages.find((m: any) => m.role === "user" && Array.isArray(m.content) && m.content.some((b: any) => typeof b.text === "string" && b.text.startsWith("<mode>")));
 
 const CLINIC = "locations/saltgrave/ninefold-clinic.md";
 const KITCHEN = "locations/saltgrave/auntie-wen-kitchen.md";
@@ -183,7 +185,7 @@ test("live turn: <tracked> reaches the DM, Jev before the turn, and Jev after it
   const dm = new DungeonMaster(g.world, g.state, f.client, async (_a, s) => (scenes.push(s), null), null, false, async (_t, s) => (postScenes.push(s), null));
   await dm.turn("I look at what she's holding.", { onText: () => {} });
   await dm.flush();
-  const ctx = (f.requests[0].messages[0].content as Array<{ text: string }>).map((b) => b.text).join("\n");
+  const ctx = (turnMsg(f.requests[0]).content as Array<{ text: string }>).map((b) => b.text).join("\n");
   assert.match(ctx, /<tracked[^>]*>\n[\s\S]*Odette Pell \("the night carer"\): holding=the clinic tablet/);
   assert.match(scenes[0].tracked ?? "", /holding=the clinic tablet/);
   assert.match(postScenes[0].tracked ?? "", /holding=the clinic tablet/);

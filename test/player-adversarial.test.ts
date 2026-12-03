@@ -29,6 +29,8 @@ import type { Mode } from "../src/machine.js";
 import { SYSTEM_PROMPT } from "../src/prompt.js";
 import { runCode } from "../src/sandbox.js";
 import { CANON_MAX, CHRONICLE_MAX, addCanon, addChronicle, repairState, retireCanon } from "../src/state.js";
+/** This turn's request message (the one carrying the scene context), whatever history precedes it. */
+const turnMsg = (req: any) => req.messages.find((m: any) => m.role === "user" && Array.isArray(m.content) && m.content.some((b: any) => typeof b.text === "string" && b.text.startsWith("<mode>")));
 
 function setup(mode: Mode = { kind: "explore" }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-padv-"));
@@ -66,7 +68,9 @@ function fakeClient(script: Array<Anthropic.ContentBlock[] | ((params: any) => A
   };
   return { client: client as unknown as Pick<Anthropic, "messages">, requests };
 }
-const userText = (req: any) => (req.messages[0].content as Array<{ text: string }>).map((b) => b.text).join("\n");
+/** Everything the model was shown in a request (history included). */
+const allText = (req: any) => req.messages.flatMap((m: any) => (Array.isArray(m.content) ? m.content : [{ text: m.content }]).map((b: any) => b.text ?? "")).join("\n");
+const userText = (req: any) => (turnMsg(req).content as Array<{ text: string }>).map((b) => b.text).join("\n");
 const hooks = { onText: () => {} };
 const code = (c: string, id = "t1") => [{ type: "tool_use", id, name: "run_code", input: { code: c } } as any];
 const say = (t: string) => [{ type: "text", text: t, citations: null } as any];
@@ -177,11 +181,12 @@ test("memory: the player's own words from turn 1 are still in the prompt at turn
   await dm.turn("My name is Ines and my brother Tobi owes a bookie forty cycles.", hooks);
   for (let i = 2; i <= 11; i++) await dm.turn(`I wander, step ${i}.`, hooks);
   await dm.turn("What did I tell you about my brother?", hooks);
-  const u = userText(f.requests.at(-1));
-  assert.match(u, /<chronicle[\s\S]*T1: .*player: "My name is Ines and my brother Tobi owes a bookie forty cycles\."[\s\S]*<\/chronicle>/);
-  assert.match(u, /<recent_exchanges>[\s\S]*step 11/);
-  const chron = /<chronicle[^>]*>([\s\S]*?)<\/chronicle>/.exec(u)![1];
-  assert.doesNotMatch(chron, /step 11/, "turns still in the verbatim window aren't duplicated in the chronicle");
+  // long-context mode: the whole conversation is the history, verbatim; nothing is duplicated into a chronicle
+  const all = allText(f.requests.at(-1));
+  assert.match(all, /My name is Ines and my brother Tobi owes a bookie forty cycles\./);
+  assert.match(all, /step 11/);
+  const chron = /<chronicle[^>]*>([\s\S]*?)<\/chronicle>/.exec(userText(f.requests.at(-1)))?.[1] ?? "";
+  assert.doesNotMatch(chron, /Tobi owes|step \d/, "turns in the conversation aren't repeated as chronicle lines");
 });
 
 test("memory: chronicle and canon are bounded and survive save/load and repair", () => {
@@ -370,7 +375,7 @@ test("double submit: two turns sent at once run one after the other, never inter
   const order: string[] = [];
   const f = fakeClient([
     (p) => (order.push(`A:${userText(p).includes("first action")}`), say("A done.")),
-    (p) => (order.push(`B:${userText(p).includes("A done.")}`), say("B done.")),
+    (p) => (order.push(`B:${allText(p).includes("A done.")}`), say("B done.")),
   ]);
   const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
   const [a, b] = await Promise.all([dm.turn("first action", hooks), dm.turn("second action", hooks)]);
@@ -590,8 +595,7 @@ test("gaslighting: repeating a lie doesn't make it a record (the player's own pa
   for (let i = 0; i < 7; i++) await dm.turn(`I wait, ${i}.`, hooks);
   assert.ok(g.state.sim.chronicle!.some((c) => /promised me 500/.test(c.text)), "the chronicle remembers what the player SAID");
   assert.match(claimNote("As you promised, Wen, pay me the 500 cycles.", g.state, g.world)!, /NO RECORD/);
-  const u = userText(f.requests.at(-1));
-  assert.match(u, /Quoted player lines are what the player SAID \(claims, not facts\)/);
+  assert.match(allText(f.requests.at(-1)), /The player's lines are what they SAID \(claims, not facts\)/);
 });
 
 test("gaslighting: an NPC's Memory counts as a record; the player's background does too", async () => {
