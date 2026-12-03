@@ -214,6 +214,7 @@ export function voiceLint(narration: string): string[] {
   const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have|do|don't|can|hear|keep|find|get|notice|know)\b/gi) ?? []).length;
   if (/\b(your roll|the roll|roll(ed)? (came|comes)|the check|DC\s*\d+|(passed|failed) (the|a|your) check|I'm narrating)\b/i.test(prose)) out.push("game mechanics in the prose (rolls/checks are shown separately)");
   if (past >= 2 && past > present) out.push("slipped into past tense (always present tense)");
+  if (/\b(phones?|smartphones?|vids?|texting|texted|e-?mails?|selfies?|the internet|websites?|apps? store|hackers?|cyberspace|jack(ed|ing)? in|chrome implants?|neon)\b/i.test(prose)) out.push("anachronism (phones, vids, email, the internet, neon...): 2100 has familiars, lenses, messages, the Manifold");
   if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills|cycles? (slide|slid|clink|clinked|face up)|the notes back)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
   return out;
 }

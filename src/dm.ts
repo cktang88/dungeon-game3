@@ -227,6 +227,7 @@ export class DungeonMaster {
     command: boolean;
   } = { pre: null, historyBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
   private lastOoc = false;
+  private lastElapsed = 0;
 
   private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
     const creating = this.state.mode.kind === "creation";
@@ -394,6 +395,7 @@ export class DungeonMaster {
     if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
+    this.lastElapsed = elapsed;
     if (!ooc) afterTurn(this.state, elapsed); // talking to the game isn't time passing in the world
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.
     const unarchived = this.state.sim.events.filter((e) => !e.archived);
@@ -424,7 +426,7 @@ export class DungeonMaster {
     // Jev re-reads the finished narration in parallel with the ledger (background: no added latency)
     const dice = (codeLog.match(/check \w+ dc\d+: [^\n]*/g) ?? []).join("; ");
     const postP = this.post && inPlay
-      ? this.post({ action: said, narration: finalText, dice }, { sheet: info.sheetBefore, history: info.historyBefore, inventory: info.inventory.map((i) => `${i.qty}x ${i.name}`), augments: this.state.player.augments }).catch(() => null)
+      ? this.post({ action: said, narration: finalText, dice, clock: clockString(this.state.clock), elapsed: this.lastElapsed }, { sheet: info.sheetBefore, history: info.historyBefore, inventory: info.inventory.map((i) => `${i.qty}x ${i.name}`), augments: this.state.player.augments }).catch(() => null)
       : null;
     // No audit during creation: backstory claims ("I'm rich") must not become real items or money.
     if (this.auditor && finalText && !opts.system && !creating && !this.lastOoc) {

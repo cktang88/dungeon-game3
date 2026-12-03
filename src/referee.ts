@@ -274,6 +274,14 @@ const POST_QUESTIONS = {
     type: "noul",
     instructions: "Did a risky or contested action succeed in NARRATION even though DICE shows no roll was made for it?",
   },
+  invented_action: {
+    type: "noul",
+    instructions: "Does NARRATION move the player character to a different place, or have them start or carry out work or tasks, that PLAYER_ACTION did not ask for? (If PLAYER_ACTION is a NEXT/SKIP command or hands the choice to the game, answer no.)",
+  },
+  time_mismatch: {
+    type: "noul",
+    instructions: "Does NARRATION state a clock time different from CLOCK, or describe far more time passing (hours, a whole shift) than ELAPSED, or call it night/morning when CLOCK says otherwise?",
+  },
 } as const;
 
 export interface PostVerdict {
@@ -281,10 +289,12 @@ export interface PostVerdict {
   acceptsFalsePast?: number;
   speaksForPlayer?: number;
   unrolledRisk?: number;
+  inventedAction?: number;
+  timeMismatch?: number;
   ms: number;
 }
 
-export async function postCheck(turn: { action: string; narration: string; dice: string }, scene: Pick<RefereeScene, "sheet" | "history" | "inventory" | "augments">): Promise<PostVerdict | null> {
+export async function postCheck(turn: { action: string; narration: string; dice: string; clock?: string; elapsed?: number }, scene: Pick<RefereeScene, "sheet" | "history" | "inventory" | "augments">): Promise<PostVerdict | null> {
   if (!REFEREE_ENABLED) return null;
   const started = Date.now();
   const state = [
@@ -295,6 +305,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
     `HISTORY (before this turn):\n${(scene.history ?? "").slice(-2500) || "(nothing yet)"}`,
     `PLAYER_ACTION: ${turn.action.slice(0, 1000)}`,
     `DICE: ${turn.dice.slice(0, 400) || "none"}`,
+    `CLOCK (after this turn): ${turn.clock ?? "?"}; ELAPSED this turn: ${turn.elapsed ?? "?"} minutes`,
     `NARRATION: ${turn.narration.slice(0, 3000)}`,
   ].join("\n\n");
   try {
@@ -314,7 +325,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
 
 export function parsePost(a: Record<string, Answer>, ms: number): PostVerdict {
   const noul = (k: string) => (a[k]?.type === "noul" && typeof (a[k] as { noul: unknown }).noul === "number" && Number.isFinite((a[k] as { noul: number }).noul) ? Math.max(0, Math.min(1, (a[k] as { noul: number }).noul)) : undefined);
-  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), ms };
+  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), inventedAction: noul("invented_action"), timeMismatch: noul("time_mismatch"), ms };
 }
 
 /**
@@ -334,6 +345,8 @@ export function postFindings(
   else if (hi(post.acceptsFalsePast, 0.85)) notes.push("The last narration may have accepted an invented past (a promise, payment or event the record doesn't show). Don't build on it; if it isn't in the record, let it unravel.");
   if (hi(post.unrolledRisk, 0.8) && !ctx.rolled && hi(ctx.pre?.needsRoll, ROLL_AT)) notes.push("A risky, contested action succeeded last turn with no roll. From now on resolve such actions with check() and honor the result.");
   if (hi(post.speaksForPlayer, 0.85) && !ctx.delegated) notes.push(`The last narration decided the player's own words, choices or feelings${ctx.command ? " on a NEXT/SKIP, where they chose not to act" : ""}. Don't: narrate the world, and leave the player character to the player.`);
+  if (hi(post.inventedAction, 0.85) && !ctx.delegated && !ctx.command) notes.push("The last narration moved the player or had them do work they didn't ask for. The player moves and acts only when they say so.");
+  if (hi(post.timeMismatch, 0.8)) notes.push("The last narration's time didn't match the clock (a stated time, hours passing in prose with no advance(), or night/day words). Keep to <clock>; advance() whatever time you narrate.");
   if (hi(post.contradicts, 0.6)) notes.push("A fast checker thinks the last narration contradicted the record (canon, sheet or chronicle). Re-read them before you narrate and repair any slip in-fiction.");
   return { notes, revertGains };
 }

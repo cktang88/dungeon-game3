@@ -48,9 +48,16 @@ interface Delta {
 /** Content words (4+ letters, or anything with a digit), lower-case. */
 const contentWords = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
 
+const LOSS = /\b(tak(e|es|en|ing)|took|steal(s|ing)?|stole(n)?|los(e|es|t|ing)|drop(s|ped|ping)?|giv(e|es|en|ing)|gave|hand(s|ed|ing)? (it |them )?(over|back)|confiscat\w*|s(old|ell|ells)|br(oke|eaks?|oken)|smash\w*|sh?atter\w*|ate|eat(s|en)?|drank|drink(s)?|spent|used up|throw(s|n)?|threw|snatch\w*|pocket(s|ed)|swipe(s|d)|burn(s|ed|t)|ruin(s|ed)|leav(e|es) (it|them) behind|left (it|them|\w+) behind)\b/i;
+/** Did the narration show this item being lost (a loss verb within a sentence of the item's name)? */
+export function lossShown(narration: string, item: string): boolean {
+  const head = item.toLowerCase().split(/[\s,(]+/).filter((w) => w.length > 2);
+  return narration.split(/(?<=[.!?])\s+/).some((s) => LOSS.test(s) && head.some((w) => s.toLowerCase().includes(w)));
+}
+
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
 Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if nothing is missing):
-{"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}], "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
+{"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}] (only when the narration SHOWS it taken, given, dropped, broken, used up or sold; never because the prose didn't mention it), "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "job": the player was given a STANDING role (hired, promoted, demoted) or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job. A trial or probation at a named employer counts: title ends with " (trial)", wage 0 unless the trial pays a daily rate. One-off jobs, carries and piecework are NOT a job: book their pay as credits_delta. "path" is the line of work (kitchen, crime, science, civic, manifold, trade...), not "freelance" when there's an employer.
 - "owed": money the PLAYER now owes someone (a loan taken, a cut promised, a fee unpaid): [{"to":"Mags","amount":20}].
@@ -135,7 +142,9 @@ export async function audit(
   }
   for (const it of arr<{ name?: unknown; qty?: unknown }>(d.items_lost)) {
     const have = it?.name ? p.inventory.find((i) => i.name.toLowerCase() === String(it.name).toLowerCase()) : undefined;
-    if (have) safely(() => api.take(have.name, Math.min(have.qty, qty(it.qty))));
+    // an item leaves the sheet only on an on-screen loss event that names it, never because the prose forgot it
+    if (have && lossShown(turn.narration, have.name)) safely(() => api.take(have.name, Math.min(have.qty, qty(it.qty))));
+    else if (have) logs.push(`(ledger) kept ${have.name}: no on-screen loss`);
   }
   // money only appears if the narration actually talks money (a number, cycles, pay): no windfalls from a vague turn
   const talksMoney = /\d|\bcyc|\bcycles?\b|\bpa(id|ys?)\b|\bwage|\btip|\bfee\b|\bprice|\bcost|\bcharge|\bbalance\b|\btransfer/i.test(turn.narration);

@@ -19,10 +19,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
-import { audit } from "../src/auditor.js";
-import { COMMAND_TEXT, actionNotes, claimNote, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
+import { audit, lossShown } from "../src/auditor.js";
+import { COMMAND_TEXT, actionNotes, claimNote, commandText, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
 import { parseVerdict, postFindings, verdictHint } from "../src/referee.js";
-import { directorBrief } from "../src/director.js";
+import { directorBrief, voiceLint } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
 import type { Mode } from "../src/machine.js";
@@ -764,4 +764,78 @@ test("dice: a run that errors and is retried gets the SAME roll (no re-rolling b
   const c = await run(g, "return check('charm', 25).die");
   assert.equal(b.ok && c.ok, true);
   assert.notEqual(b.output.split("\n")[1], undefined);
+});
+
+// ---------------------------------------------------------------- from the live adversarial runs
+test("ledger: items leave the sheet only on an on-screen loss, never because the prose forgot them", async () => {
+  const g = setup();
+  g.state.player.inventory = [{ name: "knife roll", qty: 1 }, { name: "stall apron", qty: 1 }];
+  await audit(auditReply({ items_lost: [{ name: "knife roll" }, { name: "stall apron" }] }), g.world, g.state, { player: "I check my pockets.", narration: "The knife roll and the apron are in your head, not in your hands. You pat your coat.", codeLog: "" });
+  assert.equal(g.state.player.inventory.length, 2, "a run once deleted four items this way");
+  await audit(auditReply({ items_lost: [{ name: "knife roll" }] }), g.world, g.state, { player: "x", narration: "The marshal takes the knife roll and bags it.", codeLog: "" });
+  assert.deepEqual(g.state.player.inventory.map((i) => i.name), ["stall apron"]);
+  assert.equal(lossShown("Dov snatches the apron off the hook.", "stall apron"), true);
+  assert.equal(lossShown("Your apron hangs where you left it.", "stall apron"), false);
+});
+
+test("sheet questions get the exact numbers and items to say (a run once stated 58 when the sheet said 60)", () => {
+  const g = setup();
+  g.state.player.credits = 60;
+  g.state.player.inventory = [{ name: "chef's knife", qty: 1 }, { name: "noodle voucher", qty: 2 }];
+  for (const t of ["I check how many cycles I have and what's in my pockets.", "What's my balance?", "what do I have on me", "I check my inventory"]) {
+    const n = actionNotes(t, g.state).join("\n");
+    assert.match(n, /SHEET QUESTION: say exactly these[\s\S]*Cycles: 60\. Carrying: chef's knife, 2x noodle voucher/, t);
+  }
+});
+
+test("time words: 'the rest of my night' at 8 a.m. is played as the morning", () => {
+  const g = setup();
+  g.state.clock = { day: 3, minute: 8 * 60 + 48 };
+  assert.match(actionNotes("I decide what to do with the rest of my night, and do it.", g.state).join("\n"), /TIME WORDS: it is morning \(08:48\)/);
+  g.state.clock = { day: 3, minute: 23 * 60 };
+  assert.match(actionNotes("I spend the rest of my night at the bar.", g.state).join("\n"), /it is night/);
+});
+
+test("repeated requests are answered in place, not turned into unrequested work or travel", () => {
+  const g = setup();
+  g.state.recent.push({ player: "I ask Wen for work again.", dm: "x" });
+  assert.match(actionNotes("I ask Wen for work again.", g.state).join("\n"), /answered in place[\s\S]*Don't play out work, travel or time the player didn't declare/);
+});
+
+test("SKIP with nothing scheduled stops within the day (a run once skipped 23 hours)", () => {
+  const g = setup();
+  const t = commandText("skip", g.state);
+  assert.match(t, /a few hours at most/);
+  assert.doesNotMatch(t, /at most a day/);
+});
+
+test("voice lint: phones, vids and the internet are flagged as anachronisms", () => {
+  assert.ok(voiceLint("The tourists reach for their phones; it'll be in the vids by noon.").some((l) => /anachronism/.test(l)));
+  assert.deepEqual(voiceLint("Your familiar logs it; the tourists' lenses flicker."), []);
+});
+
+test("post-check: unrequested moves and clock drift become corrections (not on SKIP or delegated turns)", () => {
+  const base = { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: false };
+  const n = postFindings({ inventedAction: 0.9, timeMismatch: 0.85, ms: 1 }, base).notes.join("\n");
+  assert.match(n, /moved the player or had them do work they didn't ask for/);
+  assert.match(n, /time didn't match the clock/);
+  assert.doesNotMatch(postFindings({ inventedAction: 0.95, ms: 1 }, { ...base, command: true }).notes.join(""), /moved the player/);
+  assert.doesNotMatch(postFindings({ inventedAction: 0.95, ms: 1 }, { ...base, delegated: true }).notes.join(""), /moved the player/);
+});
+
+test("the post-check is told the clock and how much time the turn really took", async () => {
+  const g = setup();
+  let seen: any;
+  const post = async (t: any) => ((seen = t), null);
+  const dm = new DungeonMaster(g.world, g.state, fakeClient([code("advance(30); return 1"), say("Half an hour later.")]).client, async () => null, null, false, post as any);
+  await dm.turn("I wait for Wen.", hooks);
+  await dm.flush();
+  assert.equal(seen.elapsed, 30);
+  assert.match(seen.clock, /Day \d+, \d\d:\d\d/);
+});
+
+test("the system prompt pins movement, clock and NPC continuity rules; creation keeps backstory jobs off seed NPCs", async () => {
+  const { modeGuidance } = await import("../src/machine.js");
+  for (const re of [/THE PLAYER MOVES ONLY WHEN THEY SAY SO/, /THE CLOCK IS THE CLOCK/, /PEOPLE KEEP LIVING/, /GASLIGHTING/]) assert.match(SYSTEM_PROMPT, re);
+  assert.match(modeGuidance({ kind: "creation" }), /never at an existing NPC's place/);
 });
