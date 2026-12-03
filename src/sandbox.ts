@@ -208,7 +208,10 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       };
       if (prev && p.occupation.rank > prev.rank) addRenown(3 * p.occupation.rank, `promoted to ${p.occupation.title}`);
       // keep the career position in step with the actual job
-      if (sim.career) sim.career.position = { title: p.occupation.title, wage: p.occupation.wage, employer: p.occupation.employer };
+      if (sim.career) {
+        sim.career.position = { title: p.occupation.title, wage: p.occupation.wage, employer: p.occupation.employer };
+        writeCareerDoc(world, sim.career);
+      }
       logs.push(`occupation: ${JSON.stringify(p.occupation)}`);
       return p.occupation;
     },
@@ -333,6 +336,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** A morally defining choice: record it and shift the compass (each axis -2..2 per moment). */
     arc(what: string, shifts: Partial<Record<CompassAxis, number>> = {}) {
+      sim.lastMomentTurn = state.turn;
       if (!what || typeof what !== "string") throw new Error("arc(what, {mercy, honesty, loyalty, means}) needs a description of the choice");
       if (shifts === null || typeof shifts !== "object" || Array.isArray(shifts)) throw new Error("arc shifts must be an object like {mercy: -1, means: -2}");
       // validate everything first, then apply

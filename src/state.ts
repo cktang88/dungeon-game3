@@ -171,6 +171,8 @@ export interface Sim {
   careerTurn?: number;
   /** Consecutive failed checks; after two, the next attempt at the same goal gets a way through. */
   failStreak?: number;
+  /** Turn of the last recorded defining moment (one per few turns, so the compass isn't spammed). */
+  lastMomentTurn?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -527,6 +529,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.mysteryPull = Math.max(0, Math.round(fin(s.mysteryPull, 0)));
   s.careerTurn = Math.max(0, Math.round(fin(s.careerTurn, 0)));
   s.failStreak = Math.max(0, Math.round(fin(s.failStreak, 0)));
+  s.lastMomentTurn = Math.max(0, Math.round(fin(s.lastMomentTurn, 0)));
   delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
   s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
   if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;

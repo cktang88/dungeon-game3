@@ -19,6 +19,7 @@ const SYSTEM = `You plan careers for an open-ended text RPG set in 2100 (post-su
 - The first rung must take place in the ambition's own setting: a working kitchen for cooks, the Lyceum or a lab for science, INSIDE the Manifold (diving through a cradle or pod into a shard) for virtual-world builders, a Covenant office or the Accord Registry for officials, a crew's job for criminals.
 - Every milestone is concrete and reachable within 3-6 scenes from where they stand (who must be convinced or what must be done, where), about the career itself rather than any mystery, and grounded only in facts already established; never invent backstory for the player.
 - Every person you name must be a plausible new NPC who can be met near Kettle Street; prefer people already in play.
+- Criminal ambitions get at least two crime directions (one with an unsympathetic mark: a cheat, a bully, a rich fool) and never quietly turn into honest work unless the player chooses it.
 - If the ambition starts dark (enforcer, crook, turncoat), the first rung is that dark work itself, with a built-in pressure point (someone sympathetic to collect from, a job that hurts a bystander) so the player's moral choices have something to bite on.
 - Political or official ambitions get rungs in Covenant service, ward stewardship, delegation-gathering in the Liquid Ward, or witness/clerk work at the Accord Registry.
 - Keep the first rung and milestones clear of the city's hidden conspiracy (memory clinics, Halden-Ito, Quiet Division, the drowned dead): the career stands on its own.
@@ -88,9 +89,15 @@ ${refs || "(none matched; invent freely)"}`;
 
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
 
+/** Words that tie a career to the hidden conspiracy. Until the player digs in, careers stay clear of it. */
+const MYSTERY_RE = /\b(halden|ito|ninefold|quiet division|tideline|echo(es)?|recall clinic|memory clinic|the drowned dead|memorial shards? for the drowned|choir|meridian)\b/i;
+
 function toCareer(raw: Awaited<ReturnType<typeof ask>>, prev: Career | null, state: GameState): Career | null {
+  const clean = (state.sim.mysteryPull ?? 0) < 3;
+  const tainted = (b: unknown) => clean && MYSTERY_RE.test(JSON.stringify(b ?? ""));
+  if (raw.first_rung && tainted(raw.first_rung)) raw.first_rung = null;
   const branches = (Array.isArray(raw.branches) ? raw.branches : [])
-    .filter((b): b is Partial<Branch> => !!b && typeof b === "object")
+    .filter((b): b is Partial<Branch> => !!b && typeof b === "object" && !tainted(b))
     .map((b) => ({ direction: str(b.direction) || str(b.title), title: str(b.title) || str(b.direction), wage: Math.max(0, Math.min(1e6, Math.round(Number(b.wage) || 0))), milestone: str(b.milestone, 400), fits: str(b.fits) }))
     .filter((b) => b.direction.length >= 3 && b.title.length >= 2)
     .slice(0, 5);
@@ -105,9 +112,10 @@ function toCareer(raw: Awaited<ReturnType<typeof ask>>, prev: Career | null, sta
   return {
     title: str(raw.title) || prev?.title || String(p.flags.ambition ?? "a life"),
     position: {
-      title: str(raw.position?.title) || p.occupation?.title || prev?.position.title || "nobody yet",
-      wage: Math.max(0, Math.min(1e6, Math.round(Number(raw.position?.wage) || p.occupation?.wage || prev?.position.wage || 0))),
-      employer: str(raw.position?.employer) || p.occupation?.employer || prev?.position.employer || "self",
+      // the job they actually hold wins over the planner's guess
+      title: p.occupation?.title || str(raw.position?.title) || prev?.position.title || "nobody yet",
+      wage: Math.max(0, Math.min(1e6, Math.round(p.occupation?.wage || Number(raw.position?.wage) || prev?.position.wage || 0))),
+      employer: (p.occupation?.employer ?? "") || (tainted(raw.position) ? "" : str(raw.position?.employer)) || prev?.position.employer || "self",
     },
     history: prev?.history ?? [],
     branches: [...invented, ...planned].slice(0, 8),
@@ -125,7 +133,13 @@ export function writeCareerDoc(world: World, c: Career) {
 
 /** First plan, once the player's ambition is known. */
 export async function planCareer(client: Pick<Anthropic, "messages">, world: World, state: GameState): Promise<Career | null> {
-  const c = toCareer(await ask(client, context(world, state, "This is the START of their career: they're nobody. Include a first_rung.")), null, state);
+  const intro = "This is the START of their career: they're nobody. Include a first_rung in the ambition's own setting.";
+  let c = toCareer(await ask(client, context(world, state, intro)), null, state);
+  // no first rung (or it was dropped for touching the conspiracy): ask once more
+  if (c && !c.firstRung) {
+    const again = await ask(client, context(world, state, `${intro} Your last answer had no usable first_rung: give one, concrete, today, nothing to do with memory clinics or Halden-Ito.`)).then((r) => toCareer(r, null, state)).catch(() => null);
+    if (again && again.firstRung) c = again;
+  }
   if (c) writeCareerDoc(world, c);
   return c;
 }

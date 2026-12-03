@@ -256,6 +256,11 @@ export class DungeonMaster {
       });
       let text = "";
       stream.on("text", (d) => {
+        // Prose written before a tool call is superseded by the final narration: the player sees one answer, not two.
+        if (!text && narration.trim()) {
+          hooks.onReset?.();
+          narration = "";
+        }
         text += d;
         hooks.onText(d);
       });

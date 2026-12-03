@@ -186,8 +186,8 @@ export function repeatedPhrases(narrations: string[], names: string[] = []): str
   narrations.forEach((n, i) => {
     for (const sentence of n.toLowerCase().split(/[.!?;:"“”()\n\d]+/)) {
       const w = sentence.split(/[^\p{L}']+/u).filter(Boolean);
-      for (let k = 0; k + 4 <= w.length; k++) {
-        const gram = w.slice(k, k + 4);
+      for (let k = 0, len = 3; k + len <= w.length; len === 3 ? (len = 4) : ((len = 3), k++)) {
+        const gram = w.slice(k, k + len);
         const content = gram.filter((x) => !STOPWORDS.has(x) && x.length > 2);
         if (content.length < 2) continue;
         if (gram.some((x) => nameWords.has(x)) || gram.filter((x) => /^[\p{Lu}]/u.test(x)).length) continue;
@@ -196,8 +196,27 @@ export function repeatedPhrases(narrations: string[], names: string[] = []): str
       }
     }
   });
-  return [...seen].filter(([, ix]) => ix.size >= 2).map(([g]) => g).slice(0, 6);
+  // prefer the longer phrase when a 3-gram is just part of a repeated 4-gram
+  const hits = [...seen].filter(([, ix]) => ix.size >= 2).map(([g]) => g);
+  return hits.filter((g) => !hits.some((h) => h !== g && h.includes(g))).slice(0, 8);
 }
+
+/**
+ * Cheap checks on the DM's last narration: the voice rules the prompt states
+ * but nothing enforced (an "I" narrator, past tense, physical money).
+ */
+export function voiceLint(narration: string): string[] {
+  const out: string[] = [];
+  // drop quoted speech: NPCs may say "I" and use the past tense
+  const prose = narration.replace(/["“][^"”]*["”]/g, " ");
+  if (/(^|[.!?]\s+)I\s+(put|walked|went|took|told|gave|saw|said|think|am|was|have|had|will)\b/m.test(prose)) out.push('narrated as "I" (the narrator is never I; second person only)');
+  const past = (prose.match(/\byou\s+(walked|climbed|knocked|said|took|went|looked|turned|saw|felt|stood|sat|ran|put|gave)\b/gi) ?? []).length;
+  const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have)\b/gi) ?? []).length;
+  if (past >= 2 && past > present) out.push("slipped into past tense (always present tense)");
+  if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
+  return out;
+}
+const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
 
 /** The per-turn brief injected into the DM's context. */
 export function directorBrief(state: GameState, world?: World): string {
@@ -288,15 +307,18 @@ export function directorBrief(state: GameState, world?: World): string {
     const b = s.career.branches[Math.floor(state.turn / 3) % s.career.branches.length];
     out.push(`CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays. Try [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}.`);
   }
-  if (working && s.career?.history.length === 0) {
-    out.push("CAREER IN PROGRESS: the player is working toward a rung right now. Don't re-offer the first rung or restart the trial. Bring the current test to a verdict: if they met the condition, pay out (hire, pay, promote with grow()/job()) THIS turn.");
+  if (working) {
+    out.push("CAREER IN PROGRESS: the player is working toward a rung right now. Don't re-offer a rung they already have or restart the trial. Bring the current test to a verdict: if they met the condition, pay out (hire, pay, promote with grow()/job()) THIS turn. One condition per test; no stacking new ones.");
+  }
+  if (p.occupation && !/\(trial\)/i.test(p.occupation.title)) {
+    out.push(`GRANTED: they hold "${clip(p.occupation.title, 80)}" at ${clip(p.occupation.employer, 60)} (~${p.occupation.wage}/day). Never re-gate it: nobody treats them as a visitor or applicant for it again unless they're fired on-screen with job(null).`);
   }
   if ((s.failStreak ?? 0) >= 2) {
-    out.push(`FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress.`);
+    out.push(`FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress. The gatekeeper does NOT close the door this turn (no "come back tomorrow", no "trial's off").`);
   }
   try {
-    const names = (world?.ls("npcs/") ?? []).map((f) => f.replace(/^npcs\/|\.md$/g, "").split("-")[0]).filter((n) => n.length > 2);
-    const used = [...new Set([p.name.split(/\s+/)[0]?.toLowerCase(), ...names].filter(Boolean))];
+    const names = (world?.ls("npcs/") ?? []).map((f) => f.replace(/^npcs\/|\.md$/g, "").replace(/-/g, " ")).filter((n) => n.length > 2);
+    const used = [...new Set([p.name.toLowerCase(), ...names].filter(Boolean))];
     if (used.length) out.push(`NAMES IN USE (new NPCs need different first AND last names, and a distinct age, look and way of talking): ${used.slice(0, 40).join(", ")}`);
   } catch {
     /* no world handy */
@@ -320,10 +342,20 @@ export function directorBrief(state: GameState, world?: World): string {
     const shown = [...idle.slice(k), ...idle.slice(0, k)].slice(0, 4);
     out.push(`FACTIONS WITH NO RUNNING CLOCK (give each a next move with clock({...})): ${shown.join(", ")}`);
   }
-  if (s.sceneTurns >= 4) {
+  if (s.sceneTurns >= 6) {
+    out.push(`SCENE HAS RUN ${s.sceneTurns} TURNS at ${state.player.location}: END IT THIS TURN. Resolve what's pending (pay, verdict, consequence), then cut: time-skip with advance()/downtime() or move the player somewhere new.`);
+  } else if (s.sceneTurns >= 4) {
     out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
   }
-  const rep = repeatedPhrases(state.recent.slice(-5).map((r) => r.dm), [state.player.name]);
+  const rep = repeatedPhrases(state.recent.slice(-8).map((r) => r.dm), [state.player.name]);
+  const lint = state.recent.length ? voiceLint(state.recent.at(-1)!.dm) : [];
+  const ending = (t: string) => t.trim().split(/(?<=[.!?”"])\s+/).at(-1)?.toLowerCase().replace(/[^\p{L} ]/gu, "").trim() ?? "";
+  const endings = state.recent.slice(-10).map((r) => ending(r.dm)).filter((e) => e.split(" ").length >= 4);
+  if (endings.length >= 2 && endings.slice(0, -1).includes(endings.at(-1)!)) lint.push(`the closing line repeats an earlier turn ("${clip(endings.at(-1)!, 80)}")`);
+  if (lint.length) out.push(`LAST NARRATION BROKE THE VOICE RULES: ${lint.join("; ")}. Fix it this turn.`);
+  if (state.mode.kind !== "creation" && state.recent.length >= 3 && !state.recent.slice(-3).some((r) => MIND_RE.test(r.dm))) {
+    out.push("NO 2100 IN 3 TURNS: show the future this turn: a Mind or civic system speaking, a familiar's aside, a lens overlay, a drone, someone diving into a shard. Machines count, weigh and log; humans sign, taste, judge and care.");
+  }
   if (rep.length) out.push(`STOP REPEATING these phrases/motifs from recent turns: ${rep.map((r) => `"${r}"`).join(", ")}`);
   // Pacing
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
@@ -335,9 +367,11 @@ export function directorBrief(state: GameState, world?: World): string {
   const arcLabel = compassLabel(p.arc);
   if (state.mode.kind !== "creation") {
     out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).map((m) => clip(m, 160)).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
-    if (state.turn >= 6 && p.arc.moments.length === 0 && state.turn % 3 === 0) {
-    out.push("NO DEFINING CHOICE YET: within their own work, put a small moral choice on the table (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; don't judge.");
-  }
+    const lastMoment = s.lastMomentTurn ?? 0;
+    if (state.turn >= 6 && state.turn - lastMoment >= 6 && state.turn % 3 === 0) {
+      const turnArc = /\b(turn|redeem|redemption|go straight|get out|fall|corrupt|become (good|bad))\b/i.test(String(p.flags.ambition ?? ""));
+      out.push(`${p.arc.moments.length ? "NO DEFINING CHOICE IN A WHILE" : "NO DEFINING CHOICE YET"}: within their own work, put a real moral choice on the table${turnArc ? " that tests the turn their ambition names (the old life pulls; the new one costs)" : ""} (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; consequences follow either way; don't judge.`);
+    }
   }
   const tier = tierOf(p.renown, s.registry);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);

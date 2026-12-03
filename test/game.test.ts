@@ -244,7 +244,7 @@ test("director: world keeps moving in long scenes; scene-length + ambition + rep
   assert.ok(state.sim.clocks.reduce((a, c) => a + c.filled, 0) > filledBefore, "pulse moved clocks");
   assert.ok(state.sim.offscreen.length > 0);
   const brief = directorBrief(state);
-  assert.match(brief, /SCENE RUNNING LONG/);
+  assert.match(brief, /SCENE RUNNING LONG|SCENE HAS RUN \d+ TURNS/);
   assert.match(brief, /MISSING: no 'path' thread/);
   state.sim.threads.push({ id: "ambition", title: "Run my own kitchen", kind: "path", status: "active", stage: 0, next: "trial shift at Wen's", beats: [], involves: [], known: true, lastTurn: 0 });
   assert.match(directorBrief(state), /SPOTLIGHT[\s\S]*Run my own kitchen/);

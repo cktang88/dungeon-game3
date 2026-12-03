@@ -367,7 +367,7 @@ Each seed lists: a fantasy line, **In** (two ways in for a nobody near Kettle St
 *Seam:* Recall patients with "adverse reactions" share a dream, and their gap lengths match.
 #### Medic  `#seed-medic` `#domain-care`
 *Human hands on human pain; Minds diagnose, people consent and comfort.*
-- **In:** take the Ninefold overnight orderly shift; stitch a burned line cook with a kitchen needle.
+- **In:** take a Steward Commons night-clinic orderly shift; stitch a burned line cook with a kitchen needle.
 - **Grows:** street medic; clinic owner; Unforked surgeon; ethics-board physician; countersigner for every Restore in the district.
 - **Hybrid** `#hybrid`: + `#seed-consent-witness`; + `#seed-smuggler` (unlicensed bodies).
 - **Factions:** civic-steward, halden-ito, the-unforked, tidewardens.

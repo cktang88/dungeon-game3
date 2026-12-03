@@ -95,7 +95,7 @@ test("#8 paths are canonical across write/read/exists/move/links", async () => {
   assert.ok(g.world.exists("npcs/q.md"));
 });
 
-test("#9 narration includes text the player saw before a tool call", async () => {
+test("#9 prose before a tool call is superseded (with a reset) by the final narration: the player and the DM's memory see one answer", async () => {
   const g = setup();
   const fake = fakeClient([
     [
@@ -105,9 +105,13 @@ test("#9 narration includes text the player saw before a tool call", async () =>
     [{ type: "text", text: "He waves you through.", citations: null } as any],
   ]);
   const dm = new DungeonMaster(g.world, g.state, fake.client, async () => null, null);
-  const out = await dm.turn("I knock.", { onText: () => {} });
-  assert.match(out, /door creaks[\s\S]*waves you through/);
-  assert.match(g.state.recent.at(-1)!.dm, /door creaks/);
+  let shown = "";
+  let resets = 0;
+  const out = await dm.turn("I knock.", { onText: (d) => (shown += d), onReset: () => ((shown = ""), resets++) });
+  assert.equal(out.trim(), "He waves you through.");
+  assert.equal(resets, 1);
+  assert.equal(shown.trim(), out.trim(), "what the player sees matches the narration");
+  assert.equal(g.state.recent.at(-1)!.dm.trim(), "He waves you through.");
 });
 
 test("#10 ls/grep: lore routing is exact; prefixes are case-sensitive, no wildcards", () => {
@@ -447,4 +451,42 @@ test("career work keeps the off-path alarm quiet; fail streaks, trials and agend
   assert.equal(g.state.player.occupation?.title, "Pot wash (trial)");
   // names already in use are listed so new NPCs don't collide
   assert.match(directorBrief(g.state, g.world), /NAMES IN USE/);
+});
+
+test("round 7: voice lint, mystery-free careers, owed money, unrolled setbacks, declined rungs", async () => {
+  const { voiceLint, directorBrief } = await import("../src/director.js");
+  assert.match(voiceLint("I put the forty cycles back in your account. You climbed the stairs and knocked.").join(), /"I"/);
+  assert.match(voiceLint("You walked in. You climbed up. You knocked twice.").join(), /past tense/);
+  assert.match(voiceLint("She drops a coin in your palm.").join(), /physical money/);
+  assert.deepEqual(voiceLint('You climb the stairs. "I walked here," she says.'), []);
+  const g = setup();
+  // planner drops branches tied to the conspiracy while the player hasn't dug
+  const { planCareer } = await import("../src/planner.js");
+  g.state.player.flags.ambition = "Accord Registry clerk";
+  let calls = 0;
+  const plan = {
+    messages: {
+      create: async () => {
+        calls++;
+        const body = calls === 1
+          ? { title: "t", position: { title: "nobody" }, branches: [{ direction: "orderly at Ninefold", title: "Halden-Ito intake aide", wage: 20, milestone: "m" }, { direction: "Registry runner", title: "floor runner", wage: 25, milestone: "carry ten files" }], first_rung: { who: "Odette", where: "Ninefold clinic", task: "watch the intake" } }
+          : { title: "t", branches: [{ direction: "Registry runner", title: "floor runner", wage: 25, milestone: "carry ten files" }], first_rung: { who: "Clerk Ama Osei", where: "Registry Hill", task: "sort a morning's filings" } };
+        return { content: [{ type: "text", text: JSON.stringify(body) }] };
+      },
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  const c = await planCareer(plan, g.world, g.state);
+  assert.ok(c && c.branches.every((b) => !/ninefold|halden/i.test(JSON.stringify(b))));
+  assert.equal(calls, 2, "a dropped first rung is asked for again");
+  assert.match(c!.firstRung!.where, /Registry/);
+  g.state.sim.career = c!;
+  const reply = (o: unknown) => ({ messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify(o) }] }) } }) as unknown as Pick<Anthropic, "messages">;
+  const debt0 = g.state.player.debt;
+  await audit(reply({ owed: [{ to: "Mags", amount: 20 }], setback: true, declined_rung: "refused to rob the neighbour" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  assert.equal(g.state.player.debt, debt0 + 20);
+  assert.equal(g.state.sim.failStreak, 1);
+  assert.match(g.state.sim.replan ?? "", /declined/);
+  // a held job is GRANTED, never re-gated
+  g.state.player.occupation = { path: "civic", title: "floor runner", employer: "Accord Registry", rank: 0, wage: 25 } as any;
+  assert.match(directorBrief(g.state), /GRANTED: they hold "floor runner"/);
 });

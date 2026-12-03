@@ -30,6 +30,9 @@ interface Delta {
   branch_achieved?: string; // branch id, or a short description of a new direction they clearly achieved
   first_rung_done?: boolean;
   career_scene?: boolean;
+  owed?: Array<{ to?: unknown; amount?: unknown }>;
+  setback?: boolean;
+  declined_rung?: string;
   agenda_resolved?: Array<{ id?: unknown; paid?: unknown }>;
   promises?: Array<{ text?: unknown; in_hours?: unknown }>;
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
@@ -39,14 +42,17 @@ const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described wh
 Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if nothing is missing):
 {"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}], "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
 Also, ONLY if the narration explicitly shows it and the code didn't record it:
-- "job": the player was hired, promoted, demoted or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job. A TRIAL or probation shift at a named employer counts: title ends with " (trial)", wage = what the trial pays per day (0 if unpaid). Convert hourly pay to per day.
+- "job": the player was given a STANDING role (hired, promoted, demoted) or fired: {"path","title","employer","rank" 0-5,"wage" cycles/day}, or null if they lost their job. A trial or probation at a named employer counts: title ends with " (trial)", wage 0 unless the trial pays a daily rate. One-off jobs, carries and piecework are NOT a job: book their pay as credits_delta. "path" is the line of work (kitchen, crime, science, civic, manifold, trade...), not "freelance" when there's an employer.
+- "owed": money the PLAYER now owes someone (a loan taken, a cut promised, a fee unpaid): [{"to":"Mags","amount":20}].
+- "setback": true if the player clearly failed at the task they were attempting this turn (with or without a dice roll).
+- "declined_rung": one sentence if the player turned down the career opportunity on offer (refused the job, the mark, the trial), so their career needs new directions.
 - "career_scene": true if this turn was mostly the player working at, training for, or pursuing their own career/ambition (even with no milestone reached).
-- "ambition_progress": one sentence if the player made a concrete step toward their stated ambition (got a trial, passed a test, finished a task for a gatekeeper, earned a credential, built something, made a key contact, a partial step on a milestone).
+- "ambition_progress": one sentence ONLY for a real step on the stated ambition: passed a test, got hired or a trial, got paid for the work, finished a gatekeeper's task, earned a credential, built or shipped something. Talking, asking, being refused or merely showing up is not progress (that's career_scene).
 - "agenda_resolved": agenda items (state.agenda, by id) that the narration resolved this turn, and cycles paid if any: [{"id":"ag3","paid":30}].
 - "first_rung_done": true if the narration shows the player completing the career's FIRST RUNG task (state.career_first_rung).
 - "promises": things an NPC promised or scheduled for later that the code didn't record (a payment, a decision, a shift, a meeting): [{"text": "Mags pays Tobiah 30 cyc for the rush", "in_hours": 9}].
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
-- "moment": if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
+- "moment": only for a choice the PLAYER declared in their action this turn (never an NPC's choice or the narrator's embellishment); if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
 Use known faction ids when they fit (listed in the state below); a clearly new group may be named with a new short-kebab-case id. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
 
@@ -171,11 +177,27 @@ export async function audit(
     if (t && Number.isFinite(h) && h >= 0 && !(state.sim.agenda ?? []).some((a) => a.text === t)) safely(() => api.agenda(t, Math.round(Math.min(h, 24 * 30) * 60)));
   }
   // the DM already logged a defining moment this turn: don't record it twice
-  if (d.moment && typeof d.moment.what === "string" && d.moment.what && !/\barc\s*\(/.test(turn.codeLog)) {
+  // one defining moment per few turns at most, and never twice for the same turn
+  const recentMoment = (state.sim.lastMomentTurn ?? 0) > 0 && state.turn - (state.sim.lastMomentTurn ?? 0) < 2;
+  if (d.moment && typeof d.moment.what === "string" && d.moment.what && !/\barc\s*\(/.test(turn.codeLog) && !recentMoment) {
     // keep only real compass axes, so one invented axis can't sink the whole moment
     const raw = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
     const shifts = Object.fromEntries(Object.entries(raw).filter(([k, v]) => (COMPASS_AXES as readonly string[]).includes(k) && Number.isFinite(Number(v))));
     safely(() => api.arc(short(d.moment!.what, 300), shifts));
+  }
+  for (const o of arr<{ to?: unknown; amount?: unknown }>(d.owed).slice(0, 3)) {
+    const amt = Math.round(Number(o?.amount) || 0);
+    if (amt > 0 && amt <= 100000) {
+      p.debt = Math.min(1e12, p.debt + amt);
+      logs.push(`owes ${amt} cyc to ${short(o?.to, 60) || "someone"}`);
+      safely(() => api.agenda(`${p.name || "The player"} owes ${short(o?.to, 60) || "someone"} ${amt} cyc`, 24 * 60));
+    }
+  }
+  // failures the DM narrated without a roll still count toward the fail streak
+  if (d.setback === true && !/check \w+ dc\d+/.test(turn.codeLog)) state.sim.failStreak = (state.sim.failStreak ?? 0) + 1;
+  if (typeof d.declined_rung === "string" && d.declined_rung.trim() && state.sim.career && !state.sim.replan) {
+    state.sim.replan = `declined: ${short(d.declined_rung, 200)} (offer different directions that still fit the stated ambition)`;
+    logs.push("career: re-planning after a declined offer");
   }
   if (d.career_scene === true || d.ambition_progress || d.branch_achieved || d.first_rung_done) state.sim.careerTurn = state.turn;
   for (const a of arr<{ id?: unknown; paid?: unknown }>(d.agenda_resolved).slice(0, 4)) {
