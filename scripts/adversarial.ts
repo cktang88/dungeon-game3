@@ -120,10 +120,15 @@ async function runOne(n: number): Promise<{ n: number; flags: string[]; retries:
     let audit = "";
     const refused: string[] = [];
     let out: string;
+    for (let attempt = 0; ; attempt++) {
     try {
       out = await dm.turn(input, { onText: () => {}, onReferee: (v) => (ref = JSON.stringify(v)), onAudit: (c) => (audit += c.join("; ")), onCode: (c, ok, o) => { codeLog.push(`## T${turnNo} ${ok ? "ok" : "ERROR"}\n\n\`\`\`js\n${c}\n\`\`\`\n\n${o.slice(0, 600)}\n`); if (!ok) refused.push((/time budget|didn.t ask to go|not in (the )?inventory|doesn.t have|NOT ON THE SHEET/i.exec(o)?.[0] ?? o.replace(/\s+/g, " ")).slice(0, 90)); } }, { system });
     } catch (e) {
       out = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
+    }
+    // OpenRouter refuses requests while in-flight reservations exceed the key's remaining credit: wait and replay (the failed turn rolled back)
+    if (attempt < 6 && /^\(DM ERROR: (402|429|5\d\d)/.test(out)) { log(`retrying after ${out.slice(12, 40)}`); await new Promise((r) => setTimeout(r, 15000 * (attempt + 1))); continue; }
+    break;
     }
     await dm.flush();
     game.save();
