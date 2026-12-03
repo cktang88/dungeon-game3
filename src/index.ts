@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * SALTGRAVE — terminal client.
- *   npm start                 new game or continue the "default" save
- *   npm start -- --save NAME  use another save slot
- *   npm start -- --debug      show the DM's code and results
+ *   npm run cli                 new game or continue the "default" save
+ *   npm run cli -- --save NAME  use another save slot
+ *   npm run cli -- --debug      show the DM's code and results
  */
 import path from "node:path";
 import readline from "node:readline/promises";

@@ -15,11 +15,10 @@ You wake in a memory clinic with 72 hours missing. You're nobody, which means yo
 npm install
 export OPENROUTER_API_KEY=...       # Haiku 5.5 (DM) + Jev 1.14 (referee) via OpenRouter
 # or: export ANTHROPIC_API_KEY=... # Haiku direct from Anthropic (referee off)
-npm run web                         # web UI → http://localhost:3000 (the nice way to play)
-npm start                           # terminal version: new game / continue
-npm start -- --save run2 --debug    # another slot; show the DM's code
-DM_MOCK=1 npm start                 # fully offline fake DM: try everything without an API key
-npm run web:mock                    # same, in the web UI
+npm start                           # web UI → http://localhost:3000
+npm run start:mock                  # web UI with a fully offline fake DM: try everything without an API key
+npm run cli                         # terminal version: new game / continue
+npm run cli -- --save run2 --debug  # another slot; show the DM's code
 ```
 
 The web UI and the CLI share save slots. Options: `PORT=8080`; and if you reach it through anything but localhost (a forwarded port, a remote box), set `ALLOW_HOST=host:port` or the same-origin check refuses your actions.
