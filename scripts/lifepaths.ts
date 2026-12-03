@@ -176,7 +176,7 @@ async function runPath(id: string): Promise<Verdict> {
   const transcript: Array<{ p: string; d: string; code: number; errors: number; secs: number }> = [];
   const log = (s: string) => console.log(`[${id}] ${s}`);
 
-  const opening = "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
+  const opening = "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
   let action = opening;
   for (let turn = 0; turn <= TURNS; turn++) {
     const t0 = Date.now();
@@ -238,9 +238,9 @@ async function runPath(id: string): Promise<Verdict> {
 
 // varied starting lives, so every run doesn't open as the same "freight dispatcher"
 const BACKGROUNDS = [
-  "a laundry-hall attendant in Steward Commons", "a part-time tide-gauge reader", "a sleeve-rental cleaner", "a retired choir singer living on the Dividend",
-  "a fabber-kiosk repairer", "a heron-colony volunteer in the tower forests", "a night ferry deckhand on the Glasswater canals", "a Registry Hill photocopy clerk",
-  "a kitchen dishwasher on Kettle Street", "a failed Lyceum dropout who tutors kids", "a Liquid Ward delegation-board painter", "an apprentice pump-house greaser",
+  "a laundry-hall attendant in Steward Commons", "a part-time lift mechanic", "a sleeve-rental cleaner", "a retired choir singer living on the Dividend",
+  "a fabber-kiosk repairer", "a heron-colony volunteer in the tower forests", "a night-market stallholder in the Undercroft", "a Registry Hill photocopy clerk",
+  "a kitchen dishwasher on Kettle Street", "a failed Lyceum dropout who tutors kids", "a Liquid Ward delegation-board painter", "an apprentice grid linesman",
   "a Manifold tour guide for sleeve-tourists", "a seed-bank courier between rooftop gardens", "a hospice companion for the slowly dying", "an Exchange floor runner",
 ];
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];

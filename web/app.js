@@ -13,15 +13,15 @@ const SPARKS = [
   "cook my way to my own kitchen", "street cop who actually solves things", "crime boss with a loyal crew", "legendary thief",
   "build a business from nothing", "Lyceum student with a thesis that matters", "scientist who discovers something real",
   "climb the Accord Registry", "Liquid Ward politician with a million delegations", "investigative journalist", "Manifold worldbuilder",
-  "deep diver mapping the drowned city", "smuggler between Covenants", "doctor for people the system forgot", "priest of a new faith",
+  "undercity explorer mapping the sealed old city", "smuggler between Covenants", "doctor for people the system forgot", "priest of a new faith",
   "Mind-whisperer: a human a Mind trusts", "fork-wrangler: herd runaway copies", "provenance notary: certify what's real",
   "consent witness for Mind contracts", "sleeve tailor fitting bodies", "delegation broker", "shard ecologist", "memory curator",
-  "advocate for uplifted animals", "slow-time monk", "Tidewarden pump captain", "bounty hunter of rogue forks", "revolutionary",
+  "advocate for uplifted animals", "slow-time monk", "Works Guild grid boss", "bounty hunter of rogue forks", "revolutionary",
   "musician people cross the Manifold to hear", "duelist in a Long Tail arena", "salvage king of the Fallow", "spy for a Mind",
-  "heron-keeper of the tower forests", "fixer who knows everyone", "found a fork dynasty", "teacher of feral kids in the Sump",
-  "chef to the Spires' rich", "Exchange trader", "Accord Marshal", "Echo-whisperer", "sea-wall engineer", "courier who never fails",
+  "heron-keeper of the tower forests", "fixer who knows everyone", "found a fork dynasty", "teacher of feral kids in the Undercroft",
+  "chef to the Spires' rich", "Exchange trader", "Accord Marshal", "Echo-whisperer", "lift-and-line mechanic", "courier who never fails",
   "con artist", "assassin who's tired", "union organizer for human work", "cartographer of the deep Manifold", "rogue biologist",
-  "landlord of a drowned block", "tattooist of living ink", "ghostwriter for Minds", "pilgrim to the Deep Signal", "just survive, honestly",
+  "landlord of a crumbling tower", "tattooist of living ink", "ghostwriter for Minds", "pilgrim to the Deep Signal", "just survive, honestly",
 ];
 const pickSparks = (n) => [...SPARKS].sort(() => Math.random() - 0.5).slice(0, n);
 
@@ -353,12 +353,12 @@ $("input").addEventListener("input", autosize);
 const PRESETS = [
   { tag: "the cook", name: "Tobiah Quill", pronouns: "he/him", before: "a laundry-hall attendant in Steward Commons who spends his nights chasing a good meal", vice: "cheap synth-coffee", dear: "my younger sister, Mira", ambition: "cook my way to my own kitchen" },
   { tag: "the fixer", name: "Vesna Kade", pronouns: "she/her", before: "a Dividend nobody who fixes maintenance creatures for tips", vice: "betting on Exchange markets", dear: "my sister Ilka", ambition: "become a real scientist" },
-  { tag: "the crook", name: "Dario Venn", pronouns: "he/him", before: "a debt collector for a Sump crew who stopped asking questions", vice: "winning fights I should walk away from", dear: "the old woman who raised me, Nan Okoro", ambition: "crime boss with a loyal crew, or the man who finally gets out" },
+  { tag: "the crook", name: "Dario Venn", pronouns: "he/him", before: "a debt collector for an Undercroft crew who stopped asking questions", vice: "winning fights I should walk away from", dear: "the old woman who raised me, Nan Okoro", ambition: "crime boss with a loyal crew, or the man who finally gets out" },
   { tag: "the builder", name: "Ines Okafor", pronouns: "she/her", before: "a records clerk who builds tiny worlds in the Manifold after hours", vice: "never finishing anything", dear: "my brother Tunde", ambition: "Manifold worldbuilder people cross shards to visit" },
   { tag: "the climber", name: "Corin Ashby", pronouns: "they/them", before: "a floor runner at the Accord Registry who reads everything they carry", vice: "flattery", dear: "my partner, Sef", ambition: "climb the Accord Registry until my signature matters" },
-  { tag: "the thief", name: "Wren Halloway", pronouns: "she/her", before: "a seawall gauge reader with quick hands and a lot of keys", vice: "taking things just to see if I can", dear: "my best friend Pip, who owes the wrong people", ambition: "legendary thief" },
-  { tag: "the diver", name: "Teodor Lisk", pronouns: "he/him", before: "a salvage diver who knows the Drowned Metro by touch", vice: "the hum; I go down just to hear it", dear: "my daughter, Ana", ambition: "map the drowned city deeper than anyone" },
-  { tag: "the organizer", name: "Priya Sandoval", pronouns: "she/her", before: "a pump-line welder in the Tidewarden guild", vice: "starting arguments in bars", dear: "my crew on the night shift", ambition: "union organizer for human work" },
+  { tag: "the thief", name: "Wren Halloway", pronouns: "she/her", before: "a lift mechanic with quick hands and a lot of keys", vice: "taking things just to see if I can", dear: "my best friend Pip, who owes the wrong people", ambition: "legendary thief" },
+  { tag: "the delver", name: "Teodor Lisk", pronouns: "he/him", before: "an undercity salvager who knows the Dead Metro by touch", vice: "the hum; I go down just to hear it", dear: "my daughter, Ana", ambition: "map the sealed old city deeper than anyone" },
+  { tag: "the organizer", name: "Priya Sandoval", pronouns: "she/her", before: "a night-shift grid linesman in the Works Guild", vice: "starting arguments in bars", dear: "my crew on the night shift", ambition: "union organizer for human work" },
   { tag: "the nobody", name: "Sam Ellery", pronouns: "they/them", before: "nobody in particular, living on the Dividend in a pod above Kettle Street", vice: "Recall sessions, more than I should", dear: "my cat, Biscuit", ambition: "just survive, honestly, and find out what I'm good at" },
 ];
 const FIRST = ["Ada", "Bao", "Cass", "Dima", "Eli", "Femi", "Gale", "Hana", "Ivo", "Jun", "Kit", "Lio", "Mae", "Nico", "Oona", "Pell", "Quinn", "Rafe", "Sol", "Tamsin", "Uri", "Vale", "Wynn", "Yara", "Zev", "Mika", "Rosa", "Theo", "Noor", "Aki"];

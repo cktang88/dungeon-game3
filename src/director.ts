@@ -368,7 +368,7 @@ export function directorBrief(state: GameState, world?: World): string {
   if (state.mode.kind !== "creation" && state.recent.length >= 3 && !state.recent.slice(-3).some((r) => MIND_RE.test(r.dm))) {
     out.push("NO 2100 IN 3 TURNS: show the future this turn: a Mind or civic system speaking, a familiar's aside, a lens overlay, a drone, someone diving into a shard. Machines count, weigh and log; humans sign, taste, judge and care.");
   }
-  // paraphrased motifs: the same content word in most recent narrations ("gauge", "tea", "fig")
+  // paraphrased motifs: the same content word in most recent narrations ("lamp", "tea", "fig")
   {
     const recent6 = state.recent.slice(-6).map((r) => r.dm.toLowerCase());
     if (recent6.length >= 5) {

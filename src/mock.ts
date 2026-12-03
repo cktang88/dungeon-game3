@@ -10,7 +10,7 @@ const LINES = [
   "The fig trees drip. Somewhere down the street a cook laughs at something a Mind said, and the smell of broth rolls out over the stones.",
   "A delivery drone drifts past at head height, patient as a fish. On the delegation-board, the name Wren has climbed again.",
   "Your familiar hums a half-note, the way it does when it wants to tell you something and has decided not to.",
-  "The tide-gate groans far off. The sea is louder tonight, or you're listening harder.",
+  "Somewhere above, a delivery drone ticks past. The tower settles around you with a sound like knuckles.",
 ];
 
 export function mockClient(): Pick<Anthropic, "messages"> {
@@ -37,7 +37,7 @@ export function mockClient(): Pick<Anthropic, "messages"> {
       content = [{ type: "tool_use", id: `mock_${n++}`, name: "run_code", input: { code }, caller: { type: "direct" } } as unknown as Anthropic.ToolUseBlock];
     } else {
       const opener = action.startsWith("New game")
-        ? "You wake to the sound of the sea through a shell-ridged wall. A soft voice from the room itself says, \"Easy. You're safe. You've been with us a little while.\" Seventy-two hours are missing, and you can feel the shape of them like a tooth gone.\n\n\"Before we discharge you,\" the clinic voice says, \"who are you?\""
+        ? "You wake to the city through a shell-ridged wall: wind between towers, a kitchen's last pans. A soft voice from the room itself says, \"Easy. You're safe. You've been with us a little while.\" Seventy-two hours are missing, and you can feel the shape of them like a tooth gone.\n\n\"Before we discharge you,\" the clinic voice says, \"who are you?\""
         : creating
           ? `(offline mock DM) "Welcome back, then," the clinic voice says. You're free to go whenever you like. ${LINES[n % LINES.length]}`
           : `(offline mock DM) You ${action.replace(/^i /i, "").replace(/\.$/, "").slice(0, 200)}. ${LINES[n % LINES.length]}`;

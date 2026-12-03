@@ -40,11 +40,11 @@ ${c.magenta("  ██      ██   ██ ██         ██    ██      
 ${c.cyan("  ███████ ███████ ██         ██    ██   ███ ██████  ███████ ██    ██ █████  ")}
 ${c.cyan("       ██ ██   ██ ██         ██    ██    ██ ██   ██ ██   ██  ██  ██  ██     ")}
 ${c.cyan("  ███████ ██   ██ ███████    ██     ██████  ██   ██ ██   ██   ████   ███████")}
-${c.dim("  2100. sixty years after the minds woke up. a city over a drowned city over something older.")}
+${c.dim("  2100. sixty years after the minds woke up. a city built on its dead, and something older under that.")}
 ${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_MODEL : "off"}`)}
 `;
 
-const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the drowned city.
+const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the sealed old city below.
 Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /save  /export  /debug  /help  /quit`;
 
 async function main() {
@@ -161,7 +161,7 @@ async function main() {
 
   if (state.turn === 0) {
     await play(
-      "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the sea audible, a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.",
+      "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.",
       true,
     );
   }

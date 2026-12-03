@@ -247,7 +247,7 @@ export function seedRegistry(): Registry {
       seed("path", "path", "the player's ambition / career", { spotlight: "path", resolveRenown: 12 }),
     ]),
     realms: by([
-      seed("physical", "Saltgrave", "the city and the drowned strata below; depth counts down", { axis: "depth" }),
+      seed("physical", "Saltgrave", "the city and the sealed old city below it; depth counts down", { axis: "depth" }),
       seed("manifold", "the Manifold", "the virtual universe; layers count outward (M0, M1, ...)", { axis: "layer" }),
     ]),
     sceneTypes: by([
@@ -347,8 +347,8 @@ export function nextTierMin(renown: number, reg?: Registry): number | null {
 }
 
 export const FACTIONS = [
-  "civic-steward", "halden-ito", "the-exchange", "liquid-ward", "tidewardens", "lantern-compact", "the-unforked",
-  "drowned-parish", "accord-registry", "accord-marshals", "slow-kitchens", "the-lyceum", "house-vey", "quiet-hands",
+  "civic-steward", "halden-ito", "the-exchange", "liquid-ward", "works-guild", "lantern-compact", "the-unforked",
+  "deep-parish", "accord-registry", "accord-marshals", "slow-kitchens", "the-lyceum", "house-vey", "quiet-hands",
   "cartographers-lodge",
 ] as const;
 
@@ -356,12 +356,12 @@ export const FACTIONS = [
 export function dayPhase(c: GameTime): string {
   const h = Math.floor(c.minute / 60);
   if (h < 5) return "deep night: kitchens closed, streets near-empty, night shifts only";
-  if (h < 7) return "dawn: first light, early kitchens lighting stoves, pump shift change";
+  if (h < 7) return "dawn: first light, early kitchens lighting stoves, grid crews changing shift";
   if (h < 11) return "morning: markets open, offices and the Registry working";
   if (h < 14) return "midday: lunch service, the city at its busiest";
   if (h < 17) return "afternoon: work hours, prep for dinner service";
   if (h < 21) return "evening: dinner rush on Kettle Street, crowds, sleeve-tourists";
-  return "late evening: kitchens closing, bars and the Sump waking up";
+  return "late evening: kitchens closing, bars and the Undercroft markets waking up";
 }
 
 export function clockString(c: GameTime): string {

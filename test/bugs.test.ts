@@ -352,12 +352,12 @@ test("careers branch: brief shows open directions; auditor grows them; unlisted 
   assert.equal(g.state.player.occupation?.title, "kitchen smuggler");
   assert.equal(g.state.sim.replan, "kitchen smuggler: run a crate of real lemons past the Tidewardens");
   assert.equal(g.state.sim.career.branches.length, 1);
-  await audit(reply({ branch_achieved: "started teaching knife skills to Sump kids" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
+  await audit(reply({ branch_achieved: "started teaching knife skills to Undercroft kids" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
   assert.match(g.state.sim.career.history.at(-1)!, /teaching knife skills/);
   const r = await run(g, "branch({direction:'open a night market', title:'market boss', milestone:'get 5 stalls to pay you rent'}); return grow('open a night market')");
   assert.equal(r.ok, true, r.output);
   assert.equal(g.state.sim.career.position.title, "market boss");
-  await run(g, "beat('tideline','a'); beat('rising-water','b'); beat('wren','c')");
+  await run(g, "beat('tideline','a'); beat('low-hum','b'); beat('wren','c')");
   assert.match(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
 });
 
@@ -393,7 +393,7 @@ test("mystery is opt-in: pull grows only from digging; personal clocks wait; bri
   const { directorBrief } = await import("../src/director.js");
   const g = setup();
   const qd = g.state.sim.clocks.find((c) => c.id === "qd-reacquire")!;
-  const surge = g.state.sim.clocks.find((c) => c.id === "surge-night")!;
+  const surge = g.state.sim.clocks.find((c) => c.id === "dark-night")!;
   passTime(g.state, 60 * 24 * 5);
   assert.equal(qd.filled, 0, "Quiet Division must not come for an un-curious player");
   assert.ok(surge.filled > 0, "distant world clocks keep running");
@@ -500,7 +500,7 @@ test("round 8: arc shapes, first rungs that fit, momentum, backstory jobs, gate 
   assert.equal(arcShape("cook my way to my own kitchen").dark, false);
   const g = setup();
   g.state.player.flags.ambition = "legendary thief";
-  assert.equal(rungFits(g.state, { who: "Sable", where: "the Glasswater market", task: "lift a purse from a fat Exchange trader" }), true);
+  assert.equal(rungFits(g.state, { who: "Sable", where: "the Glasshill market", task: "lift a purse from a fat Exchange trader" }), true);
   assert.equal(rungFits(g.state, { who: "Sable", where: "the Guild", task: "count birds for the survey, honestly" }), false);
   assert.equal(rungFits(g.state, { who: "Sable", where: "a pawnshop", task: "steal a ledger without hurting anyone" }), false);
   g.state.player.flags.ambition = "Manifold worldbuilder";

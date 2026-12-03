@@ -7,7 +7,7 @@ An open-ended text game with no fixed map. Claude Haiku 5.5 runs the world as Du
 - Most of life and money moved into the **Manifold**, a virtual universe of billions of worlds whose currency is compute, called *cycles*.
 - Governments are subscriptions you choose.
 - People fork, merge, upload and resleeve.
-- The physical city of Saltgrave is quiet, half-empty and rewilding. It sits on top of a city that drowned in 2061.
+- The physical city of Saltgrave is quiet, half-empty and rewilding. It sits on top of the old city that drowned in 2061, drained and sealed decades ago.
 
 You wake in a memory clinic with 72 hours missing. You're nobody, which means you can become anyone.
 
@@ -28,7 +28,7 @@ In-game: `/status /sheet /inv /clues /codex /threads /journal /where /export /de
 ## What you can do
 - **Live any life, starting from nobody.** `lore/lifepaths.md` covers 20 paths: cook, cop, crime boss, scientist, student, official, politician, thief, smuggler, revolutionary, journalist, artist, priest, doctor, explorer, Manifold worldbuilder, Mind-envoy, laborer, fork-dynasty founder and more. Each path has a way in from nobody, a 0–5 ladder with wages and milestones, the factions involved, and the risks. Careers, businesses, holdings, crews, delegations, heat and renown are all real game state. Time-skips such as "I work the line for two weeks" run the economy and the world forward.
 - **Explore without limit in two directions.**
-  - **Down** into the drowned city: the Sump, the Drowned Metro, Old Meridian, the Catacombs, and below.
+  - **Down** into the sealed old city: the Undercroft, the Dead Metro, Old Meridian, the Catacombs, and below.
   - **Out** through the Manifold: the Commons, the Holdings, the Long Tail, the Fallow, the Archives, and beyond.
 
   Every new stratum is generated when you get there, is permanent once written, and ties back into the web. The deepest layer you reach counts toward renown.

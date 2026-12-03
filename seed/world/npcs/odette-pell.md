@@ -6,7 +6,7 @@ location: locations/saltgrave/ninefold-clinic.md
 disposition: wary
 ---
 # Odette Pell
-Night carer, fifties, tired eyes, a rosary made of old tide-tokens. Human, embodied, Charter employee (Charter law requires a human on shift). Speaks softly, ends sentences with "...alright?" when nervous.
+Night carer, fifties, tired eyes, a rosary made of old transit tokens. Human, embodied, Charter employee (Charter law requires a human on shift). Speaks softly, ends sentences with "...alright?" when nervous.
 ## Wants
 - To keep her job and her granddaughter's school fees paid; to not be a monster.
 ## Fears

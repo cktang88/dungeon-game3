@@ -279,7 +279,7 @@ export class World {
   /**
    * Ranked full-text search (BM25 + stemming). Pass natural words; they are
    * OR-ed, so more matching words rank higher. Best for fuzzy recall:
-   * search("tall man tide gauge seawall").
+   * search("tall man night market stall").
    */
   search(query: string, opts: SearchOptions = {}): SearchHit[] {
     // Unicode-aware terms (Zoë, Ångström, 東京); each quoted, so FTS operators can't be injected.

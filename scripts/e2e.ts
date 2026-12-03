@@ -163,7 +163,7 @@ async function main() {
     // Finish the fight (or whatever it became) so the save is in a calm state.
     const tactics = [
       "I keep fighting — go for his knee, then grab the prod.",
-      "I kick the condensate pipe so it sprays scalding water in his face and shove past him.",
+      "I kick over the fabber kiosk's waste bin so it spills hot slag across his boots and shove past him.",
       "I'm losing. I throw my maintenance case at him and run for the street.",
       "I keep running and shout for anyone nearby.",
     ];
