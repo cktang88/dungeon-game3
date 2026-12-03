@@ -235,6 +235,8 @@ export interface GameState {
   turn: number;
   sim: Sim;
   recent: Array<{ player: string; dm: string }>;
+  /** Long-context mode: the whole played conversation, verbatim, oldest first (bounded; older turns live on in the chronicle). */
+  history?: Array<{ t: number; player: string; dm: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +636,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
+  if (state.history !== undefined && !Array.isArray(state.history)) delete state.history;
   repairMode(state);
   ensureSerializable(state);
 }

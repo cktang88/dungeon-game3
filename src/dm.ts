@@ -30,6 +30,15 @@ import { actionNotes, commandText, turnTimeCap, scopeNotes, IMPOSSIBLE_RE, prese
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
+/**
+ * Context mode. "rebuild" (default): every turn is a fresh request carrying the
+ * last RECENT_TURNS exchanges verbatim and one-line chronicle entries for the rest.
+ * "long": the played conversation itself is the message history (every player line
+ * and narration verbatim, prefix-cached), compacted into the chronicle only past
+ * HISTORY_CHARS; the per-turn state block rides on the newest message.
+ */
+const LONG_CONTEXT = process.env.DM_CONTEXT === "long";
+const HISTORY_CHARS = 400_000; // ~100k tokens
 
 const RunCodeInput = z.object({ code: z.string().min(1) });
 
@@ -105,6 +114,18 @@ export class DungeonMaster {
     if (this.pendingAudit === p) this.pendingAudit = null;
   }
 
+  /** Long-context mode: the played conversation as real turns (the stable, cached prefix). */
+  private historyMessages(): Anthropic.MessageParam[] {
+    const h = this.state.history ?? [];
+    const out: Anthropic.MessageParam[] = [];
+    h.forEach((x, i) => {
+      out.push({ role: "user", content: [{ type: "text", text: `<player_action turn="${x.t}">\n${x.player || "(the game begins)"}\n</player_action>` }] });
+      out.push({ role: "assistant", content: [{ type: "text", text: x.dm || "(…)", ...(i === h.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}) }] });
+    });
+    if (out.length) out[0] = { role: "user", content: [{ type: "text", text: "<conversation_so_far note=\"every turn of this game so far, verbatim: the player's words and your narration. This is the story; stay consistent with all of it. The newest message carries the current state and this turn's action.\"/>" }, ...(out[0].content as Anthropic.TextBlockParam[])] };
+    return out;
+  }
+
   /** Context the DM needs every turn; everything else it searches for. Bounded in size. */
   private sceneContext(): string {
     const s = this.state;
@@ -137,7 +158,7 @@ export class DungeonMaster {
       clues: Object.keys(p.clues).slice(-40),
       restores: p.restores,
     };
-    const recent = s.recent
+    const recent = (LONG_CONTEXT ? [] : s.recent)
       .slice(-RECENT_TURNS)
       .map((r) => `PLAYER: ${r.player.slice(0, 1500)}\nDM: ${r.dm.slice(0, 2500)}`)
       .join("\n\n");
@@ -151,7 +172,7 @@ export class DungeonMaster {
         return t ? [`<tracked note="what the ledger and your code have recorded about everything in this scene (attrs table). Honour it: who holds, wears, owes, feels what. Change it only by showing the change; record changes with attr().">\n${t}\n</tracked>`] : [];
       })(),
       `<director>\n${[whereLine(s, this.world), s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
-      ...memoryBlocks(s, RECENT_TURNS),
+      ...memoryBlocks(s, LONG_CONTEXT ? (s.history?.length ?? 0) : RECENT_TURNS),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
@@ -301,10 +322,11 @@ export class DungeonMaster {
     const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
     const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
+      ...(LONG_CONTEXT && !creating ? this.historyMessages() : []),
       {
         role: "user",
         content: [
-          { type: "text", text: this.sceneContext(), cache_control: { type: "ephemeral" } },
+          { type: "text", text: this.sceneContext(), ...(LONG_CONTEXT ? {} : { cache_control: { type: "ephemeral" as const } }) },
           { type: "text", text: `${refereeBlock}${notesBlock}\n\n<player_action>\n${action}\n</player_action>` },
         ],
       },
@@ -472,6 +494,12 @@ export class DungeonMaster {
     }
     this.state.recent.push({ player: command ? `(${command.toUpperCase()})` : playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
+    if (LONG_CONTEXT && finalText) {
+      const h = (this.state.history ??= []);
+      h.push({ t: this.state.turn, player: opts.system ? "(the game begins)" : command ? `(${command.toUpperCase()})` : playerInput.slice(0, 4100), dm: finalText });
+      let size = h.reduce((n, x) => n + x.player.length + x.dm.length, 0);
+      while (h.length > 1 && size > HISTORY_CHARS) size -= h[0].player.length + h.shift()!.dm.length; // the chronicle keeps them
+    }
     return finalText;
   }
 
