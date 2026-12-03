@@ -137,9 +137,13 @@ test("DM API: attr() and attrs(); the player moves with move(), not attr()", asy
   assert.equal((await run(g, "return attr('Odette', 'wearing', 'a grey cardigan')")).output.includes("npcs/odette-pell.md.wearing set"), true);
   assert.match((await run(g, "return attrs('the night carer')")).output, /grey cardigan \(T4\)/);
   assert.match((await run(g, "return attrs('Odette', true)")).output, /"new": "a grey cardigan"|"new":"a grey cardigan"/);
-  const bad = await run(g, "attr('player', 'location', 'the moon'); return 1");
-  assert.equal(bad.ok, false);
-  assert.match(bad.output, /move\(\)/);
+  const bad = await run(g, "return attr('player', 'location', 'the moon')");
+  assert.equal(bad.ok, true, "not an error worth a retry: nothing is recorded and the DM is told why");
+  assert.match(bad.output, /only through move\(\); nothing recorded/);
+  assert.equal(resolveEntity(g.world, g.state, "npcs/auntie-wen"), "npcs/auntie-wen.md");
+  assert.equal(resolveEntity(g.world, g.state, "Ines Vale (player)"), "player");
+  assert.equal(resolveEntity(g.world, g.state, "'Odette Pell'"), "npcs/odette-pell.md");
+  assert.equal(resolveEntity(g.world, g.state, "Odette Pell (the night carer)"), "npcs/odette-pell.md");
   assert.equal((await run(g, "attr('a random bloke', 'holding', 'x'); return 1")).ok, false);
 });
 
@@ -205,4 +209,11 @@ test("named extras without a document (Dov in Wen's location file) are tracked a
   assert.match(sceneAttrs(g.world, g.state), /person:dov: holding=his tongs \(T4\); location=locations\/saltgrave\/auntie-wen-kitchen\.md/);
   g.state.player.location = CLINIC;
   assert.doesNotMatch(sceneAttrs(g.world, g.state), /dov/);
+});
+
+test("send() also takes the event type as a string (a common slip that used to cost a retry)", async () => {
+  const g = setup();
+  const r = await run(g, "send('TALK', {npc: 'npcs/odette-pell.md'}); return 1");
+  assert.equal(r.ok, true, r.output);
+  assert.equal(g.state.mode.kind, "dialogue");
 });

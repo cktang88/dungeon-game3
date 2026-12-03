@@ -459,7 +459,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     /** Track a changing fact about someone/something: attr('npcs/odette-pell.md', 'holding', 'the clinic tablet'); null clears it. */
     attr(entity: string, key: string, value: unknown) {
       const r = setAttribute(world, state, String(entity ?? ""), String(key ?? ""), value, "dm");
-      return `${r.entity}.${r.key}${r.changed ? " set" : " unchanged"}`;
+      return r.note ? `${r.entity}.${r.key}: ${r.note}` : `${r.entity}.${r.key}${r.changed ? " set" : " unchanged"}`;
     },
     /** Current tracked attributes of an entity, and (with history=true) how they changed. */
     attrs(entity: string, history = false) {
@@ -597,7 +597,9 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     get mode() {
       return deepFreeze(structuredClone(state.mode));
     },
-    send(ev: GameEvent) {
+    send(evIn: GameEvent | string, extra?: Record<string, unknown>) {
+      // send('START_COMBAT', {...}) and send('START_COMBAT') read as send({type:'START_COMBAT', ...})
+      const ev = (typeof evIn === "string" ? { type: evIn.trim().toUpperCase(), ...(extra ?? {}) } : evIn) as GameEvent;
       if (!ev || typeof ev !== "object" || typeof ev.type !== "string") throw new Error("send() needs an event object like {type:'TALK', npc:'npcs/x.md'}");
       if (ev?.type === "RESTORE") throw new Error("use restore() to bring the player back (it applies debt and memory loss)");
       const before = state.mode.kind;

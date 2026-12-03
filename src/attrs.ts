@@ -50,7 +50,11 @@ const slug = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").rep
  * null when it can't be pinned down (never guess a different person).
  */
 export function resolveEntity(world: World, state: GameState, raw: string): string | null {
-  const t = String(raw ?? "").trim();
+  // forgiving about how the writer named it: "npcs/auntie-wen", "Ines Vale (player)", "'Odette'"
+  let t = String(raw ?? "").trim().replace(/^["'`]|["'`]$/g, "");
+  if (/\((player|you|me)\)\s*$/i.test(t)) return "player";
+  t = t.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (/^(npcs|locations|orgs|items|factions)\/[^\s]+$/.test(t) && !/\.md$/.test(t)) t += ".md";
   if (!t) return null;
   const low = t.toLowerCase();
   if (/^(player|you|me|self|the player)$/.test(low) || (state.player.name && low === state.player.name.toLowerCase())) return "player";
@@ -105,13 +109,13 @@ function asLocation(world: World, v: string): string | null {
  * Set an attribute. An NPC's location is the document's location: field (what
  * presence is computed from), so it is written through to the document.
  */
-export function setAttribute(world: World, state: GameState, entityRaw: string, keyRaw: string, value: unknown, source: string): { entity: string; key: string; changed: boolean } {
+export function setAttribute(world: World, state: GameState, entityRaw: string, keyRaw: string, value: unknown, source: string): { entity: string; key: string; changed: boolean; note?: string } {
   const entity = resolveEntity(world, state, entityRaw);
   if (!entity) throw new Error(`attr: can't tell who or what "${String(entityRaw).slice(0, 60)}" is. Use "player", an npcs/ or locations/ path, a documented person's name, or obj:<thing>.`);
   const key = normKey(keyRaw);
   if (!key) throw new Error("attr: give a key, e.g. holding, wearing, injury, attitude_to_player, location, state, owner");
   const v = value === null || value === undefined ? null : String(value).replace(/\s+/g, " ").trim().slice(0, 200);
-  if (entity === "player" && key === "location") throw new Error("attr: the player moves with move(), not attr()");
+  if (entity === "player" && key === "location") return { entity, key, changed: false, note: "the player's location changes only through move(); nothing recorded" };
   if (entity.startsWith("npcs/") && key === "location" && v) {
     const loc = asLocation(world, v);
     if (loc) {
