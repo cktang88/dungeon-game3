@@ -1175,3 +1175,9 @@ test("getting somewhere in time for a later appointment may run long (no 45-minu
   assert.equal(turnTimeCap(readTurn({ ms: 1, takesTime: 0.55 }), o), null);
   assert.equal(turnTimeCap(readTurn({ ms: 1, takesTime: 0.02 }), o), 45)
 });
+
+test("travelling to a place that isn't here is not 'NOT HERE' (no 'there's no pawnbroker' refusals)", () => {
+  const v = { absent: 0.87, leaves: 0.95, ms: 1 } as RefereeVerdict;
+  assert.doesNotMatch(verdictHint(v), /NOT HERE/);
+  assert.match(verdictHint({ absent: 0.9, leaves: 0.05, ms: 1 } as RefereeVerdict), /NOT HERE/, "acting on something absent in the room still is");
+});

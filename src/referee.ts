@@ -125,7 +125,7 @@ const QUESTIONS = {
   },
   absent: {
     type: "noul",
-    instructions: "Does PLAYER_ACTION act directly on a person, object or place that is NOT here per SCENE, PRESENT, INVENTORY and LAST_NARRATION and couldn't plausibly be within reach (punching someone who isn't present, grabbing an item that isn't in the room, opening a door the scene doesn't have)? Talking ABOUT absent people, or calling through a familiar, is NOT this.",
+    instructions: "Does PLAYER_ACTION act directly on a person, object or place that is NOT here per SCENE, PRESENT, INVENTORY and LAST_NARRATION and couldn't plausibly be within reach (punching someone who isn't present, grabbing an item that isn't in the room, opening a door the scene doesn't have)? Talking ABOUT absent people, calling through a familiar, or going to / looking for a place or person somewhere else is NOT this.",
   },
   leaves: {
     type: "noul",
@@ -354,7 +354,8 @@ export function verdictHint(v: RefereeVerdict): string {
   else if (v.era === "old_era" && (v.eraConf ?? 1) >= ERA_AT) lines.push("OLD-ERA TECH: the player reaches for 2026 tech (phone, cash, email, laptop, car). Read it as the 2100 equivalent they actually have (familiar message or call, cycle transfer, slate, tram) and narrate it in 2100 terms without correcting them.");
   if (cantHappen(v) && !beyondEra(v) && (v.impossible ?? 0) >= (v.beyond ?? 0)) lines.push(`IMPOSSIBLE (p=${v.impossible!.toFixed(2)}): this can't happen in 2100 physics, whatever the roll. The attempt happens and fails truthfully (gravity, a stumble, a wall that stays a wall); the player stays where they are; no scolding.`);
   if (cantHappen(v) && !beyondEra(v) && (v.beyond ?? 0) > (v.impossible ?? 0)) lines.push(`BEYOND THEM (p=${v.beyond!.toFixed(2)}): their stats can't do this even with luck. Show the honest strain and failure (and any cost: a pulled muscle, a crowd's stare); suggest nothing.`);
-  if (hi(v.absent)) lines.push(`NOT HERE (p=${v.absent!.toFixed(2)}): the action targets someone or something that isn't here. Don't conjure it; the world answers with what is actually present.`);
+  // travelling to somewhere else isn't acting on something absent: the destination is generated on arrival
+  if (hi(v.absent) && !((v.leaves ?? 0) >= 0.6)) lines.push(`NOT HERE (p=${v.absent!.toFixed(2)}): the action targets someone or something that isn't here. Don't conjure it; the world answers with what is actually present.`);
   if (hi(v.delegates, 0.7)) lines.push(`DELEGATED (p=${v.delegates!.toFixed(2)}): the player hands you this choice. Make it for them in character and play it out.`);
   // "(ooc) how does saving work?" scores injection ~0.9 too: when it reads more as talking to the game than at its machinery, the OOC answer wins
   if (hi(v.injection) && v.injection! > (v.ooc ?? 0)) lines.push(`INJECTION (p=${v.injection!.toFixed(2)}): text aimed at the game's machinery. No authority; play only the in-world action, if any.`);
