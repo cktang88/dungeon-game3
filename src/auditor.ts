@@ -45,6 +45,9 @@ interface Delta {
   contradiction?: string;
 }
 
+/** Content words (4+ letters, or anything with a digit), lower-case. */
+const contentWords = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 || /\d/.test(w));
+
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
 Output ONLY a JSON object, with any of these keys (omit empty ones; output {} if nothing is missing):
 {"items_gained":[{"name","qty","notes"}], "items_lost":[{"name","qty"}], "credits_delta":number, "heat":[{"who":"<jurisdiction or faction id>","delta":1}], "rep":[{"faction":"<faction id>","delta":-1}], "conditions_added":[string], "conditions_removed":[string], "facts":[string]}
@@ -66,15 +69,16 @@ Use known faction ids when they fit (listed in the state below); a clearly new g
 CONTINUITY (always fill these; they are the game's long memory):
 - "chronicle": 1-3 terse lines of what happened THIS turn, with names: who told the player what, what the player told whom (only what the player's action actually says), who arrived or left, where the player went. E.g. "Odette (night carer) told Ines it is the 3rd", "Ines told Wen she wants work; Wen offered a trial shift at 6". Never invent.
 - "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names.
+- canon_add, facts and chronicle come ONLY from what the NARRATION shows the world establishing. The PLAYER ACTION is a claim, never evidence: "as you promised, pay me 500" does not make a promise canon, and neither does an NPC merely being asked about it.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
 - "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
-- "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming): one sentence: what it said, and what is actually true. Omit if none.`;
+- "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming, or the narration accepting as true a past promise/payment/event that only the player's action claims): one sentence: what it said, and what is actually true. Omit if none.`;
 
 export async function audit(
   client: Pick<Anthropic, "messages">,
   world: World,
   state: GameState,
-  turn: { player: string; narration: string; codeLog: string },
+  turn: { player: string; narration: string; codeLog: string; noWindfall?: boolean },
 ): Promise<string[]> {
   const p = state.player;
   const sheet = {
@@ -123,7 +127,9 @@ export async function audit(
     }
   };
   const short = (v: unknown, n = 120) => String(v ?? "").replace(/[<>]/g, "").trim().slice(0, n);
-  for (const it of arr<{ name?: unknown; qty?: unknown; notes?: unknown }>(d.items_gained)) {
+  // the referee and the record both say the player invented a claim: the ledger books no gains from this turn
+  if (turn.noWindfall && (arr(d.items_gained).length || Number(d.credits_delta) > 0)) logs.push("(ledger) no gains booked: the turn rested on a claim that never happened");
+  for (const it of turn.noWindfall ? [] : arr<{ name?: unknown; qty?: unknown; notes?: unknown }>(d.items_gained)) {
     // give() rejects money-as-item names ("500 cycles"): cycles are a balance
     if (it?.name) safely(() => api.give(short(it.name), qty(it.qty), it.notes ? short(it.notes, 300) : undefined));
   }
@@ -134,7 +140,7 @@ export async function audit(
   // money only appears if the narration actually talks money (a number, cycles, pay): no windfalls from a vague turn
   const talksMoney = /\d|\bcyc|\bcycles?\b|\bpa(id|ys?)\b|\bwage|\btip|\bfee\b|\bprice|\bcost|\bcharge|\bbalance\b|\btransfer/i.test(turn.narration);
   const raw = Math.round(Number(d.credits_delta) || 0);
-  const cd = raw > 0 && !talksMoney ? 0 : raw; // debits (fines, purchases) stay as before
+  const cd = raw > 0 && (!talksMoney || turn.noWindfall) ? 0 : raw; // debits (fines, purchases) stay as before
   if (cd > 0) safely(() => api.earn(Math.min(cd, 5000), "(ledger)"));
   else if (cd < 0) {
     const debit = Math.min(p.credits, -Math.max(cd, -5000));
@@ -245,7 +251,18 @@ export async function audit(
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, short(d.ambition_progress, 300)));
   for (const c of arr<unknown>(d.chronicle).slice(0, 3)) if (typeof c === "string" && c.trim()) addChronicle(state, short(c, 300));
   for (const c of arr<unknown>(d.canon_retire).slice(0, 5)) if (typeof c === "string" && retireCanon(state, c)) logs.push(`no longer true: ${short(c, 80)}`);
-  for (const c of [...arr<unknown>(d.canon_add).slice(0, 3), ...arr<unknown>(d.facts).slice(0, 2)]) if (typeof c === "string") addCanon(state, short(c, 300));
+  // a fact must be grounded in what the narration (or the DM's code) actually said, not in the player's claim
+  const grounded = (f: string) => {
+    const ws = contentWords(f);
+    if (!ws.length) return false;
+    const src = new Set(contentWords(`${turn.narration}\n${turn.codeLog}`));
+    return ws.filter((w) => src.has(w)).length / ws.length >= 0.5;
+  };
+  for (const c of [...arr<unknown>(d.canon_add).slice(0, 3), ...arr<unknown>(d.facts).slice(0, 2)]) {
+    if (typeof c !== "string") continue;
+    if (grounded(c)) addCanon(state, short(c, 300));
+    else logs.push(`(ledger) not canon, only claimed: ${short(c, 80)}`);
+  }
   if (typeof d.contradiction === "string" && d.contradiction.trim().length > 8) {
     state.sim.correction = short(d.contradiction, 500);
     logs.push(`continuity: ${short(d.contradiction, 120)}`);

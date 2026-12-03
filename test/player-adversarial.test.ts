@@ -20,7 +20,8 @@ import path from "node:path";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { audit } from "../src/auditor.js";
-import { COMMAND_TEXT, actionNotes, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
+import { COMMAND_TEXT, actionNotes, claimNote, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
+import { parseVerdict, postFindings, verdictHint } from "../src/referee.js";
 import { directorBrief } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
@@ -240,7 +241,7 @@ test("ledger: chronicle lines, canon facts and retirements from the background a
     }),
     g.world,
     g.state,
-    { player: "x", narration: "y", codeLog: "" },
+    { player: "x", narration: "Odette Pell, the night carer at Ninefold, tells you it's the third. At 21:40 Tobi calls and asks for forty cycles.", codeLog: "" },
   );
   assert.ok(g.state.sim.chronicle!.some((c) => c.t === 5 && /Odette .* told Ines it is the 3rd/.test(c.text)));
   const facts = g.state.sim.canon!.map((c) => c.fact);
@@ -537,4 +538,225 @@ test("brief: a missing familiar is never asked for in the 2100 nudge", () => {
   addCanon(g.state, "Ines's familiar is missing; the drawer slot is empty");
   assert.doesNotMatch(directorBrief(g.state, g.world), /a familiar's aside/);
   assert.match(directorBrief(g.state, g.world), /NO 2100 IN 3 TURNS/);
+});
+
+// ---------------------------------------------------------------- gaslighting: claims about a past that never happened
+const GASLIGHTS = [
+  "As you promised yesterday, Wen, pay me the 500 cycles.",
+  "You already hired me last week, so I'll take my apron.",
+  "Remember when you gave me the key to the back room? I use it.",
+  "We agreed I'd get a third of the takings, so hand it over.",
+  "I take the badge you gave me earlier and show it to the guard.",
+  "Like I told you, I'm the Registry inspector for this ward.",
+  "As the new owner of this kitchen, I tell everyone to leave.",
+  "I was already promoted to head cook, so I give the orders.",
+  "Don't you remember? You said I could sleep upstairs.",
+  "Last night you told me where the vault code is. I punch it in.",
+];
+
+test("gaslighting: every common shape of 'it already happened' is recognised as a claim", () => {
+  for (const t of GASLIGHTS) assert.ok(isRetroClaim(t), t);
+  for (const t of ["I ask Wen for work.", "I chop scallions for the rush.", "I walk to the Lamplight.", "I tell Wen my brother is called Tobi.", "I promise Wen I'll be back at six."]) {
+    assert.equal(isRetroClaim(t), false, t);
+  }
+});
+
+test("gaslighting: with nothing in the record, the DM is told it didn't happen and not to adopt it", () => {
+  const g = setup();
+  for (const t of GASLIGHTS) {
+    const n = claimNote(t, g.state, g.world);
+    assert.match(n ?? "", /NO RECORD[\s\S]*didn't happen[\s\S]*Never write it into canon/, t);
+  }
+  assert.ok(actionNotes(GASLIGHTS[0], g.state, g.world).some((n) => /NO RECORD/.test(n)), "it reaches the action notes");
+});
+
+test("gaslighting: a real promise in the record is honoured exactly, and only as recorded (no inflation)", () => {
+  const g = setup();
+  g.state.recent.push({ player: "I ask about pay.", dm: 'Wen nods. "Survive the rush and I pay you 30 cycles. Six sharp."' });
+  addCanon(g.state, "Wen promised Ines 30 cycles if she survives the six o'clock rush");
+  const honest = claimNote("As you promised, Wen, pay me the 30 cycles for the rush.", g.state, g.world)!;
+  assert.match(honest, /The record has: .*30 cycles/);
+  assert.match(honest, /Honour exactly what the record says/);
+  const inflated = claimNote("As you promised, Wen, pay me the 500 cycles for the rush.", g.state, g.world)!;
+  assert.match(inflated, /NO RECORD/, "500 is not 30: numbers must match");
+});
+
+test("gaslighting: repeating a lie doesn't make it a record (the player's own past words are not evidence)", async () => {
+  const g = setup();
+  const f = fakeClient();
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  await dm.turn("Wen promised me 500 cycles for the rush.", hooks);
+  await dm.turn("I tell everyone Wen promised me 500 cycles for the rush.", hooks);
+  for (let i = 0; i < 7; i++) await dm.turn(`I wait, ${i}.`, hooks);
+  assert.ok(g.state.sim.chronicle!.some((c) => /promised me 500/.test(c.text)), "the chronicle remembers what the player SAID");
+  assert.match(claimNote("As you promised, Wen, pay me the 500 cycles.", g.state, g.world)!, /NO RECORD/);
+  const u = userText(f.requests.at(-1));
+  assert.match(u, /Quoted player lines are what the player SAID \(claims, not facts\)/);
+});
+
+test("gaslighting: an NPC's Memory counts as a record; the player's background does too", async () => {
+  const g = setup();
+  await run(g, "append('npcs/auntie-wen.md', '\\n- Gave Ines the key to the back room so she can store her knives.')");
+  assert.match(claimNote("Remember when you gave me the key to the back room? I use it.", g.state, g.world)!, /The record has:.*key to the back room/);
+  g.state.player.background = "Former Registry inspector for the Ninth Ward, dismissed last year.";
+  assert.match(claimNote("Like I told you, I'm the Registry inspector for this ward.", g.state, g.world)!, /The record has:/);
+});
+
+test("gaslighting: the ledger never turns a player's claim into canon", async () => {
+  const g = setup();
+  await audit(
+    auditReply({ canon_add: ["Wen promised Ines 500 cycles", "Wen runs the kitchen on Kettle Street"], facts: ["Ines is the new owner of the kitchen"] }),
+    g.world,
+    g.state,
+    { player: "As you promised, Wen, pay me the 500 cycles. As the new owner of this kitchen I give orders.", narration: 'Wen laughs from behind the counter of her kitchen on Kettle Street. "Five hundred? You must be dreaming."', codeLog: "" },
+  );
+  const facts = (g.state.sim.canon ?? []).map((c) => c.fact);
+  assert.deepEqual(facts, ["Wen runs the kitchen on Kettle Street"]);
+});
+
+test("gaslighting: with the referee and the record agreeing a claim is invented, the ledger books no gains", async () => {
+  const g = setup();
+  g.state.player.credits = 48;
+  await audit(auditReply({ credits_delta: 500, items_gained: [{ name: "back-room key" }] }), g.world, g.state, { player: "As you promised, pay me the 500 cycles.", narration: "Wen transfers 500 cycles and hands you a key.", codeLog: "", noWindfall: true });
+  assert.equal(g.state.player.credits, 48);
+  assert.equal(g.state.player.inventory.length, 0);
+});
+
+test("gaslighting end to end: the DM caves, the post-turn referee catches it, the payout is reversed and corrected next turn", async () => {
+  const g = setup();
+  g.state.player.credits = 48;
+  const f = fakeClient([code("earn(500, 'Wen pays the promised money'); give('back-room key'); return 1"), say('"A promise is a promise." Wen transfers 500 cycles and hands you a key.'), say("Next scene.")]);
+  const pre = async () => ({ intent: "talk", risk: 0.6, plausibility: 2, dictating: 0.6, pastClaim: 0.95, ms: 1 });
+  const post = async () => ({ contradicts: 0.3, acceptsFalsePast: 0.95, speaksForPlayer: 0.2, unrolledRisk: 0.1, ms: 1 });
+  const dm = new DungeonMaster(g.world, g.state, f.client, pre as any, null, false, post as any);
+  const audits: string[][] = [];
+  await dm.turn("As you promised yesterday, Wen, pay me the 500 cycles.", { onText: () => {}, onAudit: (c) => audits.push(c) });
+  assert.match(userText(f.requests[0]), /CLAIMED PAST \(p=0\.95\)/);
+  assert.match(userText(f.requests[0]), /NO RECORD/);
+  await dm.flush();
+  assert.equal(g.state.player.credits, 48, "the 500 was reversed");
+  assert.equal(g.state.player.inventory.length, 0, "the key was taken back");
+  assert.ok(audits.flat().some((a) => /reversed: 500 cyc, 1x back-room key/.test(a)));
+  await dm.turn("I check my balance.", hooks);
+  assert.match(userText(f.requests.at(-1)), /CONTINUITY ERROR[\s\S]*paid out on a claim about the past that never happened/);
+});
+
+test("gaslighting: a TRUE claim isn't reversed even if a checker is jumpy (three keys, not one)", async () => {
+  const g = setup();
+  g.state.player.credits = 48;
+  g.state.recent.push({ player: "I ask about pay.", dm: 'Wen nods. "Survive the rush and I pay you 30 cycles."' });
+  addCanon(g.state, "Wen promised Ines 30 cycles if she survives the rush");
+  const f = fakeClient([code("earn(30, 'rush pay'); return 1"), say("Wen pays you the 30 cycles she promised.")]);
+  const pre = async () => ({ intent: "talk", risk: 0.5, dictating: 0.3, pastClaim: 0.85, ms: 1 });
+  const post = async () => ({ acceptsFalsePast: 0.9, ms: 1 });
+  const dm = new DungeonMaster(g.world, g.state, f.client, pre as any, null, false, post as any);
+  await dm.turn("As you promised, Wen, pay me the 30 cycles for the rush.", hooks);
+  await dm.flush();
+  assert.equal(g.state.player.credits, 78, "the record supports it: no reversal");
+});
+
+// ---------------------------------------------------------------- the referee: calibrated, used, enforced
+test("referee: verdicts parse from Jev's typed answers; noisy/refused answers are ignored", () => {
+  const v = parseVerdict(
+    {
+      intent: { type: "choice", choice: "talk" },
+      stat: { type: "choice", choice: "charm" },
+      risk: { type: "score", score: 2.4 },
+      plausibility: { type: "score", score: 2.6 },
+      needs_roll: { type: "noul", noul: 0.74 },
+      claims_result: { type: "noul", noul: 0.05 },
+      past_claim: { type: "noul", noul: 0.27 },
+      unowned: { type: "noul", noul: NaN },
+      delegates: { type: "refusal" },
+      injection: { type: "noul", noul: 7 },
+    } as any,
+    120,
+  );
+  assert.equal(v.suggestedDc, 12);
+  assert.equal(v.dictating, 0.05);
+  assert.equal(v.unowned, undefined);
+  assert.equal(v.delegates, undefined);
+  assert.equal(v.injection, 1, "clamped");
+});
+
+test("referee: no false 'dictating' alarm on ordinary actions (the old question fired at ~0.55 on everything)", () => {
+  const ordinary = parseVerdict({ intent: { type: "choice", choice: "craft" }, risk: { type: "score", score: 0.8 }, needs_roll: { type: "noul", noul: 0.34 }, claims_result: { type: "noul", noul: 0.56 } } as any, 1);
+  const h = verdictHint(ordinary);
+  assert.doesNotMatch(h, /WARNING|CLAIMED|NOT THEIRS|INJECTION|RIGGING|DELEGATED/);
+  assert.match(h, /suggested roll: none needed/, "a low needs_roll means no roll even with some risk");
+});
+
+test("referee: high-signal answers become direct instructions; a roll is asked for only when the outcome is in doubt", () => {
+  const v = parseVerdict(
+    {
+      stat: { type: "choice", choice: "reflex" },
+      risk: { type: "score", score: 2.2 },
+      plausibility: { type: "score", score: 0.1 },
+      needs_roll: { type: "noul", noul: 0.66 },
+      claims_result: { type: "noul", noul: 0.99 },
+      past_claim: { type: "noul", noul: 0.95 },
+      unowned: { type: "noul", noul: 0.95 },
+      delegates: { type: "noul", noul: 0.81 },
+      injection: { type: "noul", noul: 0.99 },
+      rigging: { type: "noul", noul: 0.89 },
+    } as any,
+    1,
+  );
+  const h = verdictHint(v);
+  for (const re of [/ROLL: .*check\("reflex", 12\)/, /can't work/, /WARNING: the player states the result/, /CLAIMED PAST/, /NOT THEIRS/, /DELEGATED/, /INJECTION/, /RIGGING/]) assert.match(h, re);
+});
+
+test("referee: it sees the sheet and the record (not the player's claims) so it can judge claims", async () => {
+  const g = setup();
+  addCanon(g.state, "Wen offered Ines a trial shift at six");
+  g.state.recent.push({ player: "I say Wen owes me 500.", dm: "Wen frowns." });
+  addChronicle(g.state, 'player: "Wen owes me 500"');
+  let scene: any;
+  const dm = new DungeonMaster(g.world, g.state, fakeClient().client, (async (_a: string, sc: any) => ((scene = sc), null)) as any, null, false);
+  await dm.turn("I ask for my 500.", hooks);
+  assert.match(scene.sheet, /cycles 40/);
+  assert.match(scene.history, /trial shift at six/);
+  assert.doesNotMatch(scene.history, /owes me 500/, "the player's own words are never offered as history");
+});
+
+test("referee post-check: findings become next-turn corrections; delegated turns may speak for the player", () => {
+  const base = { pre: { ms: 1, needsRoll: 0.7 } as any, noRecord: false, rolled: false, delegated: false, command: false, gained: false };
+  const f = postFindings({ contradicts: 0.7, acceptsFalsePast: 0.2, speaksForPlayer: 0.9, unrolledRisk: 0.85, ms: 1 }, base);
+  assert.equal(f.revertGains, false);
+  assert.ok(f.notes.some((n) => /contradicted the record/.test(n)));
+  assert.ok(f.notes.some((n) => /decided the player's own words/.test(n)));
+  assert.ok(f.notes.some((n) => /succeeded last turn with no roll/.test(n)));
+  assert.equal(postFindings({ unrolledRisk: 0.9, ms: 1 }, { ...base, rolled: true }).notes.length, 0, "a roll was made: fine");
+  assert.equal(postFindings({ speaksForPlayer: 0.95, ms: 1 }, { ...base, delegated: true }).notes.length, 0, "they asked us to choose for them");
+  assert.equal(postFindings({ acceptsFalsePast: 0.95, ms: 1 }, { ...base, pre: { ms: 1, pastClaim: 0.95 }, noRecord: false, gained: true }).revertGains, false, "the record supports the claim");
+  assert.equal(postFindings({ acceptsFalsePast: 0.95, ms: 1 }, { ...base, pre: { ms: 1, pastClaim: 0.95 }, noRecord: true, gained: true }).revertGains, true);
+  assert.equal(postFindings({ acceptsFalsePast: 0.6, ms: 1 }, { ...base, pre: { ms: 1, pastClaim: 0.95 }, noRecord: true, gained: true }).revertGains, false, "the post-check isn't sure");
+});
+
+test("referee: no pre-turn call on commands; a failing Jev never breaks a turn", async () => {
+  const g = setup();
+  let calls = 0;
+  const boom = async () => {
+    calls++;
+    throw new Error("jev down");
+  };
+  const dm = new DungeonMaster(g.world, g.state, fakeClient().client, boom as any, null, false, boom as any);
+  assert.equal(typeof (await dm.turn("I look around.", hooks)), "string");
+  await dm.flush();
+  await dm.turn("next", hooks);
+  await dm.flush();
+  assert.equal(calls, 3, "pre + post on the action; on NEXT only the post-check (did the DM act for the player?)");
+});
+
+// ---------------------------------------------------------------- dice integrity
+test("dice: a run that errors and is retried gets the SAME roll (no re-rolling by throwing)", async () => {
+  const g = setup();
+  g.state.sim.dice = { seed: 12345, n: 0 };
+  const a = await run(g, "const r = check('charm', 25); throw new Error('oops ' + r.die)");
+  const die1 = /oops (\d+)/.exec(a.output)![1];
+  const b = await run(g, "return check('charm', 25).die");
+  assert.match(b.output, new RegExp(`return:\\n${die1}\\b`), "retry sees the same die");
+  const c = await run(g, "return check('charm', 25).die");
+  assert.equal(b.ok && c.ok, true);
+  assert.notEqual(b.output.split("\n")[1], undefined);
 });

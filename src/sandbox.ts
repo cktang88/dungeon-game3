@@ -47,13 +47,30 @@ export interface RunResult {
 
 const DICE = /^\s*(\d*)d(\d+)\s*([+-]\s*\d+)?\s*$/i;
 
-export function roll(expr: string): { total: number; rolls: number[]; expr: string } {
+/**
+ * The turn's dice: a seeded stream whose position lives in the game state. A
+ * run that throws is rolled back WITH the stream position, so "fix and retry"
+ * gets the same dice: an error can't be used to re-roll a failure.
+ */
+export function diceStream(state: GameState): () => number {
+  return () => {
+    const d = (state.sim.dice ??= { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 });
+    d.n += 1;
+    // mulberry32 over (seed, n)
+    let t = (d.seed + Math.imul(d.n, 0x9e3779b9)) >>> 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function roll(expr: string, rand: () => number = Math.random): { total: number; rolls: number[]; expr: string } {
   const m = DICE.exec(expr);
   if (!m) throw new Error(`bad dice expression "${expr}" (use e.g. "d20", "2d6+1")`);
   const n = Math.min(100, Number(m[1] || 1));
   const sides = Number(m[2]);
   const mod = m[3] ? Number(m[3].replace(/\s/g, "")) : 0;
-  const rolls = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * sides));
+  const rolls = Array.from({ length: n }, () => 1 + Math.floor(rand() * sides));
   return { total: rolls.reduce((a, b) => a + b, 0) + mod, rolls, expr };
 }
 
@@ -93,6 +110,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     const after = tierOf(p.renown, sim.registry);
     logs.push(`renown ${n >= 0 ? "+" : ""}${n} (${why}) -> ${p.renown}${after.tier !== before ? ` — TIER CHANGE: now ${after.name} (${after.reach})` : ""}`);
   };
+  const dice = diceStream(state);
   const time = (minutes: number) => {
     const m = toNum(minutes, "minutes", { min: 0, max: 90 * 1440 });
     // one turn can't skip more than a season, however many calls it makes
@@ -134,13 +152,13 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       world.append("journal.md", `- [${clockString(state.clock)}] downtime ${d}d: ${String(activity ?? "").slice(0, 300)}`);
       return { now: clockString(state.clock), credits: p.credits, economy: r.ledger, worldEvents: r.fired.map((e) => `${e.id}: ${e.text}`) };
     },
-    roll,
+    roll: (expr: string) => roll(expr, dice),
     check(stat: string, dc: number, mod = 0) {
       stat = normId(stat);
       if (!regGet(state, "stats", stat)) throw new Error(`unknown stat "${stat}"; stats: ${Object.keys(sim.registry.stats).join(", ")}. A new kind of ability? register('stats', {id, desc}) and set player.stats.${stat}`);
       dc = toNum(dc, "dc", { int: true });
       mod = toNum(mod, "mod", { int: true });
-      const d = roll("d20").total;
+      const d = roll("d20", dice).total;
       // momentum: after two failures in a row, the next try is easier (learning, desperation, luck)
       const momentum = (sim.failStreak ?? 0) >= 2 ? 4 : 0;
       if (momentum) logs.push(`momentum +${momentum} after ${sim.failStreak} failures in a row`);

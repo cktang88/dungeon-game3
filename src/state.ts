@@ -207,6 +207,8 @@ export interface Sim {
   locSince?: number;
   /** In-game minutes skipped so far this turn (reset each turn). */
   turnSpent?: number;
+  /** This turn's dice stream (seed + position); see diceStream(). */
+  dice?: { seed: number; n: number };
 }
 
 export const CHRONICLE_MAX = 160;
@@ -604,6 +606,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
+  s.dice = isObj(s.dice) ? { seed: Math.round(fin(s.dice.seed, 1)) >>> 0, n: Math.max(0, Math.round(fin(s.dice.n, 0))) } : undefined;
+  if (!s.dice) delete s.dice;
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];

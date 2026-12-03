@@ -22,9 +22,9 @@ import { clockString, dayPhase, repairState, tierOf, type GameState } from "./st
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
-import { referee, verdictHint, type RefereeVerdict } from "./referee.js";
+import { FLAG_AT, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, commandText, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, commandText, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -84,6 +84,8 @@ export class DungeonMaster {
     private judge: typeof referee = referee,
     private auditor: typeof audit | null = AUDIT_ENABLED ? audit : null,
     private planning: boolean = PLANNER_ENABLED,
+    /** After-turn Jev check of the narration; defaults on only with the real referee. */
+    private post: typeof postCheck | null = judge === referee ? postCheck : null,
   ) {}
 
   private pendingAudit: Promise<void> | null = null;
@@ -168,6 +170,8 @@ export class DungeonMaster {
       augments: p.augments,
       conditions: p.conditions,
       lastNarration: s.recent.at(-1)?.dm ?? "",
+      sheet: sheetText(s),
+      history: historyText(s),
     });
   }
 
@@ -212,6 +216,16 @@ export class DungeonMaster {
   }
 
   private codeLog: string[] = [];
+  private turnInfo: {
+    pre: RefereeVerdict | null;
+    historyBefore: string;
+    sheetBefore: string;
+    credits: number;
+    inventory: Array<{ name: string; qty: number }>;
+    noRecord: boolean;
+    delegated: boolean;
+    command: boolean;
+  } = { pre: null, historyBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
   private lastOoc = false;
 
   private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
@@ -219,6 +233,17 @@ export class DungeonMaster {
     const command: Command = opts.system || creating ? null : parseCommand(playerInput);
     const shownCorrection = this.state.sim.correction ?? null;
     this.state.sim.turnSpent = 0;
+    this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
+    this.turnInfo = {
+      pre: null,
+      historyBefore: historyText(this.state),
+      sheetBefore: sheetText(this.state),
+      credits: this.state.player.credits,
+      inventory: this.state.player.inventory.map((i) => ({ ...i })),
+      noRecord: !opts.system && !creating && !command && unsupportedClaim(playerInput, this.state, this.world),
+      delegated: false,
+      command: !!command,
+    };
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
     this.codeLog = [];
     let verdict: RefereeVerdict | null = null;
@@ -231,6 +256,7 @@ export class DungeonMaster {
       }
     }
     if (verdict) hooks.onReferee?.(verdict);
+    this.turnInfo.pre = verdict;
     let hint = "";
     try {
       hint = verdict ? verdictHint(verdict) : "";
@@ -241,9 +267,10 @@ export class DungeonMaster {
       ? `\n\n<referee model="jev">\nA fast classifier's read of this action. Advisory: you make the final call, but don't hand out easy success where it flags risk or implausibility.\n${hint}\n</referee>`
       : "";
     // The scene context is identical across every step of this turn: cache it.
-    const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state) : [];
+    const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state, this.world) : [];
     const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
-    const ooc = notes.some((n) => n.startsWith("OUT-OF-CHARACTER"));
+    const ooc = notes.some((n) => n.startsWith("OUT-OF-CHARACTER")) || verdict?.intent === "ooc";
+    this.turnInfo.delegated = notes.some((n) => n.startsWith("DELEGATED")) || (verdict?.delegates ?? 0) >= 0.7;
     this.lastOoc = ooc;
     const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
@@ -388,17 +415,49 @@ export class DungeonMaster {
     const creating = this.state.mode.kind === "creation";
     const codeLog = this.codeLog.join("\n\n");
     let chain = this.pendingAudit ?? Promise.resolve();
+    const info = this.turnInfo;
+    const said = this.state.recent.at(-1)?.player ?? playerInput;
+    const inPlay = !!finalText && !opts.system && !creating && !this.lastOoc;
+    // two keys before the ledger may add money or items: the referee AND the record check both say the claim is invented
+    const claimed = (info.pre?.pastClaim ?? 0) >= FLAG_AT || (info.pre?.dictating ?? 0) >= FLAG_AT;
+    const noWindfall = claimed && info.noRecord;
+    // Jev re-reads the finished narration in parallel with the ledger (background: no added latency)
+    const dice = (codeLog.match(/check \w+ dc\d+: [^\n]*/g) ?? []).join("; ");
+    const postP = this.post && inPlay
+      ? this.post({ action: said, narration: finalText, dice }, { sheet: info.sheetBefore, history: info.historyBefore, inventory: info.inventory.map((i) => `${i.qty}x ${i.name}`), augments: this.state.player.augments }).catch(() => null)
+      : null;
     // No audit during creation: backstory claims ("I'm rich") must not become real items or money.
     if (this.auditor && finalText && !opts.system && !creating && !this.lastOoc) {
       const auditor = this.auditor;
       chain = chain.then(() =>
-        auditor(this.client, this.world, this.state, { player: this.state.recent.at(-1)?.player ?? playerInput, narration: finalText, codeLog })
+        auditor(this.client, this.world, this.state, { player: said, narration: finalText, codeLog, noWindfall })
           .then((changes) => {
             repairState(this.state, { location: START_LOCATION });
             if (changes.length) hooks.onAudit?.(changes);
           })
           .catch(() => {}),
       );
+    }
+    if (postP) {
+      chain = chain.then(async () => {
+        const post = await postP;
+        if (!post) return;
+        const p = this.state.player;
+        const gained = p.credits > info.credits || p.inventory.some((i) => i.qty > (info.inventory.find((j) => j.name === i.name)?.qty ?? 0));
+        const { notes, revertGains } = postFindings(post, { pre: info.pre, noRecord: info.noRecord, rolled: dice.length > 0, delegated: info.delegated, command: info.command, gained });
+        if (revertGains) {
+          const back: string[] = [];
+          if (p.credits > info.credits) (back.push(`${p.credits - info.credits} cyc`), (p.credits = info.credits));
+          for (const it of p.inventory) {
+            const before = info.inventory.find((j) => j.name === it.name)?.qty ?? 0;
+            if (it.qty > before) (back.push(`${it.qty - before}x ${it.name}`), (it.qty = before));
+          }
+          p.inventory = p.inventory.filter((i) => i.qty > 0);
+          this.world.append("journal.md", `- [referee] reversed a payout on an invented claim: ${back.join(", ")}`);
+          hooks.onAudit?.([`reversed: ${back.join(", ")} (paid on a claim that never happened)`]);
+        }
+        if (notes.length) this.state.sim.correction = [this.state.sim.correction, ...notes].filter(Boolean).join(" ").slice(0, 1200);
+      });
     }
     if (this.planning && !creating && typeof this.client.messages.create === "function") {
       chain = chain.then(async () => {

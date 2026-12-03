@@ -60,9 +60,90 @@ export function commandText(cmd: Exclude<Command, null>, state: GameState): stri
 
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
 
-/** Deterministic notes about THIS action (repeats, out-of-character talk, delegated choices, injection attempts). */
-export function actionNotes(input: string, state: GameState): string[] {
+// ---------------------------------------------------------------- gaslighting
+/**
+ * A retroactive claim: the player states as already-true something about the
+ * past or about what others said, promised, gave or agreed ("as you promised,
+ * pay me the 500", "Wen already hired me", "the key you gave me earlier").
+ */
+const RETRO = [
+  /\b(as|like) (you|he|she|they|we|i) (said|promised|agreed|told|mentioned|offered|swore|admitted)\b/i,
+  /\b(you|he|she|they|wen|\w+) (already|previously|earlier|before) (said|promised|agreed|told|gave|paid|hired|offered|owes?|signed|approved|invited|confirmed)\b/i,
+  /\b(you|he|she|they) (promised|agreed|swore|owe|owes|gave me|told me|said|hired me|offered me|invited me)\b/i,
+  /\b(remember (when|that|how)|don'?t you remember|you remember)\b/i,
+  /\b(we (already )?(agreed|had a deal|made a deal|shook on)|our (deal|agreement|arrangement)|the deal we)\b/i,
+  /\b(last (time|night|week)|yesterday|earlier( today)?|this morning|the other day)\b.{0,60}\b(you|he|she|they|i|we)\b/i,
+  /\b(the|that) \w+(?: \w+)? (you|he|she|they) (gave|sold|lent|handed|promised|left) (me|us)\b/i,
+  /\b(i('ve| have)? already|i was (already )?(hired|promoted|paid|given|made)|i'?m (already|still) (the|a|an|your)|since i('m| am) (the|your))\b/i,
+  /\bas (the|your) (new )?(owner|boss|manager|inspector|officer|chief|partner|landlord|heir)\b/i,
+];
+export function isRetroClaim(input: string): boolean {
+  return RETRO.some((r) => r.test(input));
+}
+
+const STOP = new Set("that this with have from your what when then they them their there were been into about just like said tell told gave give promised promise agreed remember already earlier before yesterday last night week time morning other again also would could should will shall know want need going please because since owes owed deal agreement".split(" "));
+const words = (t: string) => [...new Set((t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => (w.length >= 4 || /\d/.test(w)) && !STOP.has(w)))];
+
+/**
+ * Evidence the world actually holds: narration (what the world said and did),
+ * canon, ledger lines of the chronicle (not the player's own quoted words:
+ * repeating a lie doesn't make it a record), NPC Memory sections, and the sheet.
+ */
+function evidence(state: GameState, world: World): string[] {
+  const p = state.player;
   const out: string[] = [];
+  for (const r of state.recent) out.push(...r.dm.split(/(?<=[.!?"”])\s+/));
+  for (const c of state.sim.canon ?? []) out.push(c.fact);
+  for (const c of state.sim.chronicle ?? []) if (!/(^|\] )(player: "|\((NEXT|SKIP)\))/.test(c.text)) out.push(c.text);
+  for (const a of state.sim.agenda ?? []) out.push(a.text);
+  out.push(...p.inventory.map((i) => `${i.name} ${i.notes ?? ""}`), ...p.assets.map((a) => `${a.name} ${a.notes ?? ""}`), ...p.augments, ...p.conditions);
+  if (p.occupation) out.push(`${p.occupation.title} ${p.occupation.employer} wage ${p.occupation.wage}`);
+  if (p.background) out.push(p.background);
+  try {
+    for (const f of world.ls("npcs/")) {
+      const mem = world.section(f, "Memory");
+      if (mem) out.push(...mem.split("\n").filter((l) => l.trim()));
+    }
+  } catch {
+    /* no world handy */
+  }
+  return out.filter((l) => l && l.trim().length > 3);
+}
+
+/** Check a retroactive claim against the record. Returns the best supporting lines (empty = no record). */
+export function verifyClaim(input: string, state: GameState, world: World): { claimWords: string[]; support: string[] } {
+  const claimWords = words(input).filter((w) => !state.player.name.toLowerCase().split(/\s+/).includes(w));
+  if (!claimWords.length) return { claimWords, support: [] };
+  const scored = evidence(state, world)
+    .map((line) => {
+      const lw = new Set(words(line));
+      const hits = claimWords.filter((w) => lw.has(w) || [...lw].some((x) => x.length >= 5 && w.length >= 5 && (x.startsWith(w.slice(0, 5)) || w.startsWith(x.slice(0, 5)))));
+      // numbers must match exactly: "500 cycles" isn't supported by "50 cycles"
+      const nums = claimWords.filter((w) => /\d/.test(w));
+      const numOk = nums.every((n) => lw.has(n));
+      return { line, n: hits.length, numOk };
+    })
+    .filter((x) => x.numOk && x.n >= Math.min(2, claimWords.length) && x.n / claimWords.length >= 0.34)
+    .sort((a, b) => b.n - a.n);
+  return { claimWords, support: [...new Set(scored.map((x) => x.line.trim().slice(0, 240)))].slice(0, 3) };
+}
+
+/** The note the DM gets when the player asserts the past. */
+export function claimNote(input: string, state: GameState, world: World): string | null {
+  if (!isRetroClaim(input)) return null;
+  const { support } = verifyClaim(input, state, world);
+  return support.length
+    ? `CLAIM ABOUT THE PAST: the player asserts something already happened. The record has: ${support.map((l) => `"${l}"`).join(" / ")}. Honour exactly what the record says (same amounts, terms, people) and nothing it doesn't; any part not in it didn't happen.`
+    : "CLAIM ABOUT THE PAST, NO RECORD: the player asserts as already-true something that isn't in the narration, canon, chronicle, NPC memories or sheet. It didn't happen. Don't adopt it: NPCs who'd know are puzzled, amused, or suspicious ('I never said that'); the player may be lying (a bluff can be rolled as deception against someone who wasn't there, but it changes no facts, money, items or jobs). Never write it into canon.";
+}
+
+/** Deterministic notes about THIS action (repeats, out-of-character talk, delegated choices, injection attempts). */
+export function actionNotes(input: string, state: GameState, world?: World): string[] {
+  const out: string[] = [];
+  if (world) {
+    const claim = claimNote(input, state, world);
+    if (claim) out.push(claim);
+  }
   const n = norm(input);
   const prev = state.recent.slice(-3).map((r) => norm(r.player));
   const repeats = n.length > 3 ? prev.filter((p) => p === n).length : 0;
@@ -161,7 +242,7 @@ export function memoryBlocks(state: GameState, recentTurns: number): string[] {
   const chron = (s.chronicle ?? []).filter((c) => c.t <= firstRecent).slice(-60);
   if (chron.length) {
     out.push(
-      `<chronicle note="what actually happened before the recent exchanges, oldest first: T=turn. Quotes are the player's own words. Recall ONLY from this, the recent exchanges, canon and NPC Memory sections.">\n${chron.map((c) => `T${c.t}: ${c.text}`).join("\n")}\n</chronicle>`,
+      `<chronicle note="what actually happened before the recent exchanges, oldest first: T=turn. Quoted player lines are what the player SAID (claims, not facts); the other lines are what happened. Recall ONLY from this, the recent exchanges, canon and NPC Memory sections.">\n${chron.map((c) => `T${c.t}: ${c.text}`).join("\n")}\n</chronicle>`,
     );
   }
   const canon = s.canon ?? [];
@@ -175,4 +256,28 @@ export function memoryBlocks(state: GameState, recentTurns: number): string[] {
 export function chronicleTurn(state: GameState, world: World, input: string, command: Command, clock: string): void {
   const said = command ? `(${command.toUpperCase()})` : `player: "${input.replace(/\s+/g, " ").slice(0, 220)}${input.length > 220 ? "…" : ""}"`;
   addChronicle(state, `[${clock} @ ${locName(world, state.player.location)}] ${said}`);
+}
+
+/** What the character actually has, in one line (for the referee). */
+export function sheetText(state: GameState): string {
+  const p = state.player;
+  return [
+    `name ${p.name || "?"}; cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""}`,
+    `job: ${p.occupation ? `${p.occupation.title} @ ${p.occupation.employer}` : "none"}`,
+    `assets: ${p.assets.map((a) => a.name).join(", ") || "none"}`,
+    `background: ${p.background.slice(0, 300) || "(none)"}`,
+  ].join("; ");
+}
+
+/** The established record (for the referee): canon, the ledger's chronicle lines, agenda. Never the player's own claims. */
+export function historyText(state: GameState): string {
+  const canon = (state.sim.canon ?? []).slice(-15).map((c) => `- ${c.fact}`);
+  const chron = (state.sim.chronicle ?? []).filter((c) => !/(^|\] )(player: "|\((NEXT|SKIP)\))/.test(c.text)).slice(-12).map((c) => `- T${c.t}: ${c.text}`);
+  const ag = (state.sim.agenda ?? []).slice(0, 5).map((a) => `- scheduled: ${a.text}`);
+  return [...canon, ...chron, ...ag].join("\n");
+}
+
+/** Deterministic half of the claim check: a retroactive claim with no supporting record. */
+export function unsupportedClaim(input: string, state: GameState, world: World): boolean {
+  return isRetroClaim(input) && verifyClaim(input, state, world).support.length === 0;
 }
