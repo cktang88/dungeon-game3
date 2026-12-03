@@ -73,7 +73,8 @@ export function frontmatter(body: string): Meta {
   if (m) {
     for (const line of m[1].split("\n")) {
       const kv = /^([A-Za-z_]+):\s*(.*)$/.exec(line);
-      if (kv) out[kv[1].toLowerCase()] = kv[2].trim();
+      // values may carry inline "# comments" (as in the prompt's template) or quotes
+      if (kv) out[kv[1].toLowerCase()] = kv[2].replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
     }
   }
   if (!out.name) out.name = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? "";
@@ -159,7 +160,7 @@ export class World {
     if (typeof content !== "string") throw new Error(`write(${key}): content must be a string (got ${content === null ? "null" : typeof content})`);
     const body = content.trimEnd() + "\n";
     const meta = frontmatter(body);
-    this.db.exec("begin");
+    this.db.exec("savepoint w");
     try {
       this.db
         .prepare(
@@ -174,9 +175,10 @@ export class World {
       this.db.prepare("delete from links where src = ?").run(key);
       const ins = this.db.prepare("insert or ignore into links(src, dst) values (?, ?)");
       for (const dst of new Set(body.match(PATH_RE) ?? [])) if (dst !== key) ins.run(key, dst);
-      this.db.exec("commit");
+      this.db.exec("release w");
     } catch (e) {
-      this.db.exec("rollback");
+      this.db.exec("rollback to w");
+      this.db.exec("release w");
       throw e;
     }
     return key;
@@ -341,6 +343,36 @@ export class World {
       fs.writeFileSync(f, r.body);
     }
     return rows.length;
+  }
+
+  /** Named savepoints for longer transactions (a whole DM turn spans several awaits). */
+  savepoint(name: string) {
+    this.db.exec(`savepoint ${name.replace(/\W/g, "")}`);
+  }
+  release(name: string) {
+    this.db.exec(`release ${name.replace(/\W/g, "")}`);
+  }
+  rollbackTo(name: string) {
+    const n = name.replace(/\W/g, "");
+    this.db.exec(`rollback to ${n}`);
+    this.db.exec(`release ${n}`);
+  }
+
+  /**
+   * Run fn atomically: if it throws, every document write inside it is undone.
+   * (Savepoints nest, so write() inside still works.)
+   */
+  atomic<T>(fn: () => T): T {
+    this.db.exec("savepoint atom");
+    try {
+      const r = fn();
+      this.db.exec("release atom");
+      return r;
+    } catch (e) {
+      this.db.exec("rollback to atom");
+      this.db.exec("release atom");
+      throw e;
+    }
   }
 
   close() {

@@ -157,7 +157,7 @@ test("renown tiers", () => {
 
 test("code mode: errors come back as text, infinite loops time out", async () => {
   const { world, state } = setup();
-  const bad = await runCode(`send({type:"TALK", npc:"npcs/x.md"})`, world, state);
+  const bad = await runCode(`send({type:"TALK", npc:"npcs/auntie-wen.md"})`, world, state);
   assert.match(bad.output, /not allowed in mode "creation"/);
   const loop = await runCode(`while(true){}`, world, state, 200);
   assert.equal(loop.ok, false);
@@ -216,15 +216,18 @@ function fakeClient(script: Anthropic.ContentBlock[][]) {
 
 test("DM turn: director brief + referee in context, tool loop, narration", async () => {
   const { world, state } = setup();
+  state.mode = { kind: "explore" }; // the referee runs in play, not during character creation
   const { client, requests } = fakeClient([
-    [{ type: "tool_use", id: "t1", name: "run_code", input: { code: "send({type:'BEGIN'}); player.name='Ash'; return 1" } } as any],
+    [{ type: "tool_use", id: "t1", name: "run_code", input: { code: "player.name='Ash'; return 1" } } as any],
     [{ type: "text", text: "The sea breathes under the window, Ash.", citations: null } as any],
   ]);
   const dm = new DungeonMaster(world, state, client, async () => ({ intent: "talk", stat: "charm", risk: 1, plausibility: 3, dictating: 0, suggestedDc: 8, ms: 3 }));
   const out = await dm.turn("I'm Ash.", { onText: () => {} });
   assert.equal(out, "The sea breathes under the window, Ash.");
   assert.equal(requests[0].model, MODEL);
-  const ctx = requests[0].messages[0].content as string;
+  const blocks = requests[0].messages[0].content as Array<{ text: string; cache_control?: unknown }>;
+  assert.ok(blocks[0].cache_control, "scene context is cached across the turn's steps");
+  const ctx = blocks.map((b) => b.text).join("");
   assert.match(ctx, /<director>[\s\S]*BACKGROUND THREADS[\s\S]*tideline/);
   assert.match(ctx, /<referee model="jev">/);
   assert.equal(requests[1].messages[2].content[0].is_error, false);

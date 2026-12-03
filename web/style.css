@@ -4,12 +4,12 @@
   --paper-2: #ebe5d8;
   --ink: #1d2a2c;
   --ink-2: #4a5a5c;
-  --ink-3: #7d8a8a;
+  --ink-3: #5f6b6b;
   --rule: #cfc6b4;
   --sea: #2f6f6a;
   --sea-2: #9cc3bb;
-  --coral: #c8553d;
-  --gold: #a8782a;
+  --coral: #b3452f;
+  --gold: #8a6220;
   --good: #3d7a4f;
   --bad: #b0412e;
   --shadow: 0 1px 0 rgba(0,0,0,.04);
@@ -255,3 +255,19 @@ details > div, details > ul { padding: 0 0 14px; }
 .track::after { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 7px; background: var(--ink-3); }
 .track i { position: absolute; top: -4px; width: 9px; height: 9px; margin-left: -4px; background: var(--coral); border-radius: 50%; transition: left .5s; }
 .moments { margin-top: 8px; }
+
+
+/* --- review fixes --- */
+.entry, .hud-scroll, .list li, .items button, .s-name, .b-dir, .b-to, .b-more, .here, .pos { overflow-wrap: anywhere; }
+.list .d { display: block; }
+.entry .q { color: var(--sea); }
+.entry.player.unsent { opacity: .55; text-decoration: line-through; }
+.chip { text-align: left; }
+/* the creator never squeezes the story off-screen: it scrolls on its own */
+.creator { max-height: 62vh; overflow-y: auto; flex: none; }
+.hud-close { display: none; align-self: flex-end; margin: 10px 14px 0; background: none; border: 1px solid var(--rule); padding: 4px 10px; cursor: pointer; font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+@media (max-width: 900px) {
+  .hud-close { display: inline-block; }
+  .creator { max-height: 55vh; }
+  .composer textarea::placeholder { font-size: 15px; }
+}

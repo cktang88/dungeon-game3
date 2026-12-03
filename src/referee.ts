@@ -15,7 +15,7 @@ import { OPENROUTER_KEY, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { STATS } from "./state.js";
 
 const ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
-const TIMEOUT_MS = Number(process.env.REFEREE_TIMEOUT_MS ?? 5000);
+const TIMEOUT_MS = Number(process.env.REFEREE_TIMEOUT_MS) > 0 ? Number(process.env.REFEREE_TIMEOUT_MS) : 5000;
 
 const INTENTS = {
   move: "travel, walk, go somewhere, descend, climb, swim, dive into or travel within the Manifold",
@@ -147,6 +147,8 @@ export async function referee(action: string, scene: RefereeScene): Promise<Refe
 }
 
 /** Read typed answers defensively: refusal / missing / wrong type = unanswered. */
+const clampU = (v: number | undefined, max: number) => (v === undefined ? undefined : Math.max(0, Math.min(max, v)));
+
 export function parseVerdict(a: Record<string, Answer>, ms: number, stats: readonly string[] = STATS): RefereeVerdict {
   const choice = (k: string) => (a[k]?.type === "choice" ? (a[k] as { choice: string }).choice : undefined);
   const finite = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
@@ -155,9 +157,9 @@ export function parseVerdict(a: Record<string, Answer>, ms: number, stats: reado
   const v: RefereeVerdict = {
     intent: choice("intent"),
     stat: choice("stat"),
-    risk: score("risk"),
-    plausibility: score("plausibility"),
-    dictating: noul("dictating"),
+    risk: clampU(score("risk"), 4),
+    plausibility: clampU(score("plausibility"), 3),
+    dictating: clampU(noul("dictating"), 1),
     ms,
   };
   const realStat = stats.includes(v.stat ?? "");

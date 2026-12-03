@@ -23,6 +23,7 @@ import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { referee, verdictHint, type RefereeVerdict } from "./referee.js";
+import { publicText } from "./public.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -33,7 +34,7 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: "run_code",
     description:
-      "Run JavaScript (async function body) against the game API described in the system prompt: world files (read/grep/write/append/patch/ls/section), player, dice and checks, inventory, movement, clues, clock and the game-mode state machine (send). Returns console.log output, the returned value, and a one-line state summary — or the error.",
+      "Run JavaScript (a synchronous function body; await is allowed but never needed) against the game API described in the system prompt: world documents (search/grep/read/write/append/patch/ls/section/links), player, dice and checks, inventory, movement, clues, career, arc, clock, the Director (clock/thread/beat/event/reveal), the registry and the game-mode state machine (send). Returns console.log output, the returned value, and a one-line state summary — or the error. A run that throws is rolled back entirely.",
     // Stream large code inputs as they're generated - direct API only; leave
     // it off through a proxy that may not pass the field through.
     ...(PROVIDER === "anthropic" ? { eager_input_streaming: true } : {}),
@@ -50,12 +51,29 @@ const TOOLS: Anthropic.Tool[] = [
 
 export interface TurnHooks {
   onText(delta: string): void;
+  /** The streamed text so far was discarded (a step is being retried); clear it. */
+  onReset?(): void;
   onCode?(code: string, ok: boolean, output: string): void;
   onReferee?(v: RefereeVerdict): void;
   onAudit?(changes: string[]): void;
 }
 
 const AUDIT_ENABLED = process.env.AUDIT !== "off";
+const PLANNER_ENABLED = process.env.PLANNER !== "off";
+/** Background work (ledger audit, career planning) may delay the next turn by at most this long. */
+const FLUSH_TIMEOUT_MS = Number(process.env.FLUSH_TIMEOUT_MS) > 0 ? Number(process.env.FLUSH_TIMEOUT_MS) : 20_000;
+
+/** Location documents grow a ## Log every turn; the DM sees only its tail (it can section() the rest). */
+function trimLog(doc: string, keep = 12): string {
+  return doc.replace(/(^## Log\s*\n)([\s\S]*?)(?=^## |(?![\s\S]))/m, (_m, h: string, body: string) => {
+    const lines = body.trimEnd().split("\n").filter(Boolean);
+    return h + (lines.length > keep ? `(${lines.length - keep} older entries: section(path, "Log"))\n` : "") + lines.slice(-keep).join("\n") + "\n\n";
+  });
+}
+const clipJson = (v: unknown, max: number) => {
+  const j = JSON.stringify(v) ?? "";
+  return j.length > max ? j.slice(0, max) + "…(truncated)" : j;
+};
 
 export class DungeonMaster {
   constructor(
@@ -64,28 +82,37 @@ export class DungeonMaster {
     private client: Pick<Anthropic, "messages"> = makeClient(),
     private judge: typeof referee = referee,
     private auditor: typeof audit | null = AUDIT_ENABLED ? audit : null,
+    private planning: boolean = PLANNER_ENABLED,
   ) {}
 
   private pendingAudit: Promise<void> | null = null;
 
-  /** Wait for the background ledger audit of the previous turn (call before saving/quitting). */
-  async flush(): Promise<void> {
-    if (this.pendingAudit) await this.pendingAudit;
-    this.pendingAudit = null;
+  /**
+   * Wait for the background work of the previous turn (ledger audit, career
+   * planning). Bounded: a hung model call can never block the game for long.
+   */
+  async flush(timeoutMs = FLUSH_TIMEOUT_MS): Promise<void> {
+    const p = this.pendingAudit;
+    if (!p) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([p, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
+    clearTimeout(timer);
+    if (this.pendingAudit === p) this.pendingAudit = null;
   }
 
-  /** Context the DM needs every turn; everything else it greps for. */
+  /** Context the DM needs every turn; everything else it searches for. Bounded in size. */
   private sceneContext(): string {
     const s = this.state;
     const p = s.player;
-    const loc = this.world.read(p.location) ?? `(missing location file ${p.location} — create it)`;
-    const npcFile = s.mode.kind === "dialogue" ? this.world.read(s.mode.npc) : null;
-    const journal = (this.world.read("journal.md") ?? "").trim().split("\n").slice(-8).join("\n");
+    const locRaw = this.world.read(p.location) ?? `(missing location file ${p.location} — create it)`;
+    const loc = trimLog(locRaw).slice(0, 8000);
+    const npcFile = s.mode.kind === "dialogue" ? (this.world.read(s.mode.npc) ?? `(no document at ${s.mode.npc} yet — write it)`).slice(0, 6000) : null;
+    const journal = (this.world.read("journal.md") ?? "").trim().split("\n").slice(-8).join("\n").slice(0, 2000);
     const nonZero = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
     const sheet = {
       name: p.name || "(not yet created)",
       pronouns: p.pronouns,
-      background: p.background,
+      background: p.background.slice(0, 600),
       hp: `${p.hp}/${p.maxHp}`,
       cycles: p.credits,
       debt: p.debt,
@@ -93,27 +120,27 @@ export class DungeonMaster {
       realm: p.realm,
       covenant: p.covenant,
       occupation: p.occupation,
-      assets: p.assets,
-      inventory: p.inventory,
-      augments: p.augments,
-      conditions: p.conditions,
+      assets: p.assets.slice(0, 20),
+      inventory: p.inventory.slice(0, 40).map((i) => (i.notes ? { ...i, notes: i.notes.slice(0, 120) } : i)),
+      ...(p.inventory.length > 40 ? { inventoryMore: p.inventory.length - 40 } : {}),
+      augments: p.augments.slice(0, 15),
+      conditions: p.conditions.slice(-15),
       reputation: nonZero(p.reputation),
       heat: p.heat,
       renown: `${p.renown} (${tierOf(p.renown, s.sim.registry).name})`,
       frontier: p.frontier,
-      clues: Object.keys(p.clues),
-      flags: p.flags,
+      clues: Object.keys(p.clues).slice(-40),
       restores: p.restores,
     };
     const recent = s.recent
       .slice(-RECENT_TURNS)
-      .map((r) => `PLAYER: ${r.player}\nDM: ${r.dm}`)
+      .map((r) => `PLAYER: ${r.player.slice(0, 1500)}\nDM: ${r.dm.slice(0, 2500)}`)
       .join("\n\n");
 
     return [
       `<mode>${modeGuidance(s.mode)}</mode>`,
-      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(loc)?.[1] ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
-      `<player_sheet>${JSON.stringify(sheet)}</player_sheet>`,
+      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
+      `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
       `<director>\n${directorBrief(s)}\n</director>`,
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
@@ -130,12 +157,11 @@ export class DungeonMaster {
     const p = s.player;
     const loc = this.world.read(p.location) ?? "";
     const name = /^name:\s*(.+)$/m.exec(loc)?.[1] ?? p.location;
-    const text = loc.replace(/^---[\s\S]*?---/, "").split("\n## Secrets")[0].trim();
     return this.judge(playerInput, {
       stats: Object.fromEntries(Object.values(s.sim.registry.stats).map((e) => [e.id, e.desc ?? e.name])),
       mode: s.mode.kind,
       locationName: name,
-      locationText: text,
+      locationText: publicText(loc),
       inventory: p.inventory.map((i) => `${i.qty}x ${i.name}`),
       augments: p.augments,
       conditions: p.conditions,
@@ -146,14 +172,38 @@ export class DungeonMaster {
   /**
    * Run one player turn. `opts.system` marks game-injected prompts (the cold
    * open): no referee, no audit.
+   *
+   * A turn is a transaction: if it fails part-way (API error, crash), every
+   * state change and document write it made is rolled back, so retrying the
+   * same action never pays, moves or kills twice.
    */
   async turn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean } = {}): Promise<string> {
     await this.flush();
     repairState(this.state, { location: START_LOCATION });
+    const snapshot = structuredClone(this.state);
+    this.world.savepoint("turn");
+    try {
+      const out = await this.runTurn(playerInput, hooks, opts);
+      this.world.release("turn");
+      this.scheduleBackground(playerInput, out, opts, hooks);
+      return out;
+    } catch (err) {
+      this.world.rollbackTo("turn");
+      for (const k of Object.keys(this.state) as Array<keyof GameState>) delete (this.state as Partial<GameState>)[k];
+      Object.assign(this.state, snapshot);
+      throw err;
+    }
+  }
+
+  private codeLog: string[] = [];
+
+  private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
+    const creating = this.state.mode.kind === "creation";
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
-    const codeLog: string[] = [];
+    this.codeLog = [];
     let verdict: RefereeVerdict | null = null;
-    if (!opts.system) {
+    // During character creation the player is TELLING us who they are; that's not "dictating outcomes".
+    if (!opts.system && !creating) {
       try {
         verdict = await this.refereeHints(playerInput);
       } catch {
@@ -170,15 +220,20 @@ export class DungeonMaster {
     const refereeBlock = hint
       ? `\n\n<referee model="jev">\nA fast classifier's read of this action. Advisory: you make the final call, but don't hand out easy success where it flags risk or implausibility.\n${hint}\n</referee>`
       : "";
+    // The scene context is identical across every step of this turn: cache it.
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
-        content: `${this.sceneContext()}${refereeBlock}\n\n<player_action>\n${playerInput}\n</player_action>`,
+        content: [
+          { type: "text", text: this.sceneContext(), cache_control: { type: "ephemeral" } },
+          { type: "text", text: `${refereeBlock}\n\n<player_action>\n${playerInput.slice(0, 4000)}\n</player_action>` },
+        ],
       },
     ];
     let narration = "";
     let retries = 0;
     let budgetNoted = false;
+    let nudged = false;
 
     for (let step = 0; step <= MAX_STEPS; step++) {
       const lastStep = step === MAX_STEPS;
@@ -210,25 +265,50 @@ export class DungeonMaster {
         message = await stream.finalMessage();
         retries = 0;
       } catch (err) {
-        // Retry an unparseable tool input or a dropped connection a couple of
-        // times; real API errors (auth, rate limit, bad request) go up.
-        const retryable = !(err instanceof Anthropic.APIError) || err instanceof Anthropic.APIConnectionError;
+        // Retry: unparseable tool input, dropped connections, and errors that
+        // arrive mid-stream (overloaded/api_error events carry no HTTP status).
+        // Real request errors (auth, bad request, rate limit, credits) go up.
+        const retryable =
+          !(err instanceof Anthropic.APIError) ||
+          err instanceof Anthropic.APIConnectionError ||
+          err.status === undefined ||
+          err.status === 529 ||
+          (err.status !== undefined && err.status >= 500);
         if (!retryable || retries++ >= 2) throw err;
-        if (text) hooks.onText("\n");
+        if (text) hooks.onReset?.();
         step--;
         continue;
       }
 
-      // Everything the player saw is part of the narration (and of the DM's memory).
-      narration += text;
       if (message.stop_reason === "refusal") {
+        narration += text;
         if (!narration.trim()) narration = "(The scene blurs. The DM won't run that; try something else.)";
         break;
       }
 
       const toolUses = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-      if (toolUses.length === 0) break;
-      if (message.stop_reason === "max_tokens") throw new Error("DM output hit max_tokens mid tool call");
+      if (message.stop_reason === "max_tokens" && toolUses.length) {
+        // A tool call cut off mid-input: never run it. Retry the step.
+        if (retries++ >= 2) throw new Error("DM output hit max_tokens mid tool call");
+        if (text) hooks.onReset?.();
+        step--;
+        continue;
+      }
+      // Everything the player saw is part of the narration (and of the DM's memory).
+      narration += text;
+      if (toolUses.length === 0) {
+        if (!narration.trim() && !nudged && !lastStep) {
+          // Ended without narrating: ask once for the narration.
+          nudged = true;
+          if (message.content.length) messages.push({ role: "assistant", content: message.content });
+          const ask: Anthropic.TextBlockParam = { type: "text", text: "Write the narration for the player now." };
+          const last = messages[messages.length - 1];
+          if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
+          else messages.push({ role: "user", content: [ask] });
+          continue;
+        }
+        break;
+      }
       if (text) narration += "\n\n";
 
       messages.push({ role: "assistant", content: message.content });
@@ -246,7 +326,7 @@ export class DungeonMaster {
         }
         const res = await runCode(parsed.data.code, this.world, this.state);
         hooks.onCode?.(parsed.data.code, res.ok, res.output);
-        codeLog.push(`CODE:\n${parsed.data.code}\nRESULT:\n${res.output}`);
+        this.codeLog.push(`CODE:\n${parsed.data.code}\nRESULT:\n${res.output}`);
         results.push({ type: "tool_result", tool_use_id: tu.id, is_error: !res.ok, content: res.output });
       }
       messages.push({ role: "user", content: results });
@@ -259,46 +339,58 @@ export class DungeonMaster {
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.
     const unarchived = this.state.sim.events.filter((e) => !e.archived);
     if (unarchived.length) {
-      try {
-        this.world.append("history.md", unarchived.map((e) => `- [${e.when}] (${e.source}) ${e.text}`).join("\n"));
-        for (const e of unarchived) e.archived = true;
-      } catch {
-        /* history is best-effort */
-      }
-    }
-    if (this.auditor && finalText && !opts.system) {
-      const auditor = this.auditor;
-      const prev = this.pendingAudit ?? Promise.resolve();
-      this.pendingAudit = prev.then(() => auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog: codeLog.join("\n\n") })
-        .then((changes) => {
-          repairState(this.state, { location: START_LOCATION });
-          if (changes.length) hooks.onAudit?.(changes);
-        })
-        .catch(() => {}));
-    }
-    // Career planning runs after the audit, in the background: a first plan once
-    // the ambition is known, and a re-plan whenever a milestone was achieved.
-    if (this.auditor && this.state.mode.kind !== "creation") {
-      const prev = this.pendingAudit ?? Promise.resolve();
-      this.pendingAudit = prev.then(async () => {
-        try {
-          const s = this.state.sim;
-          if (!s.career && (this.state.player.flags.ambition || s.threads.some((t) => t.kind === "path"))) {
-            const c = await planCareer(this.client, this.world, this.state);
-            if (c && !this.state.sim.career) this.state.sim.career = c;
-          } else if (s.career && s.replan) {
-            const achieved = s.replan;
-            s.replan = null;
-            const c = await replanCareer(this.client, this.world, this.state, achieved);
-            if (c) this.state.sim.career = c;
-          }
-        } catch {
-          /* planning is best-effort */
-        }
-      });
+      this.world.append("history.md", unarchived.map((e) => `- [${e.when}] (${e.source}) ${e.text}`).join("\n"));
+      for (const e of unarchived) e.archived = true;
     }
     this.state.recent.push({ player: playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
     return finalText;
+  }
+
+  /**
+   * After a successful turn: the ledger audit, then career planning, chained
+   * in the background (the player reads while they run). flush() bounds how
+   * long the next turn waits for them.
+   */
+  private scheduleBackground(playerInput: string, finalText: string, opts: { system?: boolean }, hooks: TurnHooks) {
+    const creating = this.state.mode.kind === "creation";
+    const codeLog = this.codeLog.join("\n\n");
+    let chain = this.pendingAudit ?? Promise.resolve();
+    // No audit during creation: backstory claims ("I'm rich") must not become real items or money.
+    if (this.auditor && finalText && !opts.system && !creating) {
+      const auditor = this.auditor;
+      chain = chain.then(() =>
+        auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog })
+          .then((changes) => {
+            repairState(this.state, { location: START_LOCATION });
+            if (changes.length) hooks.onAudit?.(changes);
+          })
+          .catch(() => {}),
+      );
+    }
+    if (this.planning && !creating && typeof this.client.messages.create === "function") {
+      chain = chain.then(async () => {
+        const s = this.state.sim;
+        // Back off after failures: try again 3 turns later, not every turn.
+        if ((s.planRetryTurn ?? 0) > this.state.turn) return;
+        try {
+          if (!s.career && (this.state.player.flags.ambition || s.threads.some((t) => t.kind === "path"))) {
+            const c = await planCareer(this.client, this.world, this.state);
+            if (c && !this.state.sim.career) this.state.sim.career = c;
+            if (!c) throw new Error("empty plan");
+          } else if (s.career && s.replan) {
+            const achieved = s.replan;
+            const c = await replanCareer(this.client, this.world, this.state, achieved);
+            if (!c) throw new Error("empty re-plan");
+            this.state.sim.career = c;
+            this.state.sim.replan = null; // only once the re-plan actually succeeded
+          }
+          s.planRetryTurn = 0;
+        } catch {
+          s.planRetryTurn = this.state.turn + 3;
+        }
+      });
+    }
+    this.pendingAudit = chain;
   }
 }

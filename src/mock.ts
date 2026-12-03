@@ -15,28 +15,32 @@ const LINES = [
 
 export function mockClient(): Pick<Anthropic, "messages"> {
   let n = 0;
-  const lastUser = (params: Anthropic.MessageCreateParams) => {
+  const firstUserText = (params: Anthropic.MessageCreateParams) => {
     const first = params.messages[0];
-    const text = typeof first.content === "string" ? first.content : "";
-    return /<player_action>\n([\s\S]*?)\n<\/player_action>/.exec(text)?.[1] ?? "";
+    return typeof first.content === "string" ? first.content : first.content.map((b) => ("text" in b ? b.text : "")).join("");
   };
   const stream = (params: Anthropic.MessageCreateParams) => {
     const handlers: Array<(d: string) => void> = [];
     const hasToolResult = params.messages.length > 1;
-    const action = lastUser(params);
+    const ctx = firstUserText(params);
+    const action = /<player_action>\n([\s\S]*?)\n<\/player_action>/.exec(ctx)?.[1] ?? "";
+    const creating = /<mode>CHARACTER CREATION/.test(ctx);
     let content: Anthropic.ContentBlock[];
     if (!hasToolResult) {
-      const code =
-        action.startsWith("New game")
-          ? "return mode.kind"
-          : /^i'?m |my name|call me/i.test(action)
-            ? `player.name = ${JSON.stringify((/(?:i'?m|name is|call me)\s+([A-Z][\w-]+)/i.exec(action)?.[1] ?? "Wren").slice(0, 20))}; player.flags.ambition = "find out what I am"; send({type:'BEGIN'}); thread({id:'ambition', kind:'path', title:'Find my footing', next:'look for work on Kettle Street'}); return 1`
-            : `check(pick(['wits','charm','tech','reflex']), 12); advance(15); ${Math.random() < 0.3 ? "give('fig from the tree', 1, 'still warm from the sun');" : ""} return 1`;
+      // Name the player and BEGIN only during character creation (any reply ends creation).
+      const name = /(?:[Mm]y name is|[Cc]all me|[Ii]'?m|[Ii] am)\s+([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*)?)/.exec(action)?.[1] ?? "Wren";
+      const code = action.startsWith("New game")
+        ? "return mode.kind"
+        : creating
+          ? `player.name = ${JSON.stringify(name.slice(0, 40))}; player.flags.ambition = ${JSON.stringify((/what i want now:\s*([^.]+)/i.exec(action)?.[1] ?? "find my footing").slice(0, 80))}; send({type:'BEGIN'}); thread({id:'ambition', kind:'path', title:'Find my footing', next:'look for work on Kettle Street'}); return 1`
+          : `check(pick(['wits','charm','tech','reflex']), 12); advance(15); ${Math.random() < 0.3 ? "give('fig from the tree', 1, 'still warm from the sun');" : ""} return 1`;
       content = [{ type: "tool_use", id: `mock_${n++}`, name: "run_code", input: { code }, caller: { type: "direct" } } as unknown as Anthropic.ToolUseBlock];
     } else {
       const opener = action.startsWith("New game")
         ? "You wake to the sound of the sea through a shell-ridged wall. A soft voice from the room itself says, \"Easy. You're safe. You've been with us a little while.\" Seventy-two hours are missing, and you can feel the shape of them like a tooth gone.\n\n\"Before we discharge you,\" the clinic voice says, \"who are you?\""
-        : `(offline mock DM) You ${action.replace(/^i /i, "").replace(/\.$/, "")}. ${LINES[n % LINES.length]}`;
+        : creating
+          ? `(offline mock DM) "Welcome back, then," the clinic voice says. You're free to go whenever you like. ${LINES[n % LINES.length]}`
+          : `(offline mock DM) You ${action.replace(/^i /i, "").replace(/\.$/, "").slice(0, 200)}. ${LINES[n % LINES.length]}`;
       content = [{ type: "text", text: opener, citations: null }];
     }
     return {

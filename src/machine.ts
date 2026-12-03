@@ -45,7 +45,7 @@ const ALLOWED: Record<ModeKind, ReadonlyArray<GameEvent["type"]>> = {
   creation: ["BEGIN"],
   explore: ["TALK", "START_COMBAT", "START_SCENE", "DIE"],
   dialogue: ["END_TALK", "TALK", "START_COMBAT", "START_SCENE", "DIE"],
-  combat: ["HIT_ENEMY", "DEFEAT", "NEXT_ROUND", "PARLEY", "END_COMBAT", "START_SCENE", "DIE"],
+  combat: ["HIT_ENEMY", "DEFEAT", "NEXT_ROUND", "PARLEY", "END_COMBAT", "START_COMBAT", "START_SCENE", "DIE"],
   scene: ["END_SCENE", "START_SCENE", "TALK", "START_COMBAT", "DIE"],
   dead: ["RESTORE"],
 };
@@ -59,6 +59,10 @@ function num(v: unknown, what: string, min = -Infinity): number {
 }
 
 export function transition(mode: Mode, ev: GameEvent): Mode {
+  if (!ev || typeof ev !== "object" || typeof ev.type !== "string") throw new TransitionError("an event object like {type:'BEGIN'} is required");
+  if (!ALLOWED[mode.kind]) throw new TransitionError(`unknown mode "${String((mode as { kind?: unknown }).kind)}"`);
+  // The last enemy going down already ended the fight: a following END_COMBAT is harmless.
+  if (ev.type === "END_COMBAT" && mode.kind === "explore") return mode;
   if (!ALLOWED[mode.kind].includes(ev.type)) {
     throw new TransitionError(
       `Event ${ev.type} is not allowed in mode "${mode.kind}". Allowed: ${ALLOWED[mode.kind].join(", ")}`,
@@ -69,8 +73,8 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
       return { kind: "explore" };
     case "TALK":
     case "PARLEY":
-      if (!ev.npc) throw new TransitionError(`${ev.type} needs an npc file path`);
-      return { kind: "dialogue", npc: ev.npc };
+      if (!ev.npc || typeof ev.npc !== "string") throw new TransitionError(`${ev.type} needs an npc file path`);
+      return { kind: "dialogue", npc: String(ev.npc) };
     case "END_TALK":
       return { kind: "explore" };
     case "START_COMBAT": {
@@ -88,6 +92,8 @@ export function transition(mode: Mode, ev: GameEvent): Mode {
           ...(e.notes ? { notes: String(e.notes) } : {}),
         };
       });
+      // START_COMBAT during a fight = reinforcements join it
+      if (mode.kind === "combat") return { ...mode, enemies: [...mode.enemies, ...enemies] };
       return { kind: "combat", enemies, round: 1 };
     }
     case "HIT_ENEMY":

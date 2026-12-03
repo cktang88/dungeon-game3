@@ -51,7 +51,7 @@
         <p>The clinic is asking. Answer however much you like. Anything left blank, the city will fill in.</p>
       </div>
       <div class="grid">
-        <label>Name<input name="name" placeholder="e.g. Ines Okafor" required maxlength="60"></label>
+        <label>Name<input name="name" placeholder="e.g. Ines Okafor" required maxlength="60" pattern=".*\S.*" title="Your name"></label>
         <label>Pronouns<input name="pronouns" placeholder="she/her, he/him, they/them…" maxlength="30"></label>
         <label class="wide">Before the missing days, you were…<input name="before" placeholder="a night-shift pump fitter, a failed sculptor, a Dividend nobody who fixes drones for tips…" maxlength="200"></label>
         <label>A vice<input name="vice" placeholder="betting on Exchange markets" maxlength="100"></label>
@@ -75,6 +75,7 @@
 
   <!-- HUD -->
   <aside id="hud" class="hud" aria-label="Status">
+    <button class="hud-close" id="hud-close" type="button" aria-label="Close status">Close ✕</button>
     <div class="hud-scroll">
       <section class="vitals">
         <div class="who">

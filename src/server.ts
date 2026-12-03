@@ -15,6 +15,7 @@ import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { DungeonMaster } from "./dm.js";
 import { ROOT, hasSave, openGame, type Game } from "./game.js";
 import { mockClient } from "./mock.js";
+import { publicText } from "./public.js";
 import { referee } from "./referee.js";
 import { clockString, compassLabel, dayPhase, nextTierMin, tierOf } from "./state.js";
 
@@ -37,15 +38,35 @@ interface Entry {
 let game: (Game & { slot: string; dm: DungeonMaster }) | null = null;
 let busy = false;
 
-const slotDir = (slot: string) => path.join(SAVES, slot.replace(/[^\w-]/g, "_").slice(0, 40) || "default");
+const RESERVED = new Set(["e2e", "lifepaths", "lifepaths-round1", "lifepaths-round2", "lifepaths-round3"]);
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+/** Slot names are validated, never rewritten (rewriting made different names collide). */
+function checkSlot(raw: unknown): string {
+  const slot = typeof raw === "string" ? raw : "";
+  if (!/^[\w-]{1,48}$/.test(slot)) throw new HttpError(400, "slot names use letters, digits, - and _ (max 48)");
+  if (RESERVED.has(slot)) throw new HttpError(400, `"${slot}" is reserved for test runs`);
+  return slot;
+}
+const slotDir = (slot: string) => path.join(SAVES, slot);
 
-function openSlot(slot: string, fresh: boolean) {
+async function openSlot(slot: string, fresh: boolean) {
   if (game) {
-    game.save();
-    game.world.close();
+    const old = game;
+    game = null;
+    // finish the old game's background ledger/career work before closing its database
+    await old.dm.flush(10_000).catch(() => {});
+    old.save();
+    old.world.close();
   }
   const g = openGame(slotDir(slot), fresh);
-  const dm = MOCK ? new DungeonMaster(g.world, g.state, mockClient(), async () => null, null) : new DungeonMaster(g.world, g.state, undefined, referee);
+  const dm = MOCK ? new DungeonMaster(g.world, g.state, mockClient(), async () => null, null, false) : new DungeonMaster(g.world, g.state, undefined, referee);
   game = { ...g, slot, dm };
 }
 
@@ -68,7 +89,7 @@ function snapshot() {
   const nextAt = nextTierMin(p.renown, reg);
   const locDoc = world.read(p.location) ?? "";
   const locName = /^name:\s*(.+)$/m.exec(locDoc)?.[1] ?? /^#\s+(.+)$/m.exec(locDoc)?.[1] ?? p.location;
-  const locText = locDoc.replace(/^---[\s\S]*?---\s*/, "").split(/\n## Secrets/)[0].replace(/^#\s+.+\n/, "").trim();
+  const locText = publicText(locDoc).replace(/^#\s+.+\n?/, "").trim();
   const C = state.sim.career;
   const lines = (doc: string | null) =>
     (doc ?? "")
@@ -111,7 +132,7 @@ function snapshot() {
     realmName: reg.realms[p.realm]?.name ?? p.realm,
     career: C ? { title: C.title, position: C.position, history: C.history, branches: C.branches, firstRung: C.firstRung } : null,
     arc: { label: compassLabel(p.arc), compass: p.arc.compass, moments: p.arc.moments.slice(-6).map((m) => m.replace(/^\[[^\]]*\]\s*/, "")) },
-    location: { path: p.location, name: locName, text: locText.split("\n## ")[0].trim() },
+    location: { path: p.location, name: locName, text: locText },
     threads: state.sim.threads.filter((t) => t.known).map((t) => ({ title: t.title, kind: t.kind, status: t.status, last: t.beats.at(-1)?.replace(/^\[[^\]]*\]\s*/, "") ?? t.next })),
     codex: lines(world.read("codex.md")).slice(-40),
     journal: lines(world.read("journal.md"))
@@ -131,16 +152,38 @@ function listSaves() {
       g.world.close();
       return r;
     })
-    .filter((s) => s.slot !== "e2e" && s.slot !== "lifepaths");
+    .filter((s) => !RESERVED.has(s.slot) && /^[\w-]{1,48}$/.test(s.slot));
 }
 
 async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 64_000) throw new Error("body too large");
+    if (raw.length > 64_000) throw new HttpError(413, "body too large");
   }
-  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  if (!raw) return {};
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "body must be JSON");
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new HttpError(400, "body must be a JSON object");
+  return v as Record<string, unknown>;
+}
+
+/**
+ * Local single-player server: only this page may drive it. Cross-site form
+ * posts (which can't set application/json) and foreign origins/hosts are
+ * refused, so another website can't wipe saves or spend API credits.
+ */
+function sameOrigin(req: http.IncomingMessage): boolean {
+  const allowed = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`, ...(process.env.ALLOW_HOST ? [process.env.ALLOW_HOST] : [])]);
+  if (!allowed.has(String(req.headers.host ?? ""))) return false;
+  const origin = req.headers.origin;
+  if (origin && !allowed.has(origin.replace(/^https?:\/\//, ""))) return false;
+  if (req.method === "POST" && !String(req.headers["content-type"] ?? "").startsWith("application/json")) return false;
+  return true;
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
@@ -151,21 +194,27 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
 const ROLL_RE = /check (\w+) dc(\d+): d20=(\d+) total=(-?\d+) -> (SUCCESS|FAIL)/g;
 
 async function runTurn(res: http.ServerResponse, input: string, system: boolean) {
-  if (!game) return json(res, 400, { error: "no game open" });
-  if (busy) return json(res, 409, { error: "a turn is already running" });
+  const g = game;
+  if (!g) return json(res, 400, { error: "no game open" });
   busy = true;
   res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" });
-  const send = (ev: Record<string, unknown>) => res.write(JSON.stringify(ev) + "\n");
+  // If the browser goes away, stop streaming (the turn still finishes and is saved).
+  const send = (ev: Record<string, unknown>) => {
+    if (!res.destroyed && res.writable) res.write(JSON.stringify(ev) + "\n");
+  };
   const rolls: string[] = [];
   let text = "";
   try {
-    if (!system) pushTranscript({ role: "player", text: input, at: clockString(game.state.clock) });
-    await game.dm.turn(
+    const narration = await g.dm.turn(
       input,
       {
         onText: (d) => {
           text += d;
           send({ type: "text", d });
+        },
+        onReset: () => {
+          text = "";
+          send({ type: "reset" });
         },
         onCode: (_code, ok, out) => {
           for (const m of out.matchAll(ROLL_RE)) {
@@ -178,14 +227,16 @@ async function runTurn(res: http.ServerResponse, input: string, system: boolean)
       },
       { system },
     );
-    pushTranscript({ role: "dm", text: text.trim(), rolls, at: clockString(game.state.clock) });
-    game.save();
+    // Only a completed turn enters the transcript (a failed turn is rolled back entirely).
+    if (!system) pushTranscript({ role: "player", text: input, at: clockString(g.state.clock) });
+    pushTranscript({ role: "dm", text: narration || text.trim(), rolls, at: clockString(g.state.clock) });
+    g.save();
     send({ type: "done", state: snapshot() });
-    // The ledger audit runs in the background; push a refreshed state when it lands.
-    game.dm
+    // Background ledger/career work: save THIS game when it lands (not whichever is open by then).
+    g.dm
       .flush()
       .then(() => {
-        game?.save();
+        if (game === g) g.save();
       })
       .catch(() => {});
   } catch (err) {
@@ -194,10 +245,9 @@ async function runTurn(res: http.ServerResponse, input: string, system: boolean)
     else if (err instanceof Anthropic.APIError && err.status === 402) msg = "The API key is out of credits (402). Top it up, or run with DM_MOCK=1 to try the UI offline.";
     else if (err instanceof Anthropic.RateLimitError) msg = "Rate limited. Wait a moment and try again.";
     else if (/authentication method/i.test(msg)) msg = "No API credentials. Set OPENROUTER_API_KEY (or ANTHROPIC_API_KEY), or run with DM_MOCK=1 to try the UI offline.";
-    if (text.trim()) pushTranscript({ role: "dm", text: text.trim(), rolls });
-    pushTranscript({ role: "system", text: msg });
-    game.save();
-    send({ type: "error", message: msg, state: snapshot() });
+    pushTranscript({ role: "system", text: `${msg} (Nothing from that turn was applied; try again.)` });
+    g.save();
+    send({ type: "error", message: msg, unsent: input, state: snapshot() });
   } finally {
     busy = false;
     res.end();
@@ -206,31 +256,51 @@ async function runTurn(res: http.ServerResponse, input: string, system: boolean)
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png" };
 
+function safeDecode(p: string): string {
+  try {
+    return decodeURIComponent(p);
+  } catch {
+    throw new HttpError(400, "bad path");
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
+    if (!sameOrigin(req)) return json(res, 403, { error: "forbidden: this local game server only accepts requests from its own page" });
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
     if (url.pathname === "/api/saves" && req.method === "GET") return json(res, 200, { saves: listSaves(), current: game?.slot ?? null });
     if (url.pathname === "/api/state" && req.method === "GET") return json(res, 200, { state: snapshot(), transcript: transcript() });
     if (url.pathname === "/api/open" && req.method === "POST") {
+      const b = await readBody(req); // read the body FIRST, then check busy (no race with a starting turn)
+      const slot = checkSlot(b.slot);
       if (busy) return json(res, 409, { error: "a turn is running" });
-      const b = await readBody(req);
-      openSlot(String(b.slot ?? "default"), Boolean(b.fresh));
+      busy = true;
+      try {
+        await openSlot(slot, b.fresh === true);
+      } finally {
+        busy = false;
+      }
       return json(res, 200, { state: snapshot(), transcript: transcript(), needsOpening: game!.state.turn === 0 && transcript().length === 0 });
     }
     if (url.pathname === "/api/turn" && req.method === "POST") {
       const b = await readBody(req);
-      if (b.opening) return runTurn(res, OPENING, true);
-      const text = String(b.text ?? "").trim().slice(0, 2000);
+      if (busy) return json(res, 409, { error: "a turn is already running" });
+      if (!game) return json(res, 400, { error: "no game open" });
+      // A turn is bound to the save the page is showing (another tab may have opened a different one).
+      if (b.slot !== undefined && b.slot !== game.slot) return json(res, 409, { error: `another save is open now (${game.slot}); reload the page` });
+      if (b.opening === true) return runTurn(res, OPENING, true);
+      if (typeof b.text !== "string") return json(res, 400, { error: "text must be a string" });
+      const text = b.text.trim().slice(0, 2000);
       if (!text) return json(res, 400, { error: "empty action" });
       return runTurn(res, text, false);
     }
     // static
-    const file = path.normalize(path.join(WEB, url.pathname === "/" ? "index.html" : url.pathname));
-    if (!file.startsWith(WEB) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return json(res, 404, { error: "not found" });
+    const file = path.normalize(path.join(WEB, url.pathname === "/" ? "index.html" : safeDecode(url.pathname)));
+    if (!file.startsWith(WEB + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return json(res, 404, { error: "not found" });
     res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-cache" });
     fs.createReadStream(file).pipe(res);
   } catch (err) {
-    if (!res.headersSent) json(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    if (!res.headersSent) json(res, err instanceof HttpError ? err.status : 500, { error: err instanceof Error ? err.message : String(err) });
   }
 });
 

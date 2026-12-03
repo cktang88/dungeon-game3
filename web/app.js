@@ -34,7 +34,7 @@ async function api(path, body) {
 }
 
 async function streamTurn(body, onEvent) {
-  const r = await fetch("/api/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch("/api/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, slot: currentSlot }) });
   if (!r.ok || !r.body) {
     const j = await r.json().catch(() => ({}));
     throw new Error(j.error || `HTTP ${r.status}`);
@@ -69,14 +69,49 @@ async function showTitle() {
   $("save-list").querySelectorAll("button").forEach((b) => (b.onclick = () => openGame(b.dataset.slot, false)));
 }
 
+/** On reload, go straight back into the game that's open on the server. */
+async function boot() {
+  const { current } = await api("/api/saves");
+  if (current) {
+    const r = await api("/api/state");
+    if (r.state) {
+      currentSlot = current;
+      $("title").hidden = true;
+      $("game").hidden = false;
+      $("story").innerHTML = "";
+      for (const e of r.transcript) addEntry(e);
+      render(r.state);
+      scrollStory(true);
+      return;
+    }
+  }
+  await showTitle();
+}
+
+let opening = false;
 $("new-game").onclick = () => {
+  if (opening) return;
   const slot = `life-${new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`;
   openGame(slot, true);
 };
 $("to-title").onclick = () => !busy && showTitle();
 
+let currentSlot = null;
 async function openGame(slot, fresh) {
-  const r = await api("/api/open", { slot, fresh });
+  if (opening) return;
+  opening = true;
+  document.querySelectorAll("#title button").forEach((b) => (b.disabled = true));
+  let r;
+  try {
+    r = await api("/api/open", { slot, fresh });
+  } catch (err) {
+    $("save-list").insertAdjacentHTML("afterbegin", `<p class="entry system">${esc(err.message)}</p>`);
+    return;
+  } finally {
+    opening = false;
+    document.querySelectorAll("#title button").forEach((b) => (b.disabled = false));
+  }
+  currentSlot = slot;
   $("title").hidden = true;
   $("game").hidden = false;
   $("story").innerHTML = "";
@@ -90,7 +125,7 @@ async function openGame(slot, fresh) {
 function paragraphs(text) {
   return String(text)
     .split(/\n{2,}/)
-    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>").replace(/(“[^”]*”|"[^"]*")/g, '<span class="q">$1</span>')}</p>`)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>").replace(/(“[^”]*”|&quot;(?:(?!&quot;).)*&quot;)/g, '<span class="q">$1</span>')}</p>`)
     .join("");
 }
 function rollChips(rolls) {
@@ -120,7 +155,7 @@ async function turn(body) {
   if (busy) return;
   busy = true;
   setBusy(true);
-  if (body.text) addEntry({ role: "player", text: body.text });
+  const playerEntry = body.text ? addEntry({ role: "player", text: body.text }) : null;
   const out = document.createElement("div");
   out.className = "entry dm";
   out.innerHTML = `<div class="working"><i></i>the world is moving…</div>`;
@@ -128,9 +163,20 @@ async function turn(body) {
   scrollStory(true);
   let text = "";
   const rolls = [];
+  let finished = false;
+  $("story").setAttribute("aria-busy", "true");
+  const restoreInput = () => {
+    if (body.text && !$("input").value) {
+      $("input").value = body.text;
+      autosize();
+    }
+  };
   try {
     await streamTurn(body, (ev) => {
-      if (ev.type === "text") {
+      if (ev.type === "reset") {
+        text = "";
+        out.innerHTML = `<div class="working"><i></i>the world is moving…</div>`;
+      } else if (ev.type === "text") {
         text += ev.d;
         out.innerHTML = paragraphs(text) + rollChips(rolls);
         out.lastElementChild?.classList.add("caret");
@@ -139,19 +185,31 @@ async function turn(body) {
         rolls.push(`${ev.stat} ${ev.total} vs ${ev.dc} ${ev.ok ? "✓" : "✗"}`);
         if (!text) out.innerHTML = `<div class="working"><i></i>the world is moving…</div>` + rollChips(rolls);
       } else if (ev.type === "done") {
+        finished = true;
         out.innerHTML = paragraphs(text || "…") + rollChips(rolls);
         render(ev.state);
         setTimeout(refresh, 4000); // pick up the background ledger / career planner
       } else if (ev.type === "error") {
-        out.innerHTML = text ? paragraphs(text) : "";
-        addEntry({ role: "system", text: ev.message });
+        finished = true;
+        out.remove(); // a failed turn is rolled back: nothing it narrated happened
+        playerEntry?.classList.add("unsent");
+        addEntry({ role: "system", text: `${ev.message} Nothing from that turn was applied; your action is back in the box.` });
+        restoreInput();
         if (ev.state) render(ev.state);
       }
     });
+    if (!finished) {
+      out.querySelector(".caret")?.classList.remove("caret");
+      addEntry({ role: "system", text: "Connection lost before the turn finished. Refreshing…" });
+      refresh();
+    }
   } catch (err) {
     out.remove();
+    playerEntry?.classList.add("unsent");
     addEntry({ role: "system", text: err.message });
+    restoreInput();
   } finally {
+    $("story").setAttribute("aria-busy", "false");
     busy = false;
     setBusy(false);
     scrollStory();
@@ -183,6 +241,7 @@ $("composer").onsubmit = (e) => {
   turn({ text });
 };
 $("input").addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // IME composition (CJK input): Enter picks a candidate
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     $("composer").requestSubmit();
@@ -217,6 +276,11 @@ $("creator").onsubmit = (e) => {
   e.preventDefault();
   if (busy) return;
   const f = Object.fromEntries(new FormData($("creator")));
+  if (!f.name.trim()) {
+    $("creator").elements.name.value = "";
+    $("creator").elements.name.focus();
+    return;
+  }
   const parts = [`My name is ${f.name.trim()}${f.pronouns.trim() ? ` (${f.pronouns.trim()})` : ""}.`];
   if (f.before.trim()) parts.push(`Before the missing days I was ${f.before.trim().replace(/\.$/, "")}.`);
   if (f.vice.trim()) parts.push(`My vice: ${f.vice.trim().replace(/\.$/, "")}.`);
@@ -300,7 +364,7 @@ function render(s) {
   $("inventory").querySelectorAll("button").forEach((b) => (b.onclick = () => b.nextElementSibling && (b.nextElementSibling.hidden = !b.nextElementSibling.hidden)));
 
   // self: stats, compass, augments, conditions, assets
-  const st = Object.entries(p.stats).map(([k, v]) => `<div class="stat"><span class="label">${k}</span><span class="v">${v >= 0 ? "+" : ""}${v}</span></div>`).join("");
+  const st = Object.entries(p.stats).map(([k, v]) => `<div class="stat"><span class="label">${esc(k)}</span><span class="v">${Number(v) >= 0 ? "+" : ""}${esc(Number(v))}</span></div>`).join("");
   const axes = [
     ["mercy", "ruthless", "kind"],
     ["honesty", "deceptive", "truthful"],
@@ -339,11 +403,23 @@ function render(s) {
 }
 
 // ---------- HUD drawer (narrow screens) ----------
+const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const setDrawer = (open) => {
   $("hud").classList.toggle("open", open);
   $("scrim").hidden = !open;
   $("hud-toggle").setAttribute("aria-expanded", String(open));
+  // closed off-canvas drawer: not focusable, not read out
+  $("hud").inert = narrow() && !open;
+  if (open) $("hud-close").focus();
+  else if (narrow()) $("hud-toggle").focus();
 };
+$("hud-close").onclick = () => setDrawer(false);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("hud").classList.contains("open")) setDrawer(false);
+});
+const syncInert = () => ($("hud").inert = narrow() && !$("hud").classList.contains("open"));
+window.matchMedia("(max-width: 900px)").addEventListener("change", syncInert);
+syncInert();
 $("hud-toggle").onclick = () => setDrawer(!$("hud").classList.contains("open"));
 $("scrim").onclick = () => setDrawer(false);
 
@@ -360,7 +436,7 @@ document.querySelectorAll("#hud details").forEach((d) => {
   });
 });
 
-showTitle().catch((e) => {
+boot().catch((e) => {
   $("title").hidden = false;
   $("save-list").innerHTML = `<p class="entry system">${esc(e.message)}</p>`;
 });

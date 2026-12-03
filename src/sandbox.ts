@@ -10,8 +10,8 @@
 import vm from "node:vm";
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
-import { COMPASS_AXES, REG_KINDS, clockString, compassLabel, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
-import { achieve } from "./planner.js";
+import { COMPASS_AXES, REG_KINDS, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
+import { achieve, writeCareerDoc } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
 export interface RunResult {
@@ -36,17 +36,21 @@ export const START_LOCATION = "locations/saltgrave/ninefold-clinic.md";
 /** Coerce a model-supplied number; throw a clear error instead of letting NaN or "5" corrupt state. */
 export function toNum(v: unknown, what: string, opts: { min?: number; max?: number; int?: boolean } = {}): number {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-  if (!Number.isFinite(n)) throw new Error(`${what} must be a number (got ${JSON.stringify(v)})`);
-  let x = opts.int ? Math.round(n) : n;
+  if (!Number.isFinite(n)) throw new Error(`${what} must be a number (got ${typeof v === "number" ? String(v) : JSON.stringify(v) ?? String(v)})`);
+  const x = opts.int ? Math.round(n) : n;
   if (opts.min !== undefined && x < opts.min) throw new Error(`${what} must be >= ${opts.min} (got ${x})`);
-  if (opts.max !== undefined) x = Math.min(opts.max, x);
+  if (opts.max !== undefined && x > opts.max) throw new Error(`${what} must be <= ${opts.max} (got ${x})`);
   return x;
 }
 
 export function makeApi(world: World, state: GameState, logs: string[]) {
   const p = state.player;
   const sim = state.sim;
-  const fmt = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 1));
+  const fmt = (v: unknown) => (typeof v === "string" ? v : v instanceof Error || (v && typeof v === "object" && "message" in v && "name" in v) ? `${(v as Error).name}: ${(v as Error).message}` : safeJson(v));
+  /** Actions a dead player can't take. */
+  const alive = (what: string) => {
+    if (state.mode.kind === "dead") throw new Error(`${what}(): the player is dead. restore() them first, or narrate the epitaph.`);
+  };
   const findItem = (name: string) => p.inventory.find((i) => i.name.toLowerCase() === String(name).toLowerCase());
   const findThread = (id: string) => {
     const t = sim.threads.find((x) => x.id === id);
@@ -84,23 +88,27 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     // ---- player ----------------------------------------------------------
     player: p,
     advance(minutes: number) {
+      alive("advance");
       time(minutes);
       return clockString(state.clock);
     },
     /** Time-skip for work, study, travel, recovery: days pass, economy and world clocks tick. */
     downtime(days: number, activity: string) {
+      alive("downtime");
+      if (state.mode.kind === "combat") throw new Error("downtime() can't run in the middle of a fight; END_COMBAT first");
       const d = toNum(days, "days", { min: 0, max: 90 });
       const r = time(d * 1440);
-      world.append("journal.md", `- [${clockString(state.clock)}] downtime ${d}d: ${activity}`);
+      world.append("journal.md", `- [${clockString(state.clock)}] downtime ${d}d: ${String(activity ?? "").slice(0, 300)}`);
       return { now: clockString(state.clock), credits: p.credits, economy: r.ledger, worldEvents: r.fired.map((e) => `${e.id}: ${e.text}`) };
     },
     roll,
     check(stat: string, dc: number, mod = 0) {
-      if (!sim.registry.stats[stat]) throw new Error(`unknown stat "${stat}"; stats: ${Object.keys(sim.registry.stats).join(", ")}. A new kind of ability? register('stats', {id, desc}) and set player.stats.${stat}`);
+      stat = normId(stat);
+      if (!regGet(state, "stats", stat)) throw new Error(`unknown stat "${stat}"; stats: ${Object.keys(sim.registry.stats).join(", ")}. A new kind of ability? register('stats', {id, desc}) and set player.stats.${stat}`);
       dc = toNum(dc, "dc", { int: true });
       mod = toNum(mod, "mod", { int: true });
       const d = roll("d20").total;
-      const total = d + (p.stats[stat] ?? 0) + mod;
+      const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod;
       const success = d === 20 || (d !== 1 && total >= dc);
       logs.push(`check ${stat} dc${dc}: d20=${d} total=${total} -> ${success ? "SUCCESS" : "FAIL"}`);
       return { stat, dc, die: d, total, success, margin: total - dc, crit: d === 20, fumble: d === 1 };
@@ -120,10 +128,14 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       p.hp = Math.min(p.maxHp, p.hp + n);
       return p.hp;
     },
-    give(name: string, qty = 1, notes?: string) {
-      qty = toNum(qty, "give qty", { min: 1, int: true });
-      if (!name) throw new Error("give: item needs a name");
-      name = String(name);
+    give(name: string | { name: string; qty?: number; notes?: string }, qty = 1, notes?: string) {
+      alive("give");
+      if (name && typeof name === "object") ({ name, qty = qty, notes = notes } = name as { name: string; qty?: number; notes?: string });
+      if (typeof name !== "string" || !name.trim()) throw new Error("give(name, qty, notes): the item needs a name string");
+      if (/^\s*[\d.,]+\s*(cyc|cycles?)\b|^\s*(cyc|cycles?)\s*$/i.test(name)) throw new Error("cycles are a balance, not an item: use earn()/pay()");
+      qty = toNum(qty, "give qty", { min: 1, max: 1e6, int: true });
+      name = name.trim().slice(0, 120);
+      if (notes !== undefined) notes = String(notes).slice(0, 500);
       const it = findItem(name);
       if (it) {
         it.qty += qty;
@@ -142,37 +154,44 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     has: (name: string, qty = 1) => (findItem(name)?.qty ?? 0) >= toNum(qty, "qty", { min: 1 }),
     pay(amount: number): boolean {
-      amount = toNum(amount, "pay amount", { min: 0, int: true });
+      amount = toNum(amount, "pay amount", { min: 0, max: 1e12, int: true });
       if (p.credits < amount) return false;
       p.credits -= amount;
       logs.push(`paid ${amount} cyc`);
       return true;
     },
     earn(amount: number, why = "") {
-      amount = toNum(amount, "earn amount", { min: 0, int: true });
+      alive("earn");
+      amount = toNum(amount, "earn amount", { min: 0, max: 1e9, int: true });
       p.credits += amount;
       logs.push(`earned ${amount} cyc ${why}`);
     },
     rep(faction: string, delta: number) {
-      if (!sim.registry.factions[faction]) {
-        register(state, "factions", { id: faction, desc: "emerged in play" });
+      delta = toNum(delta, "rep delta", { int: true });
+      faction = normId(faction);
+      if (!faction) throw new Error("rep(factionId, delta): faction id required");
+      if (!regGet(state, "factions", faction)) {
+        register(state, "factions", { id: faction, desc: "emerged in play" }, "auto");
         logs.push(`new faction registered: ${faction} (give it a document at factions/${faction}.md and a clock)`);
       }
-      delta = toNum(delta, "rep delta", { int: true });
-      const v = (p.reputation[faction] ?? 0) + delta;
+      const v = (hasOwn(p.reputation, faction) ? p.reputation[faction] : 0) + delta;
       p.reputation[faction] = Math.max(-3, Math.min(3, v));
       logs.push(`rep ${faction} -> ${p.reputation[faction]}`);
     },
     heat(jurisdiction: string, delta: number) {
       delta = toNum(delta, "heat delta", { int: true });
-      const v = Math.max(0, Math.min(5, (p.heat[jurisdiction] ?? 0) + delta));
+      jurisdiction = normId(jurisdiction);
+      if (!jurisdiction) throw new Error("heat(jurisdiction, delta): jurisdiction id required");
+      const v = Math.max(0, Math.min(5, (hasOwn(p.heat, jurisdiction) ? p.heat[jurisdiction] : 0) + delta));
       if (v === 0) delete p.heat[jurisdiction];
       else p.heat[jurisdiction] = v;
       logs.push(`heat ${jurisdiction} -> ${v}`);
     },
     renown: (n: number, why: string) => addRenown(n, why),
     /** Set or update the player's life path. job(null) = unemployed. */
-    job(o: Partial<Occupation> | null) {
+    job(o: Partial<Occupation> | string | null) {
+      if (typeof o === "string") o = { title: o };
+      if (o !== null && (typeof o !== "object" || Array.isArray(o))) throw new Error("job({title, employer, wage}) or job(null)");
       if (o === null) {
         p.occupation = null;
         logs.push("occupation cleared");
@@ -184,7 +203,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         title: String(o.title ?? prev?.title ?? "freelancer"),
         employer: String(o.employer ?? prev?.employer ?? "self"),
         rank: toNum(o.rank ?? prev?.rank ?? 0, "rank", { min: 0, max: 5, int: true }),
-        wage: toNum(o.wage ?? prev?.wage ?? 0, "wage", { int: true }),
+        wage: toNum(o.wage ?? prev?.wage ?? 0, "wage", { min: -1e6, max: 1e6, int: true }),
       };
       if (prev && p.occupation.rank > prev.rank) addRenown(3 * p.occupation.rank, `promoted to ${p.occupation.title}`);
       logs.push(`occupation: ${JSON.stringify(p.occupation)}`);
@@ -201,36 +220,46 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const v = a as Asset;
       if (!v || !v.name) throw new Error("asset needs a name");
       const i = p.assets.findIndex((x) => x.name === v.name);
-      const rec = { name: String(v.name), kind: String(v.kind ?? "asset"), income: toNum(v.income ?? 0, "asset income", { int: true }), ...(v.notes ? { notes: String(v.notes) } : {}) };
+      const rec = { name: String(v.name), kind: String(v.kind ?? "asset"), income: toNum(v.income ?? 0, "asset income", { min: -1e6, max: 1e6, int: true }), ...(v.notes ? { notes: String(v.notes) } : {}) };
       if (i >= 0) p.assets[i] = rec;
       else p.assets.push(rec);
       logs.push(`asset: ${JSON.stringify(rec)}`);
     },
     /** Move the player. The destination must exist — write it first. Tracks realm + exploration frontier. */
     move(path: string) {
+      alive("move");
       const key = world.canon(path);
+      if (key.startsWith("lore/")) throw new Error("move: lore/ files are the design bible, not places. Write a location document (e.g. locations/<area>/<slug>.md).");
       const body = world.read(key);
       if (body === null) throw new Error(`move: ${key} does not exist. write() the location first.`);
-      p.location = key;
       const meta = frontmatter(body);
-      const realm = meta.realm?.trim() || (/^M\d/i.test(String(meta.depth ?? "")) ? "manifold" : "physical");
-      if (!sim.registry.realms[realm]) {
-        register(state, "realms", { id: realm, desc: "discovered in play" });
+      if (meta.type && !/location|place|room|shard|area|district|site|realm/i.test(meta.type)) logs.push(`(note: ${key} has type "${meta.type}", not a location)`);
+      const rawDepth = String(meta.depth ?? "").trim();
+      const realm = normId(meta.realm) || (/^M/i.test(rawDepth) ? "manifold" : "physical");
+      p.location = key;
+      if (!regGet(state, "realms", realm)) {
+        register(state, "realms", { id: realm, desc: "discovered in play" }, "auto");
         logs.push(`new realm discovered: ${realm}`);
         addRenown(10, `first to reach a new realm: ${realm}`);
       }
       p.realm = realm;
-      // depth/layer: "-3", "M2", "3" -> how far from the surface of this realm (no upper limit)
-      const level = Math.abs(parseInt(String(meta.depth ?? "").replace(/^M/i, ""), 10));
-      if (Number.isFinite(level) && level > (p.frontier[realm] ?? 0)) {
+      // depth: "-3", "M2", "3" -> how far from the surface of this realm (no upper limit, but renown
+      // is paid per new level and a single move can't jump more than 3 levels' worth)
+      const level = /^-?M?-?\d+$/i.test(rawDepth) ? Math.abs(parseInt(rawDepth.replace(/M/i, ""), 10)) : NaN;
+      if (rawDepth && !Number.isFinite(level)) logs.push(`(note: depth "${rawDepth}" isn't a number; use e.g. depth: -3 or depth: M2)`);
+      const prevLevel = hasOwn(p.frontier, realm) ? p.frontier[realm] : 0;
+      if (Number.isFinite(level) && level > prevLevel) {
         p.frontier[realm] = level;
-        addRenown(4 * level, `new frontier: ${realm} level ${level}`);
+        addRenown(4 * Math.min(3, level - prevLevel), `new frontier: ${realm} level ${level}`);
       }
       world.append("journal.md", `- [${clockString(state.clock)}] arrived at ${key}`);
       return body;
     },
     clue(id: string, text: string) {
-      const isNew = !(id in p.clues);
+      id = String(id ?? "").trim();
+      if (!id) throw new Error("clue(id, text): id required");
+      text = String(text ?? "").slice(0, 600);
+      const isNew = !hasOwn(p.clues, id);
       p.clues[id] = text;
       if (isNew) {
         world.append("clues.md", `- **${id}** (${clockString(state.clock)}): ${text}`);
@@ -241,22 +270,27 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** The player struck out in a direction nobody listed: record it as a career branch. */
     branch(b: { direction: string; title: string; milestone: string; wage?: number; fits?: string }) {
-      if (!b?.direction || !b.title) throw new Error("branch needs {direction, title, milestone}");
+      if (!b || typeof b !== "object" || !String(b.direction ?? "").trim() || !String(b.title ?? "").trim()) throw new Error("branch needs {direction, title, milestone}");
+      const wage = b.wage === undefined ? undefined : toNum(b.wage, "wage", { min: 0, max: 1e6, int: true });
       if (!sim.career) {
         sim.career = { title: String(p.flags.ambition ?? b.title), position: { title: p.occupation?.title ?? "nobody yet", wage: p.occupation?.wage ?? 0, employer: p.occupation?.employer ?? "self" }, history: [], branches: [], firstRung: null };
       }
-      const id = `b${sim.career.history.length + 1}-x${sim.career.branches.length + 1}`;
-      sim.career.branches.push({ id, direction: String(b.direction), title: String(b.title), milestone: String(b.milestone ?? ""), wage: b.wage === undefined ? 0 : toNum(b.wage, "wage", { min: 0, int: true }), ...(b.fits ? { fits: String(b.fits) } : {}) });
+      if (sim.career.branches.length >= 8) throw new Error("career already has 8 open directions; grow() one or let the next re-plan prune them");
+      sim.career.seq = (sim.career.seq ?? 0) + 1;
+      const id = `b${sim.career.seq}-x${sim.career.branches.length + 1}`;
+      sim.career.branches.push({ id, direction: String(b.direction), title: String(b.title), milestone: String(b.milestone ?? ""), wage: wage ?? 0, ...(b.fits ? { fits: String(b.fits) } : {}) });
       logs.push(`career branch added: ${id} ${b.direction}`);
+      writeCareerDoc(world, sim.career);
       return id;
     },
     /** A career milestone was achieved (branch id or description): moves position, re-plans in the background. */
     grow(branchIdOrText: string) {
       if (!sim.career) throw new Error("no career yet; it is planned once the player's ambition is known (or use branch())");
-      const b = achieve(state, String(branchIdOrText));
-      const what = b ? `${b.title}: ${b.milestone}` : String(branchIdOrText);
+      const b = achieve(state, String(branchIdOrText ?? ""), world);
+      if (!b && /^\[?b\d+-x?\d+\]?$/i.test(String(branchIdOrText).trim())) throw new Error(`no open direction with id ${branchIdOrText}; open: ${sim.career.branches.map((x) => x.id).join(", ") || "none"}`);
+      const what = b ? `${b.title}: ${b.milestone}` : String(branchIdOrText).slice(0, 200);
       if (!b) sim.career.history.push(what);
-      if (b) api.job({ title: b.title, wage: b.wage, rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) });
+      if (b) api.job({ title: b.title, ...(b.wage ? { wage: b.wage } : {}), rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) });
       addRenown(4, `career step: ${b?.title ?? what}`);
       sim.replan = what;
       logs.push(`CAREER STEP: ${what} (new directions will be planned)`);
@@ -264,12 +298,15 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** A morally defining choice: record it and shift the compass (each axis -2..2 per moment). */
     arc(what: string, shifts: Partial<Record<CompassAxis, number>> = {}) {
-      if (!what) throw new Error("arc needs a description of the choice");
-      for (const [k, v] of Object.entries(shifts ?? {})) {
+      if (!what || typeof what !== "string") throw new Error("arc(what, {mercy, honesty, loyalty, means}) needs a description of the choice");
+      if (shifts === null || typeof shifts !== "object" || Array.isArray(shifts)) throw new Error("arc shifts must be an object like {mercy: -1, means: -2}");
+      // validate everything first, then apply
+      const deltas = Object.entries(shifts).map(([k, v]) => {
         if (!COMPASS_AXES.includes(k as CompassAxis)) throw new Error(`unknown compass axis "${k}"; axes: ${COMPASS_AXES.join(", ")}`);
-        const d = Math.max(-2, Math.min(2, toNum(v, `arc shift ${k}`, { int: true })));
-        p.arc.compass[k as CompassAxis] = Math.max(-5, Math.min(5, p.arc.compass[k as CompassAxis] + d));
-      }
+        return [k as CompassAxis, Math.max(-2, Math.min(2, toNum(v, `arc shift ${k}`, { int: true })))] as const;
+      });
+      for (const [k, d] of deltas) p.arc.compass[k] = Math.max(-5, Math.min(5, p.arc.compass[k] + d));
+      what = what.slice(0, 300);
       p.arc.moments = [...p.arc.moments, `[${clockString(state.clock)}] ${what}`].slice(-20);
       logs.push(`arc: ${what} -> ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}`);
       return compassLabel(p.arc);
@@ -278,15 +315,18 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
      * Extend the world's open sets: factions, stats, threadKinds, realms,
      * sceneTypes, tiers. Every seeded list is a starting point, never the whole set.
      */
-    register(kind: RegKind, e: { id: string; name?: string; desc?: string; meta?: Record<string, unknown> }) {
+    register(kind: RegKind, e: string | { id: string; name?: string; desc?: string; meta?: Record<string, unknown> }) {
       if (!REG_KINDS.includes(kind)) throw new Error(`register: kind must be one of ${REG_KINDS.join(", ")}`);
       const r = register(state, kind, e, "dm");
-      if (kind === "stats" && !(r.id in p.stats)) p.stats[r.id] = 0;
-      if (kind === "factions" && !(r.id in p.reputation)) p.reputation[r.id] = 0;
+      if (kind === "stats" && !hasOwn(p.stats, r.id)) p.stats[r.id] = 0;
+      if (kind === "factions" && !hasOwn(p.reputation, r.id)) p.reputation[r.id] = 0;
       logs.push(`registered ${kind}: ${r.id}`);
       return r;
     },
-    registry: (kind: RegKind) => Object.values(sim.registry[kind] ?? {}).map((e) => ({ id: e.id, name: e.name, desc: e.desc, origin: e.origin })),
+    registry: (kind: RegKind) => {
+      if (!REG_KINDS.includes(kind)) throw new Error(`registry(kind): kind must be one of ${REG_KINDS.join(", ")}`);
+      return Object.values(sim.registry[kind]).map((e) => ({ id: e.id, name: e.name, desc: e.desc, origin: e.origin }));
+    },
     note: (text: string) => world.append("journal.md", `- [${clockString(state.clock)}] ${text}`),
     learn: (topic: string, text: string) => codex(topic, text),
 
@@ -296,30 +336,33 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** Reveal a deeper layer (0-3) of a faction to the player, with what they learned. */
     reveal(faction: string, layer: number, what: string) {
-      if (!sim.registry.factions[faction]) {
-        register(state, "factions", { id: faction, desc: "revealed in play" });
-        logs.push(`new faction registered: ${faction}`);
-      }
       // Seed factions document layers L0-L3; truths can run deeper (L4+) when play uncovers them.
       layer = toNum(layer, "layer", { min: 0, max: 99, int: true });
-      const f = sim.registry.factions[faction];
+      faction = normId(faction);
+      if (!faction) throw new Error("reveal(factionId, layer, what): faction id required");
+      if (!regGet(state, "factions", faction)) {
+        register(state, "factions", { id: faction, desc: "revealed in play" }, "auto");
+        logs.push(`new faction registered: ${faction}`);
+      }
+      const f = regGet(state, "factions", faction)!;
       if (layer > Number(f.meta?.maxLayer ?? 3)) f.meta = { ...f.meta, maxLayer: layer };
-      const prev = sim.reveals[faction] ?? 0;
+      const prev = hasOwn(sim.reveals, faction) ? sim.reveals[faction] : 0;
       if (layer > prev) {
         sim.reveals[faction] = layer;
         addRenown(layer * 2, `learned ${faction} L${layer}`);
       }
-      codex(`${faction} — layer ${layer}`, what);
+      codex(`${faction} — layer ${layer}`, String(what ?? "").slice(0, 600));
       return sim.reveals[faction];
     },
     clock(c: Partial<Clock> & { id: string; faction: string; name: string; segments: number; onFill: string }) {
       if (!c || !c.id || !c.faction || !c.name || !c.onFill) throw new Error("clock needs {id, faction, name, segments, onFill}");
+      if (!regGet(state, "factions", c.faction)) register(state, "factions", { id: String(c.faction), desc: "acts through its own clock" }, "auto");
       if (sim.clocks.some((x) => x.id === c.id && !x.done)) throw new Error(`clock ${c.id} already running`);
       const rec: Clock = {
         id: String(c.id),
-        faction: String(c.faction),
-        name: String(c.name),
-        onFill: String(c.onFill),
+        faction: normId(c.faction),
+        name: String(c.name).slice(0, 160),
+        onFill: String(c.onFill).slice(0, 400),
         segments: toNum(c.segments, "segments", { min: 1, max: 20, int: true }),
         filled: 0,
         perDay: c.perDay === undefined ? 0.4 : toNum(c.perDay, "perDay", { min: 0, max: 10 }),
@@ -345,13 +388,17 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return c;
     },
     thread(t: Partial<Thread> & { id: string; title: string; next: string }) {
-      if (t?.kind && !sim.registry.threadKinds[t.kind]) {
-        register(state, "threadKinds", { id: t.kind, desc: "a kind of story that emerged in play", meta: { spotlight: "other", resolveRenown: 8 } });
-        logs.push(`new thread kind registered: ${t.kind}`);
+      if (!t || typeof t !== "object" || !t.id || !t.title) throw new Error("thread needs {id, title, next}");
+      const existing = sim.threads.find((x) => x.id === String(t.id));
+      if (existing) throw new Error(`thread ${t.id} already exists (status: ${existing.status}) — ${existing.status === "active" || existing.status === "dormant" ? "use beat()" : "open a new thread with a different id"}`);
+      const kind = t.kind ? normId(t.kind) : "personal";
+      if (!regGet(state, "threadKinds", kind)) {
+        register(state, "threadKinds", { id: kind, desc: "a kind of story that emerged in play", meta: { spotlight: "other", resolveRenown: 8 } }, "auto");
+        logs.push(`new thread kind registered: ${kind}`);
       }
-      if (!t || !t.id || !t.title) throw new Error("thread needs {id, title, next}");
-      if (sim.threads.some((x) => x.id === t.id)) throw new Error(`thread ${t.id} exists — use beat()`);
-      const rec: Thread = { kind: "personal", status: "active", stage: 0, beats: [], involves: [], known: true, lastTurn: state.turn, ...t };
+      // explicit undefined fields must not override the defaults
+      const given = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined && v !== null));
+      const rec: Thread = { status: "active", stage: 0, beats: [], involves: [], known: true, lastTurn: state.turn, ...given, kind, id: String(t.id), title: String(t.title), next: String(t.next ?? "") } as Thread;
       sim.threads.push(rec);
       logs.push(`thread opened: ${rec.id} "${rec.title}"`);
       return rec;
@@ -360,8 +407,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     beat(id: string, happened: string, next?: string, opts: { known?: boolean } = {}) {
       const t = findThread(id);
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}; open a new thread to continue the story`);
-      t.beats.push(`[${clockString(state.clock)}] ${happened}`);
-      const spot = sim.registry.threadKinds[t.kind]?.meta?.spotlight === "path" ? ("path" as const) : ("other" as const);
+      t.beats.push(`[${clockString(state.clock)}] ${String(happened ?? "").slice(0, 400)}`);
+      const spot = regGet(state, "threadKinds", t.kind)?.meta?.spotlight === "path" ? ("path" as const) : ("other" as const);
       sim.spotlight = [...(sim.spotlight ?? []), spot].slice(-8);
       t.stage += 1;
       t.lastTurn = state.turn;
@@ -376,9 +423,11 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     resolve(id: string, outcome: string, status: "resolved" | "failed" = "resolved") {
       const t = findThread(id);
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}`);
-      t.status = status === "failed" ? "failed" : "resolved";
-      t.beats.push(`[${clockString(state.clock)}] ${status.toUpperCase()}: ${outcome}`);
-      addRenown(Number(sim.registry.threadKinds[t.kind]?.meta?.resolveRenown ?? 8), `${status} thread "${t.title}"`);
+      const st = String(status ?? "resolved").toLowerCase() === "failed" ? "failed" : "resolved";
+      const reward = Number(regGet(state, "threadKinds", t.kind)?.meta?.resolveRenown);
+      t.beats.push(`[${clockString(state.clock)}] ${st.toUpperCase()}: ${String(outcome ?? "").slice(0, 400)}`);
+      t.status = st;
+      addRenown(Number.isFinite(reward) ? Math.max(0, Math.min(100, Math.round(reward))) : 8, `${st} thread "${t.title}"`);
       return t;
     },
     /** Something happened in the world (DM-authored). */
@@ -401,20 +450,29 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
 
     // ---- state machine -----------------------------------------------
+    /** A read-only copy: change the mode with send(), never by editing it. */
     get mode() {
-      return state.mode;
+      return deepFreeze(structuredClone(state.mode));
     },
     send(ev: GameEvent) {
+      if (!ev || typeof ev !== "object" || typeof ev.type !== "string") throw new Error("send() needs an event object like {type:'TALK', npc:'npcs/x.md'}");
       if (ev?.type === "RESTORE") throw new Error("use restore() to bring the player back (it applies debt and memory loss)");
       const before = state.mode.kind;
-      if (ev?.type === "START_SCENE" && ev.sceneType && !sim.registry.sceneTypes[ev.sceneType]) {
-        register(state, "sceneTypes", { id: ev.sceneType, desc: "a kind of scene that emerged in play" });
-        logs.push(`new scene type registered: ${ev.sceneType} (describe how it runs with register('sceneTypes', {id, desc}))`);
+      let e: GameEvent = ev;
+      if (e.type === "START_SCENE") e = { ...e, sceneType: normId(e.sceneType) };
+      if (e.type === "TALK" || e.type === "PARLEY") {
+        const npc = world.canon(String(e.npc ?? ""));
+        if (!e.npc || typeof e.npc !== "string" || !world.exists(npc)) throw new Error(`${e.type} needs npc: the path of an existing NPC document (got ${JSON.stringify(e.npc)}); write npcs/<slug>.md first`);
+        e = { ...e, npc };
       }
-      state.mode = transition(state.mode, ev);
-      if (state.mode.kind === "scene") state.mode.guidance = sim.registry.sceneTypes[state.mode.type]?.desc;
+      state.mode = transition(state.mode, e);
+      if (e.type === "START_SCENE" && e.sceneType && !regGet(state, "sceneTypes", e.sceneType)) {
+        register(state, "sceneTypes", { id: e.sceneType, desc: "a kind of scene that emerged in play" }, "auto");
+        logs.push(`new scene type registered: ${e.sceneType} (describe how it runs with register('sceneTypes', {id, desc}))`);
+      }
+      if (state.mode.kind === "scene") state.mode.guidance = regGet(state, "sceneTypes", state.mode.type)?.desc;
       logs.push(`mode ${before} -> ${state.mode.kind}`);
-      if (ev.type === "START_COMBAT") api.tension(2);
+      if (e.type === "START_COMBAT") api.tension(2);
       return state.mode;
     },
     restore() {
@@ -442,44 +500,109 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, ""),
-    console: { log: (...a: unknown[]) => logs.push(a.map(fmt).join(" ")) },
+    console: Object.fromEntries(["log", "info", "warn", "error", "debug"].map((k) => [k, (...a: unknown[]) => logs.push(a.map(fmt).join(" "))])),
   };
   return api;
 }
 
-export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {
-  const logs: string[] = [];
-  const api = makeApi(world, state, logs);
-  // The API is synchronous, so most DM code is too: run it as a plain
-  // function (no microtasks; the vm timeout covers everything). Only code that
-  // uses `await` runs async, with microtaskMode "afterEvaluate" so code after
-  // an await is still inside the timeout.
-  const isAsync = /\bawait\b/.test(code);
-  const ctx = vm.createContext(Object.create(null), isAsync ? { microtaskMode: "afterEvaluate" } : {});
-  for (const key of Object.keys(api)) {
-    Object.defineProperty(ctx, key, Object.getOwnPropertyDescriptor(api, key)!);
-  }
+// A floating promise in DM code (an un-awaited async helper that throws) must
+// never crash the game. Rejections that come from DM code (frames in dm.js)
+// are recorded for the run in progress; anything else stays fatal.
+let currentRejections: string[] | null = null;
+let rejectionHookInstalled = false;
+function installRejectionHook() {
+  if (rejectionHookInstalled) return;
+  rejectionHookInstalled = true;
+  process.on("unhandledRejection", (reason) => {
+    const stack = reason instanceof Error || (reason && typeof reason === "object" && "stack" in reason) ? String((reason as Error).stack) : "";
+    if (stack.includes("dm.js") || stack.includes("dm-probe.js")) {
+      const msg = reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+      if (currentRejections) currentRejections.push(msg);
+      else console.error(`[sandbox] late error from DM code ignored: ${msg}`);
+      return;
+    }
+    setImmediate(() => {
+      throw reason;
+    });
+  });
+}
+
+/** Does this code need an async wrapper? (Real parse, not a regex: "await" inside a string doesn't count.) */
+function needsAsync(code: string): boolean {
   try {
-    const src = isAsync
-      ? `(async () => {\n${code}\n})().then((v) => { globalThis.__done = { ok: true, v }; }, (e) => { globalThis.__done = { ok: false, e }; });`
-      : `try { globalThis.__done = { ok: true, v: (function () {\n${code}\n})() }; } catch (e) { globalThis.__done = { ok: false, e }; }`;
-    new vm.Script(src, { filename: "dm.js" }).runInContext(ctx, { timeout: timeoutMs });
-    const done = (ctx as { __done?: { ok: boolean; v?: unknown; e?: unknown } }).__done;
-    if (!done) throw new Error("code awaited something that never resolved (the game API is synchronous; no timers or network)");
-    if (!done.ok) throw done.e;
-    const value = done.v;
+    new vm.Script(`"use strict"; (function () {\n${code}\n})`, { filename: "dm-probe.js" });
+    return false;
+  } catch {
+    try {
+      new vm.Script(`"use strict"; (async function () {\n${code}\n})`, { filename: "dm-probe.js" });
+      return true;
+    } catch {
+      return false; // a real syntax error: let the sync path report it
+    }
+  }
+}
+
+/**
+ * Run one DM code snippet. Transactional: if the code throws, the game state
+ * AND every world document it wrote are rolled back, so a "fix and retry"
+ * never applies anything twice.
+ */
+export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {
+  installRejectionHook();
+  const logs: string[] = [];
+  const rejections: string[] = [];
+  const snapshot = structuredClone(state);
+  // microtaskMode "afterEvaluate": promise callbacks run inside the context and
+  // inside the timeout, and are drained before runInContext returns, so nothing
+  // can mutate state after sanitize() or hang the host.
+  const ctx = vm.createContext(Object.create(null), { microtaskMode: "afterEvaluate" });
+  const api = makeApi(world, state, logs);
+  for (const key of Object.keys(api)) {
+    const d = Object.getOwnPropertyDescriptor(api, key)!;
+    // API globals are read-only: in strict mode, reassigning one throws instead of silently doing nothing.
+    Object.defineProperty(ctx, key, "value" in d ? { value: d.value, writable: false, enumerable: true } : { get: d.get, enumerable: true });
+  }
+  const isAsync = needsAsync(code);
+  const src = isAsync
+    ? `"use strict"; (async () => {\n${code}\n})().then((v) => { globalThis.__done = { ok: true, v }; }, (e) => { globalThis.__done = { ok: false, e }; });`
+    : `"use strict"; try { globalThis.__done = { ok: true, v: (function () {\n${code}\n})() }; } catch (e) { globalThis.__done = { ok: false, e }; }`;
+  currentRejections = rejections;
+  try {
+    const value = world.atomic(() => {
+      new vm.Script(src, { filename: "dm.js" }).runInContext(ctx, { timeout: timeoutMs });
+      const done = (ctx as { __done?: { ok: boolean; v?: unknown; e?: unknown } }).__done;
+      if (!done) throw new Error("code awaited something that never resolved (the game API is synchronous; no timers or network)");
+      if (!done.ok) throw done.e;
+      return done.v;
+    });
+    // let process-level unhandledRejection events for this run fire while we're still collecting them
+    await new Promise((r) => setImmediate(r));
     sanitize(state);
     const parts = [];
     if (logs.length) parts.push(`logs:\n${logs.join("\n")}`);
+    if (rejections.length) parts.push(`warnings (un-awaited async code failed; its effects may be partial):\n${rejections.join("\n")}`);
     if (value !== undefined) parts.push(`return:\n${truncate(safeJson(value))}`);
     const pl = state.player;
     parts.push(`state: mode=${state.mode.kind} hp=${pl.hp}/${pl.maxHp} cycles=${pl.credits} loc=${pl.location} time=${clockString(state.clock)} renown=${pl.renown}`);
     return { ok: true, output: parts.join("\n\n") };
   } catch (err) {
+    // Roll the game state back to before the run (world writes were rolled back by atomic()).
+    for (const k of Object.keys(state) as Array<keyof GameState>) delete (state as Partial<GameState>)[k];
+    Object.assign(state, snapshot);
     sanitize(state);
     const msg = err && typeof err === "object" && "message" in err ? `${(err as Error).name ?? "Error"}: ${(err as Error).message}` : String(err);
-    return { ok: false, output: `ERROR ${msg}${logs.length ? `\n\nlogs before error:\n${logs.join("\n")}` : ""}` };
+    return { ok: false, output: `ERROR ${msg}\nNothing from this run was applied (state and documents rolled back); fix the code and run it again.${logs.length ? `\n\nlogs before error:\n${logs.join("\n")}` : ""}` };
+  } finally {
+    currentRejections = null;
   }
+}
+
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === "object") {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
 }
 
 function safeJson(v: unknown): string {

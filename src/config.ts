@@ -17,7 +17,10 @@ export const MODEL =
   process.env.DM_MODEL ?? (PROVIDER === "openrouter" ? "anthropic/claude-haiku-5.5" : "claude-haiku-5-5");
 
 /** "none" omits output_config entirely (if a proxy rejects it). */
-export const EFFORT = (process.env.DM_EFFORT ?? "medium") as "low" | "medium" | "high" | "none";
+const EFFORTS = ["low", "medium", "high", "xhigh", "max", "none"] as const;
+const rawEffort = (process.env.DM_EFFORT ?? "").trim().toLowerCase();
+if (rawEffort && !(EFFORTS as readonly string[]).includes(rawEffort)) console.error(`[config] DM_EFFORT="${process.env.DM_EFFORT}" is not one of ${EFFORTS.join("/")}; using medium`);
+export const EFFORT = ((EFFORTS as readonly string[]).includes(rawEffort) ? rawEffort : "medium") as (typeof EFFORTS)[number];
 
 export const REFEREE_MODEL = process.env.REFEREE_MODEL ?? "typesafe/jev-1.14";
 export const REFEREE_ENABLED = Boolean(OPENROUTER_KEY) && process.env.REFEREE !== "off";

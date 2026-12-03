@@ -27,14 +27,32 @@ async function ask(client: Pick<Anthropic, "messages">, content: string) {
     ...(EFFORT === "none" ? {} : { output_config: { effort: "low" as const } }),
     system: SYSTEM,
     messages: [{ role: "user", content }],
-  });
+  }, { timeout: 30_000, maxRetries: 1 });
   const text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-  return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as {
+  return firstJsonObject(text) as {
     title?: string;
     position?: { title?: string; wage?: number; employer?: string };
     branches?: Array<Partial<Branch>>;
     first_rung?: Career["firstRung"];
   };
+}
+
+/** Parse the first balanced {...} object in model text ("Sure! {...} and {...}" works). */
+export function firstJsonObject(text: string): Record<string, unknown> {
+  const start = text.indexOf("{");
+  if (start < 0) throw new Error("no JSON object in model output");
+  let depth = 0;
+  let inStr = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') inStr = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) return JSON.parse(text.slice(start, i + 1));
+  }
+  throw new Error("unbalanced JSON object in model output");
 }
 
 function context(world: World, state: GameState, extra: string) {
@@ -48,7 +66,8 @@ function context(world: World, state: GameState, extra: string) {
   return `AMBITION: ${ambition}
 BACKGROUND: ${p.background}
 CURRENT JOB: ${JSON.stringify(p.occupation)}
-CAREER SO FAR: ${JSON.stringify(state.sim.career?.history ?? [])}
+CAREER SO FAR: ${JSON.stringify(state.sim.career?.history.slice(-10) ?? [])}
+DIRECTIONS STILL OPEN (keep any that still make sense; ones the player invented, ids with -x, stay regardless): ${JSON.stringify(state.sim.career?.branches.map((b) => `${b.direction} → ${b.title}`) ?? [])}
 MORAL COMPASS: ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}; defining moments: ${JSON.stringify(p.arc.moments.slice(-4))}
 REPUTATION: ${JSON.stringify(Object.fromEntries(Object.entries(p.reputation).filter(([, v]) => v)))}
 KNOWN FACTIONS / ORGS (employers can also be any crew or org they've joined or founded): ${Object.keys(state.sim.registry.factions).join(", ")}
@@ -59,30 +78,37 @@ SEED LIBRARY (inspiration only, not a menu):
 ${refs || "(none matched; invent freely)"}`;
 }
 
+const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+
 function toCareer(raw: Awaited<ReturnType<typeof ask>>, prev: Career | null, state: GameState): Career | null {
-  if (!Array.isArray(raw.branches) || !raw.branches.length) return null;
-  const n = (prev?.history.length ?? 0) + 1;
+  const branches = (Array.isArray(raw.branches) ? raw.branches : [])
+    .filter((b): b is Partial<Branch> => !!b && typeof b === "object")
+    .map((b) => ({ direction: str(b.direction) || str(b.title), title: str(b.title) || str(b.direction), wage: Math.max(0, Math.min(1e6, Math.round(Number(b.wage) || 0))), milestone: str(b.milestone, 400), fits: str(b.fits) }))
+    .filter((b) => b.direction.length >= 3 && b.title.length >= 2)
+    .slice(0, 5);
+  if (!branches.length) return null;
+  let seq = prev?.seq ?? prev?.history.length ?? 0;
+  seq += 1;
+  const planned: Branch[] = branches.map((b, i) => ({ id: `b${seq}-${i + 1}`, direction: b.direction, title: b.title, wage: b.wage, milestone: b.milestone, ...(b.fits ? { fits: b.fits } : {}) }));
+  // directions the player invented (branch()) survive a re-plan
+  const invented = (prev?.branches ?? []).filter((b) => b.id.includes("-x"));
+  const p = state.player;
+  const fr = raw.first_rung && typeof raw.first_rung === "object" ? raw.first_rung : null;
   return {
-    title: String(raw.title ?? prev?.title ?? state.player.flags.ambition ?? "a life"),
+    title: str(raw.title) || prev?.title || String(p.flags.ambition ?? "a life"),
     position: {
-      title: String(raw.position?.title ?? state.player.occupation?.title ?? "nobody yet"),
-      wage: Math.max(0, Math.round(Number(raw.position?.wage) || state.player.occupation?.wage || 0)),
-      employer: String(raw.position?.employer ?? state.player.occupation?.employer ?? "self"),
+      title: str(raw.position?.title) || p.occupation?.title || prev?.position.title || "nobody yet",
+      wage: Math.max(0, Math.min(1e6, Math.round(Number(raw.position?.wage) || p.occupation?.wage || prev?.position.wage || 0))),
+      employer: str(raw.position?.employer) || p.occupation?.employer || prev?.position.employer || "self",
     },
     history: prev?.history ?? [],
-    branches: raw.branches.slice(0, 5).map((b, i) => ({
-      id: `b${n}-${i + 1}`,
-      direction: String(b.direction ?? b.title ?? "onward"),
-      title: String(b.title ?? b.direction ?? "something new"),
-      wage: Math.max(0, Math.round(Number(b.wage) || 0)),
-      milestone: String(b.milestone ?? ""),
-      ...(b.fits ? { fits: String(b.fits) } : {}),
-    })),
-    firstRung: raw.first_rung && raw.first_rung.task ? { who: String(raw.first_rung.who ?? ""), where: String(raw.first_rung.where ?? ""), task: String(raw.first_rung.task) } : null,
+    branches: [...invented, ...planned].slice(0, 8),
+    firstRung: fr && str(fr.task) ? { who: str(fr.who), where: str(fr.where), task: str(fr.task, 400) } : null,
+    seq,
   };
 }
 
-function writeDoc(world: World, c: Career) {
+export function writeCareerDoc(world: World, c: Career) {
   world.write(
     "careers/current.md",
     `---\ntype: career\nname: ${c.title}\n---\n# ${c.title}\nNow: **${c.position.title}** (${c.position.employer}, ~${c.position.wage} cyc/day)\n## Done\n${c.history.map((h) => `- ${h}`).join("\n") || "-"}\n## Open directions\n${c.branches.map((b) => `- [${b.id}] ${b.direction} → ${b.title} (~${b.wage}/day): ${b.milestone}${b.fits ? ` (grows from: ${b.fits})` : ""}`).join("\n")}`,
@@ -92,7 +118,7 @@ function writeDoc(world: World, c: Career) {
 /** First plan, once the player's ambition is known. */
 export async function planCareer(client: Pick<Anthropic, "messages">, world: World, state: GameState): Promise<Career | null> {
   const c = toCareer(await ask(client, context(world, state, "This is the START of their career: they're nobody. Include a first_rung.")), null, state);
-  if (c) writeDoc(world, c);
+  if (c) writeCareerDoc(world, c);
   return c;
 }
 
@@ -102,7 +128,7 @@ export async function replanCareer(client: Pick<Anthropic, "messages">, world: W
   const c = toCareer(await ask(client, context(world, state, `JUST ACHIEVED: ${achieved}. They now hold this new position. Propose fresh directions from HERE (first_rung null).`)), prev, state);
   if (c) {
     c.firstRung = null;
-    writeDoc(world, c);
+    writeCareerDoc(world, c);
   }
   return c;
 }
@@ -111,16 +137,27 @@ export async function replanCareer(client: Pick<Anthropic, "messages">, world: W
  * Apply an achieved branch immediately (position + history), without waiting
  * for the re-plan. Returns the branch, or null if the id doesn't match.
  */
-export function achieve(state: GameState, branchIdOrText: string): Branch | null {
+export function achieve(state: GameState, branchIdOrText: string, world?: World): Branch | null {
   const c = state.sim.career;
   if (!c) return null;
-  const b =
-    c.branches.find((x) => x.id === branchIdOrText) ??
-    c.branches.find((x) => branchIdOrText.toLowerCase().includes(x.direction.toLowerCase()) || branchIdOrText.toLowerCase().includes(x.title.toLowerCase()));
+  const raw = String(branchIdOrText ?? "").trim();
+  const id = raw.replace(/^\[|\]$/g, "").trim().toLowerCase();
+  // 1) exact id ("b2-1", "[b2-1]", "B2-1")
+  let b = c.branches.find((x) => x.id.toLowerCase() === id);
+  // 2) text: only an unambiguous match on a real label (>= 4 chars), longest label wins
+  if (!b && !/^b\d+-x?\d+$/.test(id)) {
+    const text = raw.toLowerCase();
+    const hits = c.branches
+      .map((x) => ({ x, label: [x.direction, x.title].map((l) => l.toLowerCase()).filter((l) => l.length >= 4 && text.includes(l)).sort((a, z) => z.length - a.length)[0] }))
+      .filter((h) => h.label);
+    hits.sort((a, z) => z.label!.length - a.label!.length);
+    if (hits.length === 1 || (hits.length > 1 && hits[0].label!.length > hits[1].label!.length)) b = hits[0].x;
+  }
   if (!b) return null;
   c.history.push(`${b.title}: ${b.milestone}`);
-  c.position = { title: b.title, wage: b.wage, employer: c.position.employer };
+  c.position = { title: b.title, wage: b.wage || c.position.wage, employer: c.position.employer };
   c.branches = c.branches.filter((x) => x !== b);
   c.firstRung = null;
+  if (world) writeCareerDoc(world, c);
   return b;
 }

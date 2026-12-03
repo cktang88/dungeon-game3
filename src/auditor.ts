@@ -13,7 +13,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
-import type { GameState } from "./state.js";
+import { COMPASS_AXES, normId, regGet, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 interface Delta {
@@ -25,7 +25,7 @@ interface Delta {
   conditions_added?: string[];
   conditions_removed?: string[];
   facts?: string[];
-  job?: { path?: string; title?: string; employer?: string; rank?: number; wage?: number } | null;
+  job?: { path?: unknown; title?: unknown; employer?: unknown; rank?: unknown; wage?: unknown } | null;
   ambition_progress?: string;
   branch_achieved?: string; // branch id, or a short description of a new direction they clearly achieved
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
@@ -71,7 +71,7 @@ export async function audit(
         content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}`,
       },
     ],
-  });
+  }, { timeout: 30_000, maxRetries: 1 });
   const text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
   if (!json) return [];
@@ -88,8 +88,10 @@ export async function audit(
       /* skip one bad entry, keep the rest */
     }
   };
+  const short = (v: unknown, n = 120) => String(v ?? "").replace(/[<>]/g, "").trim().slice(0, n);
   for (const it of arr<{ name?: unknown; qty?: unknown; notes?: unknown }>(d.items_gained)) {
-    if (it?.name) safely(() => api.give(String(it.name), qty(it.qty), it.notes ? String(it.notes) : undefined));
+    // give() rejects money-as-item names ("500 cycles"): cycles are a balance
+    if (it?.name) safely(() => api.give(short(it.name), qty(it.qty), it.notes ? short(it.notes, 300) : undefined));
   }
   for (const it of arr<{ name?: unknown; qty?: unknown }>(d.items_lost)) {
     const have = it?.name ? p.inventory.find((i) => i.name.toLowerCase() === String(it.name).toLowerCase()) : undefined;
@@ -102,14 +104,17 @@ export async function audit(
     p.credits -= debit;
     logs.push(`spent ${debit} cyc (ledger)`);
   }
-  for (const h of arr<{ who?: unknown; delta?: unknown }>(d.heat)) if (h?.who && clamp(h.delta)) safely(() => api.heat(String(h.who), clamp(h.delta)));
+  for (const h of arr<{ who?: unknown; delta?: unknown }>(d.heat)) if (h?.who && clamp(h.delta)) safely(() => api.heat(short(h.who, 60), clamp(h.delta)));
   for (const r2 of arr<{ faction?: unknown; delta?: unknown }>(d.rep)) {
-    // Any faction counts: seeded, registered in play, or a group the narration clearly established (auto-registered by rep()).
-    const fid = String(r2?.faction ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    if (fid && clamp(r2.delta)) safely(() => api.rep(fid, clamp(r2.delta)));
+    // Only factions that already exist (seeded, registered by the DM, or with a document). The DM
+    // registers genuinely new groups; the ledger shouldn't turn "the bartender" into a faction.
+    const fid = normId(String(r2?.faction ?? "").replace(/[^A-Za-z0-9 -]+/g, " "));
+    const known = fid && (regGet(state, "factions", fid) || world.exists(`factions/${fid}.md`) || world.exists(`orgs/${fid}.md`));
+    if (known && clamp(r2.delta)) safely(() => api.rep(fid, clamp(r2.delta)));
   }
-  for (const c of arr<unknown>(d.conditions_added)) {
-    if (typeof c === "string" && c && !p.conditions.includes(c)) {
+  for (const c0 of arr<unknown>(d.conditions_added)) {
+    const c = typeof c0 === "string" ? short(c0) : "";
+    if (c && !p.conditions.includes(c)) {
       p.conditions.push(c);
       logs.push(`condition: ${c}`);
     }
@@ -122,24 +127,40 @@ export async function audit(
   }
   if (d.job === null && p.occupation) safely(() => api.job(null));
   else if (d.job && typeof d.job === "object" && (d.job.title || d.job.path)) {
-    safely(() => api.job({ ...d.job, wage: Number(d.job!.wage) || 0, rank: Math.max(0, Math.min(5, Math.round(Number(d.job!.rank) || 0))) } as never));
+    // Only pass fields the model actually gave: a promotion that omits the wage keeps the old wage.
+    const j = d.job;
+    const job: Record<string, unknown> = {};
+    for (const k of ["path", "title", "employer"] as const) if (typeof j[k] === "string" && j[k]) job[k] = short(j[k], 80);
+    if (Number.isFinite(Number(j.wage)) && j.wage !== null && j.wage !== undefined) job.wage = Math.max(-1e6, Math.min(1e6, Math.round(Number(j.wage))));
+    if (Number.isFinite(Number(j.rank)) && j.rank !== null && j.rank !== undefined) job.rank = Math.max(0, Math.min(5, Math.round(Number(j.rank))));
+    safely(() => api.job(job as never));
   }
-  if (typeof d.branch_achieved === "string" && d.branch_achieved.trim() && state.sim.career) {
-    const b = achieve(state, d.branch_achieved.trim());
-    const what = b ? `${b.title}: ${b.milestone}` : d.branch_achieved.trim().slice(0, 200);
+  const branchRaw = typeof d.branch_achieved === "string" ? d.branch_achieved.trim().slice(0, 200) : "";
+  // The DM already recorded a career step this turn: don't apply it twice.
+  const dmGrew = /\bgrow\s*\(/.test(turn.codeLog) && !/ERROR/.test(turn.codeLog.slice(turn.codeLog.search(/\bgrow\s*\(/)));
+  const looksLikeId = /^\[?b\d+-x?\d+\]?$/i.test(branchRaw);
+  if (branchRaw && state.sim.career && !dmGrew) {
+    const b = achieve(state, branchRaw, world);
+    if (!b && looksLikeId) {
+      // an id that isn't open (already applied, or invented): nothing to do
+    } else {
+    const what = b ? `${b.title}: ${b.milestone}` : branchRaw;
     if (!b) state.sim.career.history.push(what); // a direction nobody listed: still real progress
-    if (b) safely(() => api.job({ title: b.title, wage: b.wage, rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) }));
+    if (b) safely(() => api.job({ title: b.title, ...(b.wage ? { wage: b.wage } : {}), rank: Math.min(5, (p.occupation?.rank ?? 0) + 1) }));
     safely(() => api.renown(4, `career step: ${b?.title ?? what}`));
     state.sim.replan = what;
     logs.push(`CAREER STEP: ${what}`);
+    }
   }
   if (d.moment && typeof d.moment.what === "string" && d.moment.what) {
-    const shifts = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
-    safely(() => api.arc(d.moment!.what, shifts));
+    // keep only real compass axes, so one invented axis can't sink the whole moment
+    const raw = d.moment.shifts && typeof d.moment.shifts === "object" ? d.moment.shifts : {};
+    const shifts = Object.fromEntries(Object.entries(raw).filter(([k, v]) => (COMPASS_AXES as readonly string[]).includes(k) && Number.isFinite(Number(v))));
+    safely(() => api.arc(short(d.moment!.what, 300), shifts));
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
-  if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, d.ambition_progress!));
-  const facts = arr<unknown>(d.facts).filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 2);
+  if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, short(d.ambition_progress, 300)));
+  const facts = arr<unknown>(d.facts).filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 2).map((f) => short(f, 300));
   if (logs.length || facts.length) world.append("journal.md", `- [ledger] ${[...logs, ...facts].join("; ")}`);
   return logs;
 }

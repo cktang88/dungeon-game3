@@ -14,7 +14,7 @@
  * player does, and reveals the faction web layer by layer. The Director just
  * makes sure the world never stands still and never forgets.
  */
-import { clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
+import { MONEY_CAP, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
 
 export const DIVIDEND_PER_DAY = 20;
 
@@ -37,6 +37,7 @@ export function passTime(state: GameState, minutes: number, rand: () => number =
 
   // Faction clocks: expected ticks = perDay * elapsed days; roll the fraction.
   const elapsedDays = m / 1440;
+  const skipLabel = days >= 1 ? `during a ${days}-day stretch ending ${clockString(state.clock)}` : undefined;
   for (const c of state.sim.clocks) {
     if (c.done) continue;
     const expected = c.perDay * elapsedDays;
@@ -46,41 +47,63 @@ export function passTime(state: GameState, minutes: number, rand: () => number =
     c.filled = Math.min(c.segments, c.filled + ticks);
     if (c.filled >= c.segments) {
       c.done = true;
-      report.fired.push(addEvent(state, c.id, c.onFill));
+      report.fired.push(addEvent(state, c.id, c.onFill, skipLabel));
     }
   }
 
-  // Daily economy, once per midnight crossed.
+  // Daily economy, once per midnight crossed. A shortfall becomes debt
+  // (never silently forgiven); everything is clamped so nothing overflows.
   const p = state.player;
+  const totals = new Map<string, number>();
+  const add = (k: string, v: number) => totals.set(k, (totals.get(k) ?? 0) + v);
+  let net = 0;
   for (let d = 0; d < days; d++) {
     let delta = DIVIDEND_PER_DAY;
-    const parts = [`dividend +${DIVIDEND_PER_DAY}`];
+    add("dividend", DIVIDEND_PER_DAY);
     if (p.occupation && p.occupation.wage) {
       delta += p.occupation.wage;
-      parts.push(`${p.occupation.title} ${sign(p.occupation.wage)}`);
+      add(p.occupation.title, p.occupation.wage);
     }
     for (const a of p.assets) {
       if (!a.income) continue;
       delta += a.income;
-      parts.push(`${a.name} ${sign(a.income)}`);
+      add(a.name, a.income);
     }
     if (p.debt > 0) {
-      const interest = Math.ceil(p.debt * 0.01);
-      p.debt += interest;
-      parts.push(`debt interest +${interest} owed`);
+      const interest = Math.floor(p.debt * 0.01);
+      p.debt = Math.min(MONEY_CAP, p.debt + interest);
+      add("debt interest (owed)", interest);
     }
-    p.credits = Math.max(0, p.credits + delta);
-    report.ledger.push(`Day ${before + d + 1}: ${parts.join(", ")} = ${sign(delta)} cyc`);
+    const after = p.credits + delta;
+    if (after < 0) {
+      p.debt = Math.min(MONEY_CAP, p.debt - after);
+      p.credits = 0;
+    } else p.credits = Math.min(MONEY_CAP, after);
+    net += delta;
+  }
+  if (days > 0) {
+    const parts = [...totals]
+      .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))
+      .slice(0, 8)
+      .map(([k, v]) => `${k} ${sign(v)}`);
+    const more = totals.size > 8 ? `, +${totals.size - 8} more sources` : "";
+    report.ledger.push(`${days === 1 ? `Day ${before + 1}` : `Days ${before + 1}-${before + days}`}: ${parts.join(", ")}${more} = net ${sign(net)} cyc${p.debt > 0 ? ` (debt now ${p.debt})` : ""}`);
   }
   return report;
 }
 
-export function addEvent(state: GameState, source: string, text: string): WorldEvent {
-  const ev: WorldEvent = { id: `ev${state.sim.nextId++}`, when: clockString(state.clock), source, text, surfaced: false };
+export function addEvent(state: GameState, source: string, text: string, when?: string): WorldEvent {
+  const ev: WorldEvent = { id: `ev${state.sim.nextId++}`, when: when ?? clockString(state.clock), source: clip(source, 80), text: clip(text, 400), surfaced: false };
   state.sim.events.push(ev);
   if (state.sim.events.length > 60) state.sim.events.splice(0, state.sim.events.length - 60);
-  state.sim.tension = Math.min(10, state.sim.tension + 1);
+  // Tension rises when the player actually meets the event (surface()), not when it happens off-screen.
   return ev;
+}
+
+/** Text from models or the DM going into the brief: bounded, and unable to close or forge our tags. */
+export function clip(v: unknown, max = 200): string {
+  const t = String(v ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1) + "…" : t;
 }
 
 /** Minimum game time per turn, so the world never freezes in long scenes. */
@@ -100,9 +123,10 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
     s.sceneLoc = state.player.location;
     s.sceneTurns = 1;
   }
-  const report = minutesThisTurn < MIN_MINUTES_PER_TURN ? passTime(state, MIN_MINUTES_PER_TURN - minutesThisTurn, rand) : null;
+  const spent = Number.isFinite(minutesThisTurn) ? Math.max(0, minutesThisTurn) : 0;
+  const report = spent < MIN_MINUTES_PER_TURN ? passTime(state, MIN_MINUTES_PER_TURN - spent, rand) : null;
   // Pulse: with 50% chance, one running clock (weighted by its rate) moves a step.
-  const running = s.clocks.filter((c) => !c.done);
+  const running = s.clocks.filter((c) => !c.done && c.perDay > 0);
   if (running.length && rand() < 0.5) {
     const total = running.reduce((a, c) => a + c.perDay, 0);
     let r = rand() * total;
@@ -115,18 +139,48 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
       addEvent(state, c.id, c.onFill);
     }
   }
+  // Prune finished history so state (and the brief) can't grow forever.
+  const doneClocks = s.clocks.filter((c) => c.done);
+  if (doneClocks.length > 40) {
+    const drop = new Set(doneClocks.slice(0, doneClocks.length - 40));
+    s.clocks = s.clocks.filter((c) => !drop.has(c));
+  }
+  const closed = s.threads.filter((t) => t.status === "resolved" || t.status === "failed");
+  if (closed.length > 40) {
+    const drop = new Set(closed.sort((a, b) => a.lastTurn - b.lastTurn).slice(0, closed.length - 40));
+    s.threads = s.threads.filter((t) => !drop.has(t));
+  }
   return report;
 }
 
 /** 4-word phrases that recur across the last few narrations (to stop motif loops). */
-export function repeatedPhrases(narrations: string[]): string[] {
+const STOPWORDS = new Set(
+  "a an the and or but of to in on at for with by from as is are was were be been it its you your he she they them his her their we our i me my this that these those there here then than so not no do does did has have had into onto over under out up down off just very more most some any all each every what which who whom when where why how".split(" "),
+);
+/**
+ * 4-word phrases that recur across the last few narrations (to stop motif
+ * loops). Grams never cross sentence or number boundaries, need at least two
+ * content words, and skip ones built from a name (so "Ilse Varga of Quiet
+ * Division" isn't flagged just for being said twice).
+ */
+export function repeatedPhrases(narrations: string[], names: string[] = []): string[] {
+  const nameWords = new Set(names.flatMap((n) => n.toLowerCase().split(/[^\p{L}']+/u)).filter((w) => w.length > 2));
+  // Proper nouns (capitalized words that don't start a sentence) are names: saying them twice isn't a motif.
+  for (const n of narrations) {
+    for (const m of n.matchAll(/(?<![.!?]\s|^|["“])\b(\p{Lu}[\p{L}'-]+)/gmu)) nameWords.add(m[1].toLowerCase());
+  }
   const seen = new Map<string, Set<number>>();
   narrations.forEach((n, i) => {
-    const w = n.toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
-    for (let k = 0; k + 4 <= w.length; k++) {
-      const g = w.slice(k, k + 4).join(" ");
-      if (/^(the|a|and|of|to|in|you|your|it|is) /.test(g) && /( the| a| and| of| to)$/.test(g)) continue;
-      (seen.get(g) ?? seen.set(g, new Set()).get(g)!).add(i);
+    for (const sentence of n.toLowerCase().split(/[.!?;:"“”()\n\d]+/)) {
+      const w = sentence.split(/[^\p{L}']+/u).filter(Boolean);
+      for (let k = 0; k + 4 <= w.length; k++) {
+        const gram = w.slice(k, k + 4);
+        const content = gram.filter((x) => !STOPWORDS.has(x) && x.length > 2);
+        if (content.length < 2) continue;
+        if (gram.some((x) => nameWords.has(x)) || gram.filter((x) => /^[\p{Lu}]/u.test(x)).length) continue;
+        const g = gram.join(" ");
+        (seen.get(g) ?? seen.set(g, new Set()).get(g)!).add(i);
+      }
     }
   });
   return [...seen].filter(([, ix]) => ix.size >= 2).map(([g]) => g).slice(0, 6);
@@ -141,31 +195,37 @@ export function directorBrief(state: GameState): string {
   const pending = s.events.filter((e) => !e.surfaced).slice(-4);
   if (pending.length) {
     out.push("WORLD EVENTS not yet surfaced (bring one or two in naturally: news on a public surface, gossip, a message, a changed street, an NPC reacting; then call surface(id)):");
-    for (const e of pending) out.push(`- ${e.id} [${e.when}, ${e.source}] ${e.text}`);
+    for (const e of pending) out.push(`- ${e.id} [${clip(e.when, 60)}, ${clip(e.source, 40)}] ${clip(e.text, 300)}`);
   }
 
-  const ambition = s.threads.filter((t) => t.kind === "path" && t.status === "active");
+  const pathKinds = new Set(Object.values(s.registry.threadKinds).filter((k) => k.meta?.spotlight === "path").map((k) => k.id));
+  const ambition = s.threads.filter((t) => (t.kind === "path" || pathKinds.has(t.kind)) && t.status === "active").sort((a, b) => b.lastTurn - a.lastTurn);
   if (state.mode.kind !== "creation") {
-    if (ambition.length) {
+    const C = s.career;
+    if (ambition.length || C) {
       out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
-      const C = s.career;
-      if (C) {
-        out.push(`- CAREER (careers/current.md): now "${C.position.title}" (${C.position.employer}). It grows in whatever direction they play. Open directions:`);
-        for (const b of C.branches) out.push(`    [${b.id}] ${b.direction} → ${b.title}: ${b.milestone}${b.fits ? ` (fits: ${b.fits})` : ""}`);
-        out.push(`  These are suggestions, not rails. If the player heads somewhere unlisted, that IS their career: add it with branch({...}) and support it.`);
-        if (C.firstRung) out.push(`- FIRST RUNG (offer it within the next turn or two): ${C.firstRung.who}, at ${C.firstRung.where}, offers: ${C.firstRung.task}`);
-      }
+    }
+    if (C) {
+      out.push(`- CAREER (careers/current.md): now "${clip(C.position.title, 80)}" (${clip(C.position.employer, 60)}). It grows in whatever direction they play. Open directions:`);
+      for (const b of C.branches.slice(0, 8)) out.push(`    [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}: ${clip(b.milestone, 200)}${b.fits ? ` (fits: ${clip(b.fits, 60)})` : ""}`);
+      out.push(`  These are suggestions, not rails. When one is achieved: grow("<id>"). If the player heads somewhere unlisted, that IS their career: branch({...}) and support it.`);
+      if (C.firstRung) out.push(`- FIRST RUNG (offer it within the next turn or two): ${clip(C.firstRung.who, 120)}, at ${clip(C.firstRung.where, 120)}, offers: ${clip(C.firstRung.task, 200)}`);
+    }
+    if (ambition.length) {
       const recentBeats = s.spotlight ?? [];
       if (recentBeats.length >= 3 && recentBeats.slice(-3).every((k) => k === "other")) {
         out.push("- SPOTLIGHT BUDGET SPENT: the last beats all went to background threads. This turn belongs to the player's own path; tie any mystery content to their work, don't detour them.");
       }
-      for (const t of ambition) {
-        out.push(`- ${t.id} "${t.title}" stage ${t.stage} next: ${t.next}`);
+      let stalledShown = false;
+      for (const t of ambition.slice(0, 2)) {
+        out.push(`- ${t.id} "${clip(t.title, 80)}" stage ${t.stage} next: ${clip(t.next, 200)}`);
         const idle = state.turn - t.lastTurn;
-        if (idle >= 4) {
+        if (idle >= 4 && !stalledShown) {
+          stalledShown = true;
           out.push(`  AMBITION STALLED (${idle} turns without progress). This turn, put a concrete step in reach: a trial, a test task, a first job, a paid gig, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
         }
       }
+      if (ambition.length > 2) out.push(`  (+${ambition.length - 2} more personal goals in sim.threads)`);
     } else {
       out.push("MISSING: no 'path' thread for the player's ambition. Open one now with thread({id:'ambition', kind:'path', title, next}) where next is a concrete first rung within reach (a person to see, a job to try, a place to go).");
     }
@@ -173,16 +233,21 @@ export function directorBrief(state: GameState): string {
   const threads = s.threads.filter((t) => t.status === "active" && t.kind !== "path");
   if (threads.length) {
     out.push("BACKGROUND THREADS (advance with beat(); the player only knows the ones marked known; if the player has declined a hook twice, let it simmer off-screen):");
-    for (const t of threads.sort((a, b) => a.lastTurn - b.lastTurn).slice(0, 5)) {
-      out.push(`- ${t.id} "${t.title}" (${t.kind}, stage ${t.stage}${t.known ? ", known" : ", unknown to player"}) next: ${t.next}`);
+    // stalest first, but rotate past the first 5 so every thread eventually gets attention
+    const sorted = threads.sort((a, b) => a.lastTurn - b.lastTurn);
+    const k = sorted.length > 5 ? state.turn % sorted.length : 0;
+    for (const t of [...sorted.slice(k), ...sorted.slice(0, k)].slice(0, 5)) {
+      out.push(`- ${t.id} "${clip(t.title, 80)}" (${t.kind}, stage ${t.stage}${t.known ? ", known" : ", unknown to player"}) next: ${clip(t.next, 200)}`);
     }
+    if (threads.length > 5) out.push(`  (+${threads.length - 5} more in sim.threads)`);
   }
-  if (s.offscreen.length) out.push(`RECENT OFF-SCREEN MOVES (foreshadow lightly; the player doesn't see these directly): ${s.offscreen.join("; ")}`);
+  if (s.offscreen.length) out.push(`RECENT OFF-SCREEN MOVES (foreshadow lightly; the player doesn't see these directly): ${s.offscreen.slice(-5).map((x) => clip(x, 120)).join("; ")}`);
 
-  const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6);
+  const hot = s.clocks.filter((c) => !c.done && c.filled / c.segments >= 0.6).sort((a, b) => b.filled / b.segments - a.filled / a.segments);
   if (hot.length) {
     out.push("CLOCKS NEAR FILLING (foreshadow them — signs, rumors, nervous NPCs):");
-    for (const c of hot) out.push(`- ${c.id} [${c.faction}] ${c.name} ${c.filled}/${c.segments} (${c.visibility})`);
+    for (const c of hot.slice(0, 5)) out.push(`- ${c.id} [${c.faction}] ${clip(c.name, 100)} ${c.filled}/${c.segments} (${c.visibility})`);
+    if (hot.length > 5) out.push(`  (+${hot.length - 5} more)`);
   }
   const running = new Set(s.clocks.filter((c) => !c.done).map((c) => c.faction));
   const everActed = new Set(s.clocks.map((c) => c.faction));
@@ -198,17 +263,18 @@ export function directorBrief(state: GameState): string {
   if (s.sceneTurns >= 4) {
     out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
   }
-  const rep = repeatedPhrases(state.recent.slice(-3).map((r) => r.dm));
+  const rep = repeatedPhrases(state.recent.slice(-3).map((r) => r.dm), [state.player.name]);
   if (rep.length) out.push(`STOP REPEATING these phrases/motifs from recent turns: ${rep.map((r) => `"${r}"`).join(", ")}`);
   // Pacing
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
-  else if (s.quiet >= 4 && s.tension < 4)
+  else if (s.quiet >= 4 && s.tension < 6 && s.quiet % 3 === 1)
+    // every third quiet turn, not every turn: give the DM room to set it up
     out.push(`PACING: ${s.quiet} quiet turns, tension ${s.tension.toFixed(1)}/10 — make the world intrude: a faction acts, a thread advances, a stranger arrives with a problem.`);
-  else out.push(`PACING: tension ${s.tension.toFixed(1)}/10.`);
+  else out.push(`PACING: tension ${Math.round(s.tension)}/10.`);
 
   const arcLabel = compassLabel(p.arc);
   if (state.mode.kind !== "creation") {
-    out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
+    out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).map((m) => clip(m, 160)).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
   }
   const tier = tierOf(p.renown, s.registry);
   out.push(`PLAYER STANDING: renown ${p.renown} (${tier.name}: ${tier.reach}). Frontier: ${Object.entries(p.frontier).map(([r, l]) => `${r} ${l}`).join(", ") || "surface only"} (every realm goes deeper forever). Factions revealed: ${Object.entries(s.reveals).map(([f, l]) => `${f}:L${l}`).join(", ") || "none beyond public (L0)"}.`);

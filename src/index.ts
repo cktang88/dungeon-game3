@@ -11,12 +11,20 @@ import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { DungeonMaster } from "./dm.js";
 import { ROOT, hasSave, openGame } from "./game.js";
+import { mockClient } from "./mock.js";
+import { publicText } from "./public.js";
 import { clockString, tierOf } from "./state.js";
 const args = process.argv.slice(2);
-const saveArg = args.includes("--save") ? args[args.indexOf("--save") + 1] : undefined;
+const eqSave = args.find((a) => a.startsWith("--save="))?.slice("--save=".length);
+const saveArg = eqSave ?? (args.includes("--save") ? args[args.indexOf("--save") + 1] : undefined);
 const saveName = saveArg && !saveArg.startsWith("--") ? saveArg : "default";
+if (!/^[\w-]{1,64}$/.test(saveName)) {
+  console.error(`Save names may use letters, digits, - and _ (max 64 chars). Got: ${JSON.stringify(saveName.slice(0, 80))}`);
+  process.exit(2);
+}
 const debug = args.includes("--debug");
-const saveDir = path.join(ROOT, "saves", saveName.replace(/[^\w-]/g, "_"));
+const MOCK = process.env.DM_MOCK === "1";
+const saveDir = path.join(ROOT, "saves", saveName);
 
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
@@ -37,7 +45,7 @@ ${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_M
 `;
 
 const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the drowned city.
-Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /export  /debug  /help  /quit`;
+Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /save  /export  /debug  /help  /quit`;
 
 async function main() {
   console.log(BANNER);
@@ -45,10 +53,29 @@ async function main() {
   // Async iteration buffers lines typed or piped while a turn is running, and
   // ends cleanly on EOF (Ctrl-D), unlike rl.question().
   const lines = rl[Symbol.asyncIterator]();
+  let pendingNext: Promise<IteratorResult<string>> | null = null;
+  const nextLine = () => (pendingNext ??= lines.next());
   const ask = async (prompt: string): Promise<string | null> => {
     process.stdout.write(prompt);
-    const r = await lines.next();
+    const r = await nextLine();
+    pendingNext = null;
     return r.done ? null : String(r.value);
+  };
+  /** Lines that arrive within ~40ms of each other (a paste), excluding commands. */
+  const drainPasted = async (): Promise<string[]> => {
+    const extra: string[] = [];
+    for (;;) {
+      const r = await Promise.race([nextLine(), new Promise<null>((res) => setTimeout(() => res(null), 40))]);
+      if (!r || r.done) return extra;
+      pendingNext = null;
+      const v = String(r.value);
+      if (v.trim().startsWith("/")) {
+        // a command after the paste: put it back for the main loop
+        pendingNext = Promise.resolve({ value: v, done: false });
+        return extra;
+      }
+      extra.push(v);
+    }
   };
 
   let freshStart = true;
@@ -60,7 +87,23 @@ async function main() {
   }
   const game = openGame(saveDir, freshStart);
   const { world, state } = game;
-  const dm = new DungeonMaster(world, state);
+  // DM_MOCK=1: fully offline (no API calls at all), same as the web server.
+  const dm = MOCK ? new DungeonMaster(world, state, mockClient(), async () => null, null, false) : new DungeonMaster(world, state);
+  let shuttingDown = false;
+  const shutdown = async (why: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await dm.flush(5000).catch(() => {});
+    const ok = game.save();
+    try {
+      rl.close();
+      world.close();
+    } catch {
+      /* already closed */
+    }
+    console.log(c.dim(`\n${why} ${ok ? "Progress saved." : "(save failed — see above)"}`));
+  };
+  process.on("SIGINT", () => void shutdown("Interrupted.").then(() => process.exit(130)));
   let showCode = debug;
   console.log(HELP + "\n");
 
@@ -74,6 +117,7 @@ async function main() {
           streamed = true;
           process.stdout.write(c.cyan(d));
         },
+        onReset: () => process.stdout.write(c.dim("\n[connection hiccup — retelling]\n")),
         onAudit: (changes) => {
           if (showCode) console.log(c.dim(`\n[ledger] ${changes.join("; ")}`));
         },
@@ -94,8 +138,12 @@ async function main() {
         process.exit(1);
       } else if (err instanceof Anthropic.RateLimitError) {
         console.log(c.red("\nRate limited — wait a moment and try again."));
+      } else if (err instanceof Anthropic.APIError && err.status === 402) {
+        console.log(c.red("\nThe API key is out of credits (402). Top it up, or run with DM_MOCK=1 to play offline."));
       } else if (err instanceof Anthropic.APIError) {
-        console.log(c.red(`\nAPI error ${err.status}: ${err.message}`));
+        const kind = err.status ?? (err.error as { error?: { type?: string } } | undefined)?.error?.type ?? "stream error";
+        console.log(c.red(`\nAPI error (${kind}): ${err.message.slice(0, 300)}`));
+        console.log(c.dim("Nothing from that turn was applied; try the action again."));
       } else {
         const msg = err instanceof Error ? err.message : String(err);
         console.log(c.red(`\n${msg}`));
@@ -118,18 +166,22 @@ async function main() {
     );
   }
 
+  let creationBannerShown = false;
   while (true) {
     const p = state.player;
     const prompt = c.yellow(`${p.name || "?"} ${p.hp}/${p.maxHp}♥ ${p.credits}cyc ${p.realm !== "physical" ? "◇" : ""}[${state.mode.kind}] › `);
-    if (state.mode.kind === "creation") {
+    if (state.mode.kind === "creation" && !creationBannerShown) {
+      creationBannerShown = true;
       console.log(c.magenta("┌ CHARACTER CREATION ─────────────────────────────────────────────"));
       console.log(c.magenta("│ ") + "Tell the clinic who you are: your name (and pronouns), what you did before");
       console.log(c.magenta("│ ") + "the missing days, a vice, someone you'd die for, and what you want to become.");
       console.log(c.magenta("│ ") + c.dim("Anything you leave out, the city fills in. Your life can go anywhere from here."));
       console.log(c.magenta("└─────────────────────────────────────────────────────────────────"));
     }
-    const raw = await ask(prompt);
+    let raw = await ask(prompt);
     if (raw === null) break; // stdin closed (Ctrl-D / end of piped input)
+    // A multi-line paste arrives as several lines within a few ms: treat it as one action.
+    if (!raw.trim().startsWith("/")) raw = [raw, ...(await drainPasted())].join(" ");
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("/")) {
@@ -156,22 +208,31 @@ async function main() {
       else if (cmd === "threads") console.log(state.sim.threads.filter((t) => t.known).map((t) => `  ${c.magenta(t.title)} [${t.status}] ${t.beats.at(-1) ?? ""}`).join("\n") || c.dim("  none yet"));
       else if (cmd === "export") console.log(c.dim(`exported ${world.exportDir(path.join(saveDir, "export"))} documents to ${path.join(saveDir, "export")}`));
       else if (cmd === "debug") (showCode = !showCode, console.log(c.dim(`dm code ${showCode ? "visible" : "hidden"}`)));
-      else if (cmd === "sheet") console.log(c.dim(JSON.stringify({ ...p, clues: Object.keys(p.clues), mode: state.mode, time: clockString(state.clock) }, null, 2)));
+      else if (cmd === "sheet") {
+        // Player-facing fields only: flags, mode internals (enemy notes) and DM bookkeeping stay hidden.
+        const sheet = {
+          name: p.name, pronouns: p.pronouns, background: p.background, hp: `${p.hp}/${p.maxHp}`, cycles: p.credits, debt: p.debt,
+          stats: p.stats, realm: p.realm, covenant: p.covenant, occupation: p.occupation && { title: p.occupation.title, employer: p.occupation.employer, wage: p.occupation.wage },
+          assets: p.assets, augments: p.augments, conditions: p.conditions,
+          standing: Object.fromEntries(Object.entries(p.reputation).filter(([, v]) => v)), heat: p.heat,
+          renown: `${p.renown} (${tierOf(p.renown, state.sim.registry).name})`, frontier: p.frontier, restores: p.restores,
+          mode: state.mode.kind, time: clockString(state.clock),
+        };
+        console.log(c.dim(JSON.stringify(sheet, null, 2)));
+      }
       else if (cmd === "inv") console.log(p.inventory.length ? p.inventory.map((i) => `  ${i.qty}× ${i.name}${i.notes ? c.dim(" — " + i.notes) : ""}`).join("\n") : c.dim("  pockets empty"));
       else if (cmd === "clues") console.log(Object.entries(p.clues).map(([k, v]) => `  ${c.magenta(k)}: ${v}`).join("\n") || c.dim("  nothing yet"));
       else if (cmd === "journal") console.log(c.dim((world.read("journal.md") ?? "").split("\n").slice(-20).join("\n")));
-      else if (cmd === "where") console.log(c.dim(world.read(p.location)?.split("\n## Secrets")[0] ?? p.location));
+      else if (cmd === "where") console.log(c.dim(publicText(world.read(p.location)) || p.location));
       else console.log(c.dim("unknown command — /help"));
       continue;
     }
     await play(line);
   }
-  // Shutdown: finish the background audit, save, close.
-  await dm.flush();
-  const ok = game.save();
-  rl.close();
-  world.close();
-  console.log(c.dim(ok ? "Signal lost. Progress saved." : "Signal lost. (save failed — see above)"));
+  await shutdown("Signal lost.");
 }
 
-main();
+main().catch((err) => {
+  console.error(c.red(`\nFatal: ${err instanceof Error ? err.message : String(err)}`));
+  process.exit(1);
+});

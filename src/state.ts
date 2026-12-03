@@ -112,6 +112,7 @@ export interface Career {
   history: string[]; // milestones achieved, in order
   branches: Branch[];
   firstRung: { who: string; where: string; task: string } | null;
+  seq?: number; // monotonic counter for branch ids (never reused)
 }
 
 export const COMPASS_AXES = ["mercy", "honesty", "loyalty", "means"] as const;
@@ -155,6 +156,7 @@ export interface Sim {
   career?: Career | null;
   registry: Registry;
   replan?: string | null; // set when a career milestone was achieved; the planner re-plans in the background
+  planRetryTurn?: number; // after a failed plan, don't retry before this turn
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -211,7 +213,7 @@ export function seedRegistry(): Registry {
       seed("path", "path", "the player's ambition / career", { spotlight: "path", resolveRenown: 12 }),
     ]),
     realms: by([
-      seed("physical", "Saltgrave (physical)", "the city and the drowned strata below; depth counts down", { axis: "depth" }),
+      seed("physical", "Saltgrave", "the city and the drowned strata below; depth counts down", { axis: "depth" }),
       seed("manifold", "the Manifold", "the virtual universe; layers count outward (M0, M1, ...)", { axis: "layer" }),
     ]),
     sceneTypes: by([
@@ -227,12 +229,49 @@ export function seedRegistry(): Registry {
 }
 
 /** Add (or update) a registry entry. Returns the entry. */
-export function register(state: GameState, kind: RegKind, e: { id: string; name?: string; desc?: string; meta?: Record<string, unknown> }, origin: RegEntry["origin"] = "dm"): RegEntry {
+/** Canonical registry id: trimmed, lowercase, spaces → dashes ("Halden-Ito " and "halden-ito" are one faction). */
+export function normId(id: unknown): string {
+  return String(id ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .slice(0, 80);
+}
+
+export const hasOwn = (o: object | null | undefined, k: string) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+
+/** Look up a registry entry by (normalized) id, own keys only. */
+export function regGet(state: GameState, kind: RegKind, id: unknown): RegEntry | undefined {
+  const k = normId(id);
   const reg = state.sim.registry[kind];
-  const id = String(e.id).trim();
-  if (!id) throw new Error(`register(${kind}): id required`);
-  const prev = reg[id];
-  reg[id] = { id, name: String(e.name ?? prev?.name ?? id), origin: prev?.origin ?? origin, ...(e.desc ?? prev?.desc ? { desc: String(e.desc ?? prev?.desc) } : {}), meta: { ...(prev?.meta ?? {}), ...(e.meta ?? {}) } };
+  return hasOwn(reg, k) ? reg[k] : undefined;
+}
+
+/**
+ * Add (or update) a registry entry. Accepts a bare id string. Auto-registration
+ * (origin "auto") never overwrites an existing entry's description.
+ */
+export function register(
+  state: GameState,
+  kind: RegKind,
+  e: string | { id: string; name?: string; desc?: string; meta?: Record<string, unknown> },
+  origin: RegEntry["origin"] | "auto" = "dm",
+): RegEntry {
+  const entry = typeof e === "string" ? { id: e } : e;
+  if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || !normId(entry.id)) {
+    throw new Error(`register(${kind}, {id, name, desc, meta}): a non-empty string id is required`);
+  }
+  if (kind === "tiers" && !hasOwn(state.sim.registry.tiers, normId(entry.id)) && !Number.isFinite(Number(entry.meta?.min))) {
+    throw new Error("register('tiers', ...) needs a numeric meta.min (the renown where the tier starts)");
+  }
+  const reg = state.sim.registry[kind];
+  const id = normId(entry.id);
+  const prev = hasOwn(reg, id) ? reg[id] : undefined;
+  if (prev && origin === "auto") return prev;
+  const meta = { ...(prev?.meta ?? {}), ...(entry.meta && typeof entry.meta === "object" ? entry.meta : {}) };
+  if (kind === "tiers" && !Number.isFinite(Number(meta.min))) throw new Error("tier meta.min must be a number");
+  const desc = entry.desc ?? prev?.desc;
+  reg[id] = { id, name: String(entry.name ?? prev?.name ?? entry.id).slice(0, 120), origin: prev?.origin ?? (origin === "auto" ? "dm" : origin), ...(desc ? { desc: String(desc).slice(0, 400) } : {}), meta };
   return reg[id];
 }
 
@@ -296,6 +335,9 @@ export function clockString(c: GameTime): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const fin = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+/** Money-like numbers: ±Infinity clamps to a ceiling instead of being "repaired" to 0. */
+export const MONEY_CAP = 1e12;
+const money = (v: unknown, d: number) => (v === Infinity ? MONEY_CAP : v === -Infinity ? -MONEY_CAP : Math.max(-MONEY_CAP, Math.min(MONEY_CAP, fin(v, d))));
 const numMap = (v: unknown, lo: number, hi: number): Record<string, number> =>
   isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Math.max(lo, Math.min(hi, Math.round(fin(x, 0))))]).filter(([, x]) => x !== 0)) : {};
 
@@ -319,8 +361,10 @@ export function repairState(state: GameState, defaults: { location: string }): v
     reg[k] = { ...seedReg[k], ...Object.fromEntries(entries.map((e) => [e.id, e])) };
   }
   (state.sim as unknown as Record<string, unknown>).registry = reg;
-  const auto = (kind: RegKind, id: string, desc: string) => {
-    if (id && !reg[kind][id]) reg[kind][id] = { id, name: id, origin: "dm", desc, meta: {} };
+  const auto = (kind: RegKind, raw: string, desc: string) => {
+    const id = normId(raw);
+    if (id && !hasOwn(reg[kind], id)) reg[kind][id] = { id, name: raw.trim() || id, origin: "dm", desc, meta: {} };
+    return id;
   };
 
   const p = state.player as unknown as Record<string, unknown> & Player;
@@ -329,8 +373,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
   p.pronouns = typeof p.pronouns === "string" && p.pronouns.trim() ? p.pronouns : "they/them";
   p.maxHp = Math.max(1, Math.round(fin(p.maxHp, 10)));
   p.hp = Math.min(p.maxHp, Math.max(0, Math.round(fin(p.hp, p.maxHp))));
-  p.credits = Math.max(0, Math.round(fin(p.credits, 0)));
-  p.debt = Math.max(0, Math.round(fin(p.debt, 0)));
+  p.credits = Math.max(0, Math.round(money(p.credits, 0)));
+  p.debt = Math.max(0, Math.round(money(p.debt, 0)));
   p.renown = Math.max(0, Math.round(fin(p.renown, 0)));
   p.restores = Math.max(0, Math.round(fin(p.restores, 0)));
   const stats: Record<string, unknown> = isObj(p.stats) ? p.stats : {};
@@ -348,20 +392,25 @@ export function repairState(state: GameState, defaults: { location: string }): v
           title: String(o.title ?? "freelancer"),
           employer: String(o.employer ?? "self"),
           rank: Math.max(0, Math.min(5, Math.round(fin(o.rank, 0)))),
-          wage: Math.round(fin(o.wage, 0)),
+          wage: Math.round(Math.max(-1e6, Math.min(1e6, fin(o.wage, 0)))),
         }
       : null;
   }
   p.assets = (Array.isArray(p.assets) ? p.assets : [])
+    .map((a) => (typeof a === "string" ? { name: a, kind: "asset", income: 0 } : a))
     .filter((a) => isObj(a) && a.name)
-    .map((a) => ({ name: String(a.name), kind: String(a.kind ?? "asset"), income: Math.round(fin(a.income, 0)), ...(a.notes ? { notes: String(a.notes) } : {}) }));
+    .map((a) => ({ name: String(a.name), kind: String(a.kind ?? "asset"), income: Math.round(Math.max(-1e6, Math.min(1e6, fin(a.income, 0)))), ...(a.notes ? { notes: String(a.notes) } : {}) }));
   p.inventory = (Array.isArray(p.inventory) ? p.inventory : [])
+    .map((i) => (typeof i === "string" ? { name: i, qty: 1 } : i))
     .filter((i) => isObj(i) && i.name)
     .map((i) => ({ name: String(i.name), qty: Math.round(fin(i.qty, 1)), ...(i.notes ? { notes: String(i.notes) } : {}) }))
     .filter((i) => i.qty > 0);
   for (const k of ["augments", "conditions"] as const) p[k] = (Array.isArray(p[k]) ? p[k] : []).filter((x) => x != null).map(String);
-  const rep = numMap(p.reputation, -3, 3);
-  for (const f of Object.keys(rep)) auto("factions", f, "emerged in play");
+  const rep: Record<string, number> = {};
+  for (const [f, v] of Object.entries(numMap(p.reputation, -3, 3))) {
+    const id = auto("factions", f, "emerged in play");
+    if (id) rep[id] = Math.max(-3, Math.min(3, (rep[id] ?? 0) + v));
+  }
   p.reputation = { ...Object.fromEntries(Object.keys(reg.factions).map((f) => [f, 0])), ...rep };
   p.heat = numMap(p.heat, 0, 5);
   const fr: Record<string, unknown> = isObj(p.frontier) ? p.frontier : {};
@@ -453,10 +502,49 @@ export function repairState(state: GameState, defaults: { location: string }): v
         milestone: String(x.milestone ?? ""),
         ...(x.fits ? { fits: String(x.fits) } : {}),
       }))
-      .slice(0, 8);
+      .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
+    // keep at most 8: player-invented (-x) branches first, then the newest planned ones
+    if (c.branches.length > 8) c.branches = [...c.branches.filter((b) => b.id.includes("-x")), ...c.branches.filter((b) => !b.id.includes("-x"))].slice(0, 8);
     if (c.firstRung && !isObj(c.firstRung)) c.firstRung = null;
+    c.seq = Math.max(Math.round(fin(c.seq, 0)), c.history.length);
   }
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
+  repairMode(state);
+}
+
+const MODE_KINDS = ["creation", "explore", "dialogue", "combat", "dead", "scene"];
+/**
+ * The game mode is only supposed to change through send(), but a save or DM
+ * code can still leave it malformed. Anything invalid falls back to explore
+ * (never to a state that would brick the campaign).
+ */
+export function repairMode(state: GameState): void {
+  const m = state.mode as unknown as Record<string, unknown>;
+  const explore = () => ((state as { mode: unknown }).mode = { kind: "explore" });
+  if (!isObj(m) || !MODE_KINDS.includes(String(m.kind))) return void explore();
+  switch (m.kind) {
+    case "combat": {
+      const enemies = (Array.isArray(m.enemies) ? m.enemies : [])
+        .filter((e): e is Record<string, unknown> => isObj(e) && typeof e.name === "string" && e.name.trim() !== "" && fin(e.hp, 0) > 0)
+        .map((e) => {
+          const hp = Math.round(fin(e.hp, 1));
+          return { name: String(e.name), hp, maxHp: Math.max(hp, Math.round(fin(e.maxHp, hp))), threat: Math.max(1, Math.round(fin(e.threat, 1))), ...(e.notes ? { notes: String(e.notes) } : {}) };
+        });
+      if (!enemies.length) return void explore();
+      state.mode = { kind: "combat", enemies, round: Math.max(1, Math.round(fin(m.round, 1))) };
+      return;
+    }
+    case "dialogue":
+      if (typeof m.npc !== "string" || !m.npc.trim()) explore();
+      return;
+    case "scene":
+      if (typeof m.type !== "string" || !m.type.trim()) return void explore();
+      m.participants = Array.isArray(m.participants) ? m.participants.map(String) : [];
+      return;
+    case "dead":
+      m.cause = String(m.cause ?? "unknown");
+      return;
+  }
 }
