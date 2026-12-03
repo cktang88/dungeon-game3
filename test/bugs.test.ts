@@ -490,3 +490,41 @@ test("round 7: voice lint, mystery-free careers, owed money, unrolled setbacks, 
   g.state.player.occupation = { path: "civic", title: "floor runner", employer: "Accord Registry", rank: 0, wage: 25 } as any;
   assert.match(directorBrief(g.state), /GRANTED: they hold "floor runner"/);
 });
+
+test("round 8: arc shapes, first rungs that fit, momentum, backstory jobs, gate stalls, motif and mechanics lint", async () => {
+  const { arcShape } = await import("../src/state.js");
+  const { rungFits } = await import("../src/planner.js");
+  const { voiceLint, directorBrief } = await import("../src/director.js");
+  assert.deepEqual(arcShape("start as a ruthless enforcer for a crime family, then slowly turn against them"), { dark: true, turn: true, manifold: false });
+  assert.equal(arcShape("become a Manifold worldbuilder").manifold, true);
+  assert.equal(arcShape("cook my way to my own kitchen").dark, false);
+  const g = setup();
+  g.state.player.flags.ambition = "legendary thief";
+  assert.equal(rungFits(g.state, { who: "Sable", where: "the Glasswater market", task: "lift a purse from a fat Exchange trader" }), true);
+  assert.equal(rungFits(g.state, { who: "Sable", where: "the Guild", task: "count birds for the survey, honestly" }), false);
+  assert.equal(rungFits(g.state, { who: "Sable", where: "a pawnshop", task: "steal a ledger without hurting anyone" }), false);
+  g.state.player.flags.ambition = "Manifold worldbuilder";
+  assert.equal(rungFits(g.state, { who: "Odalys", where: "the cradle repair bay", task: "trace a fault in a pod" }), true, "a cradle is the way in");
+  assert.equal(rungFits(g.state, { who: "Wen", where: "Wen's kitchen", task: "wash dishes" }), false);
+  // momentum after two failures
+  g.state.sim.failStreak = 2;
+  const r = await run(g, "return check('wits', 10)");
+  assert.match(r.output, /momentum \+4/);
+  // a creation-time job is backstory; a real hire afterwards is progress
+  g.state.mode = { kind: "creation" };
+  await run(g, "job({title:'dishwasher', employer:'Wen', wage:3})");
+  assert.equal(g.state.player.occupation?.backstory, true);
+  g.state.mode = { kind: "explore" };
+  g.state.turn = 4;
+  assert.match(directorBrief(g.state), /BACKSTORY JOB/);
+  assert.match(directorBrief(g.state), /MANIFOLD AMBITION, NEVER DIVED/);
+  const renown0 = g.state.player.renown;
+  await run(g, "job({title:'stall-dresser', employer:'Builders Row', wage:15})");
+  assert.ok(!g.state.player.occupation?.backstory);
+  assert.equal(g.state.player.renown, renown0 + 2);
+  // gatekeepers stacking conditions
+  g.state.sim.gateStall = 2;
+  assert.match(directorBrief(g.state), /PAY OUT NOW/);
+  assert.match(voiceLint("Your roll came up short, so she shakes her head.").join(), /mechanics/);
+  assert.match(voiceLint("I'm narrating the fallout.").join(), /"I"/);
+});

@@ -12,7 +12,8 @@ The Manifold face of Kettle Street: the same fig trees, but the street runs for 
 ## Features
 - Gate arcade: public gates to Commons shards (M0) and a directory of the Long Tail (M2). Each gate lists its laws, physics and entry price.
 - The Ward Assembly: a live liquid-democracy hall; anyone can speak, delegations visible as glowing threads.
-- Job board: Manifold gigs for humans (signing, judging, tasting, witnessing, guiding tourists).
+- Job board: Manifold gigs for humans (signing, judging, tasting, witnessing, guiding tourists, building: "stall-dresser wanted", "need a hand to finish my shard's market square").
+- Builders' Row: a strip of starter plots (a few cyc a week) where newcomers make their first places; most are half-finished, some are wonderful, a few have queues.
 - An exchange kiosk: Dividend cycles to shard currencies and back.
 ## People
 ## Secrets

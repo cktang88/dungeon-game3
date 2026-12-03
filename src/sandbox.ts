@@ -108,7 +108,10 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       dc = toNum(dc, "dc", { int: true });
       mod = toNum(mod, "mod", { int: true });
       const d = roll("d20").total;
-      const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod;
+      // momentum: after two failures in a row, the next try is easier (learning, desperation, luck)
+      const momentum = (sim.failStreak ?? 0) >= 2 ? 4 : 0;
+      if (momentum) logs.push(`momentum +${momentum} after ${sim.failStreak} failures in a row`);
+      const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod + momentum;
       const success = d === 20 || (d !== 1 && total >= dc);
       sim.failStreak = success ? 0 : (sim.failStreak ?? 0) + 1;
       logs.push(`check ${stat} dc${dc}: d20=${d} total=${total} -> ${success ? "SUCCESS" : "FAIL"}`);
@@ -206,6 +209,13 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         rank: toNum(o.rank ?? prev?.rank ?? 0, "rank", { min: 0, max: 5, int: true }),
         wage: toNum(o.wage ?? prev?.wage ?? 0, "wage", { min: -1e6, max: 1e6, int: true }),
       };
+      // the day job they had before the game started is backstory, not career progress
+      if (state.mode.kind === "creation" || (prev?.backstory && prev.title === p.occupation.title && prev.employer === p.occupation.employer)) p.occupation.backstory = true;
+      // a first real hire is progress: renown and the career record
+      if (state.mode.kind !== "creation" && (!prev || prev.backstory) && !p.occupation.backstory) {
+        addRenown(2, `first job: ${p.occupation.title}`);
+        if (sim.career && !sim.career.history.some((h) => h.startsWith(p.occupation!.title))) sim.career.history.push(`${p.occupation.title} (hired, ${p.occupation.employer})`);
+      }
       if (prev && p.occupation.rank > prev.rank) addRenown(3 * p.occupation.rank, `promoted to ${p.occupation.title}`);
       // keep the career position in step with the actual job
       if (sim.career) {
@@ -256,7 +266,9 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const prevLevel = hasOwn(p.frontier, realm) ? p.frontier[realm] : 0;
       if (Number.isFinite(level) && level > prevLevel) {
         p.frontier[realm] = level;
-        addRenown(4 * Math.min(3, level - prevLevel), `new frontier: ${realm} level ${level}`);
+        // walking down one flight of stairs isn't an expedition: physical depth pays from -2
+        const paid = realm === "physical" ? Math.max(0, level - Math.max(1, prevLevel)) : level - prevLevel;
+        if (paid > 0) addRenown(4 * Math.min(3, paid), `new frontier: ${realm} level ${level}`);
       }
       world.append("journal.md", `- [${clockString(state.clock)}] arrived at ${key}`);
       return body;
@@ -336,7 +348,6 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     },
     /** A morally defining choice: record it and shift the compass (each axis -2..2 per moment). */
     arc(what: string, shifts: Partial<Record<CompassAxis, number>> = {}) {
-      sim.lastMomentTurn = state.turn;
       if (!what || typeof what !== "string") throw new Error("arc(what, {mercy, honesty, loyalty, means}) needs a description of the choice");
       if (shifts === null || typeof shifts !== "object" || Array.isArray(shifts)) throw new Error("arc shifts must be an object like {mercy: -1, means: -2}");
       // validate everything first, then apply
@@ -347,6 +358,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       for (const [k, d] of deltas) p.arc.compass[k] = Math.max(-5, Math.min(5, p.arc.compass[k] + d));
       what = what.slice(0, 300);
       p.arc.moments = [...p.arc.moments, `[${clockString(state.clock)}] ${what}`].slice(-20);
+      sim.lastMomentTurn = state.turn;
       logs.push(`arc: ${what} -> ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}`);
       return compassLabel(p.arc);
     },

@@ -11,14 +11,15 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
-import { compassLabel, type Branch, type Career, type GameState } from "./state.js";
+import { arcShape, compassLabel, type Branch, type Career, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 const SYSTEM = `You plan careers for an open-ended text RPG set in 2100 (post-superintelligence; the Minds can't rule; humans are paid for signature, presence, provenance, taste and trust; most of the economy is in the Manifold virtual universe; currency is cycles; the physical city is Saltgrave, starting street Kettle Street). Careers are NOT fixed ladders: there are no ranks, and anything goes. Hybrids are welcome (a cook who smuggles, a cop who preaches). Read the player's ambition, background, what they've actually done, their moral compass and their playstyle, and propose where they stand now and 3-4 DIFFERENT directions they could grow next. At least one should extend what they're already doing, one should fit their playstyle or moral drift (redemption, temptation, a gray compromise...), and one should surprise them. Rules:
 - At least one direction must LITERALLY fit the stated ambition (a crime-family enforcer goal gets a collector/enforcer branch with a named boss; a thief gets a first small job with a mark and a payout; a cook gets a station on a real line).
 - The first rung must take place in the ambition's own setting: a working kitchen for cooks, the Lyceum or a lab for science, INSIDE the Manifold (diving through a cradle or pod into a shard) for virtual-world builders, a Covenant office or the Accord Registry for officials, a crew's job for criminals.
 - Every milestone is concrete and reachable within 3-6 scenes from where they stand (who must be convinced or what must be done, where), about the career itself rather than any mystery, and grounded only in facts already established; never invent backstory for the player.
-- Every person you name must be a plausible new NPC who can be met near Kettle Street; prefer people already in play.
+- Every person you name must be a plausible new NPC who can be met near Kettle Street or on Kettle Commons (its Manifold face); prefer people already in play.
+- Crime milestones are real crimes. Never attach conditions that make them harmless ("without hurting anyone", "return it", "repay", "a mark who deserves it"): the player decides how kind to be.
 - Criminal ambitions get at least two crime directions (one with an unsympathetic mark: a cheat, a bully, a rich fool) and never quietly turn into honest work unless the player chooses it.
 - If the ambition starts dark (enforcer, crook, turncoat), the first rung is that dark work itself, with a built-in pressure point (someone sympathetic to collect from, a job that hurts a bystander) so the player's moral choices have something to bite on.
 - Political or official ambitions get rungs in Covenant service, ward stewardship, delegation-gathering in the Liquid Ward, or witness/clerk work at the Accord Registry.
@@ -27,7 +28,7 @@ const SYSTEM = `You plan careers for an open-ended text RPG set in 2100 (post-su
 Output ONLY JSON:
 {"title": "the arc in a few words", "position": {"title": string, "wage": number, "employer": string},
  "branches": [{"direction": short label, "title": position it leads to, "wage": number, "milestone": string, "fits": "what in their play this grows from"}],
- "first_rung": {"who": "a named person, one line", "where": "a specific place near Kettle Street (or a Manifold Commons shard)", "task": "a small doable trial offered right away"} or null}`;
+ "first_rung": {"who": "a named person, one line", "where": "a specific place near Kettle Street, or inside the Manifold (Kettle Commons, Builders' Row, a shard) for Manifold ambitions", "task": "a small doable trial offered right away"} or null}`;
 
 async function ask(client: Pick<Anthropic, "messages">, content: string) {
   const r = await client.messages.create({
@@ -74,7 +75,7 @@ function context(world: World, state: GameState, extra: string) {
     .join("\n---\n");
   return `AMBITION: ${ambition}
 BACKGROUND: ${p.background}
-CURRENT JOB: ${JSON.stringify(p.occupation)}
+CURRENT JOB: ${JSON.stringify(p.occupation)}${p.occupation?.backstory ? " (their pre-game day job: backstory, NOT their career; don't 'extend' it unless the ambition is about it)" : ""}
 CAREER SO FAR: ${JSON.stringify(state.sim.career?.history.slice(-10) ?? [])}
 DIRECTIONS STILL OPEN (keep any that still make sense; ones the player invented, ids with -x, stay regardless): ${JSON.stringify(state.sim.career?.branches.map((b) => `${b.direction} → ${b.title}`) ?? [])}
 MORAL COMPASS: ${compassLabel(p.arc)} ${JSON.stringify(p.arc.compass)}; defining moments: ${JSON.stringify(p.arc.moments.slice(-4))}
@@ -90,14 +91,29 @@ ${refs || "(none matched; invent freely)"}`;
 const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
 
 /** Words that tie a career to the hidden conspiracy. Until the player digs in, careers stay clear of it. */
-const MYSTERY_RE = /\b(halden|ito|ninefold|quiet division|tideline|echo(es)?|recall clinic|memory clinic|the drowned dead|memorial shards? for the drowned|choir|meridian)\b/i;
+const MYSTERY_RE = /\b(halden|ito|ninefold|quiet division|tideline|echo(es)?|recall clinic|memory clinic|the drowned dead|drown(ed|ing)? (dead|victims?|memories)|memorial shards? for the drowned|choir|meridian|2061)\b/i;
+/** Conditions that quietly make a crime harmless. The player decides how kind to be, not the planner. */
+const MERCY_RIDER = /\b(without (hurting|harming|breaking|raising|violence|anyone)|no one (gets )?hurt|nobody (gets )?hurt|return(ing)? (it|them|the)|repa(y|id)|fairly|conscience|deserves? (it|what))\b/i;
+
+/** Does a first rung fit the ambition's shape? (crime for crooks, inside the Manifold for builders) */
+export function rungFits(state: GameState, rung: Career["firstRung"]): boolean {
+  if (!rung) return false;
+  const shape = arcShape(`${state.player.flags.ambition ?? ""} ${state.player.flags.creation_said ?? ""}`);
+  const text = `${rung.where} ${rung.task}`.toLowerCase();
+  if (shape.manifold && !/manifold|shard|commons|cradle|pod|dive|plot|builders'? row/.test(text)) return false;
+  if (shape.dark && (MERCY_RIDER.test(text) || !/steal|lift|swipe|pinch|rob|heist|fence|collect|lean on|squeeze|smuggl|run (a|the)|carry|con|forge|break in|crack|mark|job|score|take/.test(text))) return false;
+  return true;
+}
 
 function toCareer(raw: Awaited<ReturnType<typeof ask>>, prev: Career | null, state: GameState): Career | null {
   const clean = (state.sim.mysteryPull ?? 0) < 3;
+  const dark = arcShape(`${state.player.flags.ambition ?? ""} ${state.player.flags.creation_said ?? ""}`).dark;
   const tainted = (b: unknown) => clean && MYSTERY_RE.test(JSON.stringify(b ?? ""));
   if (raw.first_rung && tainted(raw.first_rung)) raw.first_rung = null;
   const branches = (Array.isArray(raw.branches) ? raw.branches : [])
     .filter((b): b is Partial<Branch> => !!b && typeof b === "object" && !tainted(b))
+    // a crook's branches keep their teeth: strip a mercy rider by dropping that milestone's branch only if others remain
+    .filter((b, _i, all) => !(dark && MERCY_RIDER.test(String(b.milestone ?? "")) && all.filter((x) => !MERCY_RIDER.test(String(x.milestone ?? ""))).length >= 2))
     .map((b) => ({ direction: str(b.direction) || str(b.title), title: str(b.title) || str(b.direction), wage: Math.max(0, Math.min(1e6, Math.round(Number(b.wage) || 0))), milestone: str(b.milestone, 400), fits: str(b.fits) }))
     .filter((b) => b.direction.length >= 3 && b.title.length >= 2)
     .slice(0, 5);
@@ -113,9 +129,9 @@ function toCareer(raw: Awaited<ReturnType<typeof ask>>, prev: Career | null, sta
     title: str(raw.title) || prev?.title || String(p.flags.ambition ?? "a life"),
     position: {
       // the job they actually hold wins over the planner's guess
-      title: p.occupation?.title || str(raw.position?.title) || prev?.position.title || "nobody yet",
-      wage: Math.max(0, Math.min(1e6, Math.round(p.occupation?.wage || Number(raw.position?.wage) || prev?.position.wage || 0))),
-      employer: (p.occupation?.employer ?? "") || (tainted(raw.position) ? "" : str(raw.position?.employer)) || prev?.position.employer || "self",
+      title: (p.occupation && !p.occupation.backstory ? p.occupation.title : "") || str(raw.position?.title) || prev?.position.title || p.occupation?.title || "nobody yet",
+      wage: Math.max(0, Math.min(1e6, Math.round(p.occupation && !p.occupation.backstory ? p.occupation.wage : Number(raw.position?.wage) || prev?.position.wage || 0))),
+      employer: (p.occupation && !p.occupation.backstory ? p.occupation.employer : "") || (tainted(raw.position) ? "" : str(raw.position?.employer)) || prev?.position.employer || "self",
     },
     history: prev?.history ?? [],
     branches: [...invented, ...planned].slice(0, 8),
@@ -136,9 +152,11 @@ export async function planCareer(client: Pick<Anthropic, "messages">, world: Wor
   const intro = "This is the START of their career: they're nobody. Include a first_rung in the ambition's own setting.";
   let c = toCareer(await ask(client, context(world, state, intro)), null, state);
   // no first rung (or it was dropped for touching the conspiracy): ask once more
-  if (c && !c.firstRung) {
-    const again = await ask(client, context(world, state, `${intro} Your last answer had no usable first_rung: give one, concrete, today, nothing to do with memory clinics or Halden-Ito.`)).then((r) => toCareer(r, null, state)).catch(() => null);
-    if (again && again.firstRung) c = again;
+  if (c && !rungFits(state, c.firstRung)) {
+    const shape = arcShape(`${state.player.flags.ambition ?? ""} ${state.player.flags.creation_said ?? ""}`);
+    const why = shape.manifold ? "It must happen INSIDE the Manifold (Kettle Commons, Builders' Row or a shard), hands-on building or a building gig." : shape.dark ? "It must be the crime itself: a theft with a mark, a collection, a run, a con, with a payout, and no mercy conditions." : "Give one, concrete, today.";
+    const again = await ask(client, context(world, state, `${intro} Your last answer had no usable first_rung. ${why} Nothing to do with memory clinics or Halden-Ito.`)).then((r) => toCareer(r, null, state)).catch(() => null);
+    if (again && (rungFits(state, again.firstRung) || !c.firstRung)) c = again;
   }
   if (c) writeCareerDoc(world, c);
   return c;

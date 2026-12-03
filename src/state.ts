@@ -16,6 +16,22 @@ export interface Occupation {
   employer: string; // faction id or entity path
   rank: number; // 0-5
   wage: number; // cycles per day
+  /** set at character creation: the day job they had before; not yet their career */
+  backstory?: boolean;
+}
+
+/**
+ * The shape of the player's stated ambition, from their own words: a dark
+ * start (crime, force), a turn (start one way, become another), a Manifold
+ * builder, or straight. Used to keep the planner, DM and ledger honest about it.
+ */
+export function arcShape(text: string): { dark: boolean; turn: boolean; manifold: boolean } {
+  const t = String(text ?? "").toLowerCase();
+  return {
+    dark: /\b(thief|steal|heist|crime|criminal|crook|gang|enforcer|mob|syndicate|smuggl|con artist|con man|assassin|hitman|fence|racket|loan shark|kingpin|boss of)/.test(t),
+    turn: /\b(turn (against|good|on)|then (slowly )?turn|redeem|redemption|go straight|get out|later become|change sides|fall from)/.test(t),
+    manifold: /\b(manifold|shard|virtual|worldbuild|world-build|build(s|ing)? (a |my own )?worlds?)/.test(t),
+  };
 }
 
 /** Anything that earns (or costs) per day: a kitchen, a crew, a shard, delegations. */
@@ -173,6 +189,8 @@ export interface Sim {
   failStreak?: number;
   /** Turn of the last recorded defining moment (one per few turns, so the compass isn't spammed). */
   lastMomentTurn?: number;
+  /** career turns in a row where a gatekeeper added a condition instead of paying out */
+  gateStall?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -421,6 +439,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
           employer: String(o.employer ?? "self"),
           rank: Math.max(0, Math.min(5, Math.round(fin(o.rank, 0)))),
           wage: Math.round(Math.max(-1e6, Math.min(1e6, fin(o.wage, 0)))),
+          ...(o.backstory === true ? { backstory: true } : {}),
         }
       : null;
   }
@@ -530,6 +549,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.careerTurn = Math.max(0, Math.round(fin(s.careerTurn, 0)));
   s.failStreak = Math.max(0, Math.round(fin(s.failStreak, 0)));
   s.lastMomentTurn = Math.max(0, Math.round(fin(s.lastMomentTurn, 0)));
+  s.gateStall = Math.max(0, Math.round(fin(s.gateStall, 0)));
   delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
   s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
   if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;

@@ -15,7 +15,7 @@
  * makes sure the world never stands still and never forgets.
  */
 import type { World } from "./world.js";
-import { MONEY_CAP, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
+import { arcShape, MONEY_CAP, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
 
 export const DIVIDEND_PER_DAY = 20;
 
@@ -128,7 +128,7 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
   const working = (s.careerTurn ?? 0) >= state.turn - 1 && (s.careerTurn ?? 0) > 0;
   s.offPath = prevMark === undefined || prevMark !== mark || working ? 0 : (s.offPath ?? 0) + 1;
   (s as { pathMark?: string }).pathMark = mark;
-  if (s.sceneLoc === state.player.location) s.sceneTurns += 1;
+  if (s.sceneLoc === state.player.location && minutesThisTurn < 240) s.sceneTurns += 1;
   else {
     s.sceneLoc = state.player.location;
     s.sceneTurns = 1;
@@ -209,11 +209,12 @@ export function voiceLint(narration: string): string[] {
   const out: string[] = [];
   // drop quoted speech: NPCs may say "I" and use the past tense
   const prose = narration.replace(/["“][^"”]*["”]/g, " ");
-  if (/(^|[.!?]\s+)I\s+(put|walked|went|took|told|gave|saw|said|think|am|was|have|had|will)\b/m.test(prose)) out.push('narrated as "I" (the narrator is never I; second person only)');
-  const past = (prose.match(/\byou\s+(walked|climbed|knocked|said|took|went|looked|turned|saw|felt|stood|sat|ran|put|gave)\b/gi) ?? []).length;
-  const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have)\b/gi) ?? []).length;
+  if (/(^|[.!?]\s+)(I'm|I'll|I've|I\s+(put|walked|went|took|told|gave|saw|said|think|am|was|have|had|will|narrate))\b/m.test(prose)) out.push('narrated as "I" (the narrator is never I; second person only)');
+  const past = (prose.match(/\byou\s+(\w+ed|walked|climbed|knocked|said|took|went|looked|turned|saw|felt|stood|sat|ran|gave|slid|slept|woke|came|didn't|were|had)\b/gi) ?? []).filter((m) => !/\byou\s+(need|seed|feed|bleed|speed|exceed|proceed|succeed)\b/i.test(m)).length;
+  const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have|do|don't|can|hear|keep|find|get|notice|know)\b/gi) ?? []).length;
+  if (/\b(your roll|the roll|roll(ed)? (came|comes)|the check|DC\s*\d+|(passed|failed) (the|a|your) check|I'm narrating)\b/i.test(prose)) out.push("game mechanics in the prose (rolls/checks are shown separately)");
   if (past >= 2 && past > present) out.push("slipped into past tense (always present tense)");
-  if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
+  if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills|cycles? (slide|slid|clink|clinked|face up)|the notes back)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
   return out;
 }
 const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
@@ -271,7 +272,7 @@ export function directorBrief(state: GameState, world?: World): string {
   if (state.mode.kind !== "creation") {
     out.push(
       pull === 0
-        ? "MYSTERY: not pulled (0). Keep it out of the way: no NPC brings it up, no scene is about it. At most one faint ambient detail every few scenes (a gauge a little high, a name on a board, a hum at night). If the player picks at something, answer honestly and let them find the next yarn."
+        ? "MYSTERY: not pulled (0). Keep it out of the way: no NPC brings it up, no scene is about it, and career props (forms, stamps, jobs, tests) carry no clinic, Halden-Ito or 2061 marks. At most one faint, never-repeated ambient oddity every few scenes, different each time. If the player picks at something, answer honestly and let them find the next yarn."
         : pull < 3
           ? `MYSTERY: lightly pulled (${pull}). The player has picked at it: when they dig, reward them with real leads (one clue at a time, three paths to every conclusion). Don't push it on them when they're doing other things.`
           : `MYSTERY: pulled hard (${pull}). They're in it now: the conspiracy has noticed them and may act on them directly (gated clocks are live).`,
@@ -303,15 +304,26 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`);
   }
   const working = (s.careerTurn ?? 0) > 0 && (s.careerTurn ?? 0) >= state.turn - 2;
-  if (s.career && s.career.history.length === 0 && state.turn >= 4 && state.turn % 3 === 1 && !working && s.career.branches.length) {
+  if (s.career && (s.career.history.length === 0 || (s.offPath ?? 0) >= 3) && state.turn >= 4 && state.turn % 3 === 1 && !working && s.career.branches.length) {
     const b = s.career.branches[Math.floor(state.turn / 3) % s.career.branches.length];
     out.push(`CAREER NOT YET IN THE FICTION: this turn, let the player hear of one open direction through the world (an NPC's offer, a posted job, a rumor), concretely: who, where, what it pays. Try [${b.id}] ${clip(b.direction, 80)} → ${clip(b.title, 80)}.`);
   }
   if (working) {
     out.push("CAREER IN PROGRESS: the player is working toward a rung right now. Don't re-offer a rung they already have or restart the trial. Bring the current test to a verdict: if they met the condition, pay out (hire, pay, promote with grow()/job()) THIS turn. One condition per test; no stacking new ones.");
   }
-  if (p.occupation && !/\(trial\)/i.test(p.occupation.title)) {
+  const shape = arcShape(`${p.flags.ambition ?? ""} ${p.flags.creation_said ?? ""}`);
+  if (state.mode.kind !== "creation" && shape.manifold && state.turn >= 3 && !p.frontier.manifold && p.realm === "physical") {
+    out.push("MANIFOLD AMBITION, NEVER DIVED: their goal lives in the Manifold. This turn, put a dive in reach: a cradle hour (the cradle parlour above the chandlery on Kettle Street, 2 cyc/hour) or the glance-point into locations/manifold/kettle-commons.md, where Builders' Row has starter plots and the job board has building gigs. Building happens there, hands-on.");
+  }
+  if (state.mode.kind !== "creation" && shape.dark && !(shape.turn && p.arc.moments.length >= 4)) {
+    out.push("DARK PATH: the player wants a criminal life. Offer real crimes with real marks and real payouts (and real risks). Don't steer them into honest work, don't make every mark sympathetic, don't let crowds veto it: disapproval is heat or reputation, not a closed door. They decide how kind to be.");
+  }
+  if (p.occupation?.backstory) out.push(`BACKSTORY JOB: "${clip(p.occupation.title, 80)}" is the day job they had before; it's not their career. Don't anchor scenes on it unless they choose to.`);
+  if (p.occupation && !p.occupation.backstory && !/\(trial\)/i.test(p.occupation.title)) {
     out.push(`GRANTED: they hold "${clip(p.occupation.title, 80)}" at ${clip(p.occupation.employer, 60)} (~${p.occupation.wage}/day). Never re-gate it: nobody treats them as a visitor or applicant for it again unless they're fired on-screen with job(null).`);
+  }
+  if ((s.gateStall ?? 0) >= 2) {
+    out.push(`PAY OUT NOW: gatekeepers have added ${s.gateStall} conditions in a row without paying out. This turn the player gets what the last test promised (hired, paid, promoted, recorded with job()/grow()/earn()). No new conditions.`);
   }
   if ((s.failStreak ?? 0) >= 2) {
     out.push(`FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress. The gatekeeper does NOT close the door this turn (no "come back tomorrow", no "trial's off").`);
@@ -356,6 +368,17 @@ export function directorBrief(state: GameState, world?: World): string {
   if (state.mode.kind !== "creation" && state.recent.length >= 3 && !state.recent.slice(-3).some((r) => MIND_RE.test(r.dm))) {
     out.push("NO 2100 IN 3 TURNS: show the future this turn: a Mind or civic system speaking, a familiar's aside, a lens overlay, a drone, someone diving into a shard. Machines count, weigh and log; humans sign, taste, judge and care.");
   }
+  // paraphrased motifs: the same content word in most recent narrations ("gauge", "tea", "fig")
+  {
+    const recent6 = state.recent.slice(-6).map((r) => r.dm.toLowerCase());
+    if (recent6.length >= 5) {
+      const names = new Set([...p.name.toLowerCase().split(/\s+/), "you", "your", "their", "there", "which", "about", "into", "from", "with", "that", "this", "what", "when", "then", "they", "them", "just", "still", "back", "over", "says", "said", "like", "something", "someone", "voice", "hand", "hands", "eyes", "face", "head", "door", "room", "street", "cycles", "cycle", "time", "night", "morning", "work", "again", "other", "without", "before", "after", "where", "while", "under", "around", "through", "across", "against", "behind", "toward", "towards", "never", "first", "enough", "small", "little", "long", "already", "nothing", "anything", "everything"]);
+      const counts = new Map<string, number>();
+      for (const t of recent6) for (const w of new Set(t.match(/\p{L}{4,}/gu) ?? [])) if (!names.has(w) && !STOPWORDS.has(w)) counts.set(w, (counts.get(w) ?? 0) + 1);
+      const motifs = [...counts].filter(([, n]) => n >= 5).map(([w]) => w).slice(0, 6);
+      if (motifs.length) out.push(`OVERUSED MOTIFS (in ${recent6.length >= 6 ? "5-6 of the last 6" : "most recent"} narrations): ${motifs.join(", ")}. Leave them out this turn; find new details.`);
+    }
+  }
   if (rep.length) out.push(`STOP REPEATING these phrases/motifs from recent turns: ${rep.map((r) => `"${r}"`).join(", ")}`);
   // Pacing
   if (s.tension >= 8) out.push(`PACING: tension ${s.tension.toFixed(1)}/10 — give the player a breather or a win soon.`);
@@ -369,7 +392,7 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`CHARACTER ARC: ${arcLabel} ${JSON.stringify(p.arc.compass)}${p.arc.moments.length ? `; recent defining moments: ${p.arc.moments.slice(-3).map((m) => clip(m, 160)).join(" | ")}` : ""}. People who knew them react to who they're becoming. Offer chances to keep going or to turn (redemption, temptation, a gray bargain), and never lock them into one alignment.`);
     const lastMoment = s.lastMomentTurn ?? 0;
     if (state.turn >= 6 && state.turn - lastMoment >= 6 && state.turn % 3 === 0) {
-      const turnArc = /\b(turn|redeem|redemption|go straight|get out|fall|corrupt|become (good|bad))\b/i.test(String(p.flags.ambition ?? ""));
+      const turnArc = arcShape(`${p.flags.ambition ?? ""} ${p.flags.creation_said ?? ""}`).turn;
       out.push(`${p.arc.moments.length ? "NO DEFINING CHOICE IN A WHILE" : "NO DEFINING CHOICE YET"}: within their own work, put a real moral choice on the table${turnArc ? " that tests the turn their ambition names (the old life pulls; the new one costs)" : ""} (cover for someone or not, collect from someone sympathetic, take the bribe, tell the truth at a cost). Let them choose; consequences follow either way; don't judge.`);
     }
   }

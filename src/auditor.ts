@@ -33,6 +33,7 @@ interface Delta {
   owed?: Array<{ to?: unknown; amount?: unknown }>;
   setback?: boolean;
   declined_rung?: string;
+  new_condition?: boolean;
   agenda_resolved?: Array<{ id?: unknown; paid?: unknown }>;
   promises?: Array<{ text?: unknown; in_hours?: unknown }>;
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
@@ -46,10 +47,11 @@ Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "owed": money the PLAYER now owes someone (a loan taken, a cut promised, a fee unpaid): [{"to":"Mags","amount":20}].
 - "setback": true if the player clearly failed at the task they were attempting this turn (with or without a dice roll).
 - "declined_rung": one sentence if the player turned down the career opportunity on offer (refused the job, the mark, the trial), so their career needs new directions.
-- "career_scene": true if this turn was mostly the player working at, training for, or pursuing their own career/ambition (even with no milestone reached).
+- "career_scene": true if this turn was mostly the player working at, training for, or pursuing their own career/ambition (even with no milestone reached). False for a side investigation or someone else's problem, even if it looks like work.
+- "new_condition": true if a gatekeeper added a NEW condition or test this turn instead of paying out for one the player already met.
 - "ambition_progress": one sentence ONLY for a real step on the stated ambition: passed a test, got hired or a trial, got paid for the work, finished a gatekeeper's task, earned a credential, built or shipped something. Talking, asking, being refused or merely showing up is not progress (that's career_scene).
 - "agenda_resolved": agenda items (state.agenda, by id) that the narration resolved this turn, and cycles paid if any: [{"id":"ag3","paid":30}].
-- "first_rung_done": true if the narration shows the player completing the career's FIRST RUNG task (state.career_first_rung).
+- "first_rung_done": true if the narration shows the player completing the career's FIRST RUNG task (state.career_first_rung); an NPC paying them for that task counts.
 - "promises": things an NPC promised or scheduled for later that the code didn't record (a payment, a decision, a shift, a meeting): [{"text": "Mags pays Tobiah 30 cyc for the rush", "in_hours": 9}].
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
 - "moment": only for a choice the PLAYER declared in their action this turn (never an NPC's choice or the narrator's embellishment); if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
@@ -155,7 +157,9 @@ export async function audit(
   // The DM already recorded a career step this turn: don't apply it twice.
   const dmGrew = /\bgrow\s*\(/.test(turn.codeLog) && !/ERROR/.test(turn.codeLog.slice(turn.codeLog.search(/\bgrow\s*\(/)));
   const looksLikeId = /^\[?b\d+-x?\d+\]?$/i.test(branchRaw);
-  if (branchRaw && state.sim.career && !dmGrew) {
+  // one career step per turn: completing the first rung IS this turn's step
+  const rungNow = d.first_rung_done === true && !!state.sim.career?.firstRung;
+  if (branchRaw && state.sim.career && !dmGrew && !rungNow) {
     const b = achieve(state, branchRaw, world);
     if (!b && looksLikeId) {
       // an id that isn't open (already applied, or invented): nothing to do
@@ -199,6 +203,7 @@ export async function audit(
     state.sim.replan = `declined: ${short(d.declined_rung, 200)} (offer different directions that still fit the stated ambition)`;
     logs.push("career: re-planning after a declined offer");
   }
+  state.sim.gateStall = d.new_condition === true ? (state.sim.gateStall ?? 0) + 1 : d.branch_achieved || d.first_rung_done || d.job ? 0 : state.sim.gateStall ?? 0;
   if (d.career_scene === true || d.ambition_progress || d.branch_achieved || d.first_rung_done) state.sim.careerTurn = state.turn;
   for (const a of arr<{ id?: unknown; paid?: unknown }>(d.agenda_resolved).slice(0, 4)) {
     const id = short(a?.id, 20);

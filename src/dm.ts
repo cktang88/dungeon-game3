@@ -180,6 +180,10 @@ export class DungeonMaster {
   async turn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean } = {}): Promise<string> {
     await this.flush();
     repairState(this.state, { location: START_LOCATION });
+    if (this.state.mode.kind === "creation" && !opts.system && playerInput.trim()) {
+      const said = String(this.state.player.flags.creation_said ?? "");
+      this.state.player.flags.creation_said = `${said} ${playerInput.trim()}`.trim().slice(0, 1500);
+    }
     const snapshot = structuredClone(this.state);
     this.world.savepoint("turn");
     try {

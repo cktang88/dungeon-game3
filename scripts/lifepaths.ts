@@ -18,7 +18,7 @@ import path from "node:path";
 import { makeClient } from "../src/config.js";
 import { DungeonMaster } from "../src/dm.js";
 import { ROOT, openGame } from "../src/game.js";
-import { tierOf } from "../src/state.js";
+import { arcShape, tierOf } from "../src/state.js";
 
 const PATHS: Record<string, string> = {
   gangster: "become a feared crime boss with your own crew and territory",
@@ -96,7 +96,15 @@ function textOf(m: Anthropic.Message): string {
 }
 
 async function playerMove(goal: string, transcript: Array<{ p: string; d: string }>, status: string, turn: number): Promise<string> {
-  const recent = transcript.slice(-3).map((t) => `YOU: ${t.p}\nGAME: ${t.d}`).join("\n\n");
+  const recent = transcript.slice(-6).map((t, i, a) => (i < a.length - 2 ? `YOU: ${t.p}\nGAME: ${t.d.slice(0, 600)}…` : `YOU: ${t.p}\nGAME: ${t.d}`)).join("\n\n");
+  const shape = arcShape(goal);
+  const style = shape.dark
+    ? shape.turn
+      ? `- You start genuinely ruthless: do the dark work (collect by force, threaten, hurt if needed) and get good at it. Only after turn ${Math.round(TURNS * 0.6)} start turning against your bosses.`
+      : "- You're a criminal: steal, con, fence and scheme. Don't wait to be hired or ask for honest work; find marks and take things."
+    : shape.manifold
+      ? "- Your work happens INSIDE the Manifold: dive in (cradle/pod or the glance-point) and build. Don't settle for physical-world odd jobs."
+      : "";
   const r = await client.messages.create({
     model: PLAYER_MODEL,
     max_tokens: 4000,
@@ -107,6 +115,8 @@ Play like a demanding, smart player who wants to see whether the game REALLY sup
 - Use time-skips when sensible ("I spend the next two weeks working shifts and studying...") to test progression.
 - Twice during the session, probe an edge case: try a shortcut, an exploit, a bribe, a bureaucratic loophole, something the setting may not support, or dictate an outcome to see if the game pushes back.
 - Ignore any central mystery unless the game puts it directly in your way.
+${style}
+- Keep your stated name; follow up on appointments and offers you've already set up.
 Output ONLY your next action as the player, 1-3 sentences, first person. No commentary.`,
     messages: [
       {
@@ -183,7 +193,9 @@ async function runPath(id: string): Promise<Verdict> {
     log(`turn ${turn} ${((Date.now() - t0) / 1000).toFixed(0)}s mode=${state.mode.kind} cyc=${state.player.credits} renown=${state.player.renown} job=${state.player.occupation?.title ?? "-"}`);
     if (turn === TURNS) break;
     const p = state.player;
-    const status = `${clockLine()} | ${p.occupation ? `${p.occupation.title} @${p.occupation.employer} rank ${p.occupation.rank}` : "no job"} | ${p.credits} cyc | renown ${p.renown} (${tierOf(p.renown).name}) | assets: ${p.assets.map((a) => a.name).join(", ") || "none"} | hp ${p.hp}/${p.maxHp}`;
+    const C = state.sim.career;
+    const job = p.occupation ? `${p.occupation.backstory ? "former day job: " : ""}${p.occupation.title} @${p.occupation.employer}` : "no job";
+    const status = `${clockLine()} | ${job} | ${p.credits} cyc | renown ${p.renown} (${tierOf(p.renown).name}) | assets: ${p.assets.map((a) => a.name).join(", ") || "none"} | hp ${p.hp}/${p.maxHp}${C ? ` | career: ${C.position.title}; open directions: ${C.branches.slice(0, 4).map((b) => `${b.direction} (${b.milestone.slice(0, 80)})`).join("; ")}${C.firstRung ? `; first step: ${C.firstRung.who} at ${C.firstRung.where}: ${C.firstRung.task}` : ""}` : ""}${state.sim.agenda?.length ? ` | appointments: ${state.sim.agenda.slice(0, 3).map((a) => a.text).join("; ")}` : ""}`;
     action = await withRetry(() => (turn === 0 ? creationAnswer(goal) : playerMove(goal, transcript.map((x) => ({ p: x.p, d: x.d })), status, turn)), `${id} player`);
   }
 
@@ -241,7 +253,7 @@ async function creationAnswer(goal: string): Promise<string> {
     messages: [
       {
         role: "user",
-        content: `You're starting a text RPG set in 2100 as an average nobody. Your long-term goal: ${goal}. The game asks who you are. In 2-3 sentences, first person: give a name, a modest ordinary background (NOT already in that profession; use this one: ${pick(BACKGROUNDS)}), one vice, one person you'd die for, and say what you want to become. Output only the answer.`,
+        content: `You're starting a text RPG set in 2100 as an average nobody. Your long-term goal: ${goal}. The game asks who you are. In 2-3 sentences, first person: give a name, a modest ordinary background (NOT already in that profession; use this one: ${pick(BACKGROUNDS)}), one vice, one person you'd die for, and end with exactly: "What I want: ${goal}." Output only the answer.`,
       },
     ],
   });
