@@ -17,6 +17,7 @@ export OPENROUTER_API_KEY=...       # Haiku 5.5 (DM) + Jev 1.14 (referee) via Op
 # or: export ANTHROPIC_API_KEY=... # Haiku direct from Anthropic (referee off)
 npm start                           # new game / continue
 npm start -- --save run2 --debug    # another slot; show the DM's code
+DM_MOCK=1 npm start                 # fully offline fake DM (CLI or web): try everything without an API key
 ```
 
 In-game: `/status /sheet /inv /clues /codex /threads /journal /where /export /debug /help /quit`. Everything else is free text.
@@ -90,7 +91,7 @@ player text ─► Jev 1.14 referee (~200ms, OpenRouter Decisions API)
 | `REFEREE` / `REFEREE_MODEL` | on / `typesafe/jev-1.14` | Turn the referee off, or change its model |
 
 ## Tests
-- **`npm test`** runs offline. It covers the state machine, the SQLite store (search ranking, link graph, persistence), code mode, careers and the economy, the Director (clocks firing, events, reveals, threads), death and restore, referee parsing, and a full DM turn against a scripted fake client.
+- **`npm test`** runs offline (64 tests, including regression tests for every bug an adversarial review found: transactional code runs and turns, save-corruption resistance, CSRF, XSS, economy overflow, search performance, and more). It covers the state machine, the SQLite store (search ranking, link graph, persistence), code mode, careers and the economy, the Director (clocks firing, events, reveals, threads), death and restore, referee parsing, and a full DM turn against a scripted fake client.
 - **`npm run test:e2e`** runs live. It drives the real CLI the way a player would: character creation, clues, commands, movement, world generation, a full fight, checks that narration never shows HP and that nothing gets a duplicate file, then quit, resume and memory. It takes about 3 minutes.
 - **`npm run review:lifepaths [path...] [--turns N]`** runs live. It's the adversarial review: simulated players try to live 10 different lives from scratch, and a hostile judge model scores each transcript and lists concrete failures in `saves/lifepaths/report.md`.
 

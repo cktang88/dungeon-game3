@@ -286,8 +286,10 @@ export const RENOWN_TIERS = [
 
 /** Renown tier from the registry (seed tiers + any the DM named). Past the last, tiers keep going. */
 export function tierOf(renown: number, reg?: Registry) {
+  renown = Number.isFinite(renown) ? renown : renown > 0 ? 1e15 : 0;
   const tiers = (reg ? Object.values(reg.tiers) : RENOWN_TIERS.map((t, i) => ({ id: `t${i}`, name: t.name, desc: t.reach, meta: { min: t.min } })))
-    .map((t) => ({ name: t.name, reach: t.desc ?? "", min: Number(t.meta?.min ?? 0) }))
+    .map((t) => ({ name: t.name, reach: t.desc ?? "", min: Number(t.meta?.min) }))
+    .filter((t) => Number.isFinite(t.min))
     .sort((a, b) => a.min - b.min);
   let t = 0;
   tiers.forEach((x, i) => {
@@ -297,14 +299,15 @@ export function tierOf(renown: number, reg?: Registry) {
   // Beyond the highest named tier, standing keeps compounding: every doubling is a new, unnamed tier.
   if (t === tiers.length - 1 && top.min > 0 && renown >= top.min * 2) {
     const beyond = Math.floor(Math.log2(renown / top.min));
-    return { tier: t + beyond, name: `${top.name} ${"+".repeat(beyond)}`, reach: `beyond anything the city has a word for — name this tier with register('tiers', {id, name, desc, meta:{min: ${top.min * 2 ** beyond}}})`, min: top.min * 2 ** beyond };
+    return { tier: t + beyond, name: beyond <= 3 ? `${top.name} ${"+".repeat(beyond)}` : `${top.name} +${beyond}`, reach: `beyond anything the city has a word for — name this tier with register('tiers', {id, name, desc, meta:{min: ${top.min * 2 ** beyond}}})`, min: top.min * 2 ** beyond };
   }
   return { tier: t, ...tiers[t] };
 }
 
 /** Next tier threshold (for progress bars), or null if beyond the named ones. */
 export function nextTierMin(renown: number, reg?: Registry): number | null {
-  const mins = (reg ? Object.values(reg.tiers).map((t) => Number(t.meta?.min ?? 0)) : RENOWN_TIERS.map((t) => t.min)).sort((a, b) => a - b);
+  if (!Number.isFinite(renown)) return null;
+  const mins = (reg ? Object.values(reg.tiers).map((t) => Number(t.meta?.min)) : RENOWN_TIERS.map((t) => t.min)).filter((m) => Number.isFinite(m)).sort((a, b) => a - b);
   const n = mins.find((m) => m > renown);
   return n ?? (mins.length ? Math.max(...mins) * 2 ** (Math.floor(Math.log2(Math.max(1, renown / Math.max(1, Math.max(...mins))))) + 1) : null);
 }
@@ -358,7 +361,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
     const entries = Object.values(cur)
       .filter((e): e is Record<string, unknown> => isObj(e) && Boolean(e.id))
       .map((e) => ({ id: String(e.id), name: String(e.name ?? e.id), origin: (["seed", "dm", "player"] as const).includes(e.origin as "seed") ? (e.origin as RegEntry["origin"]) : "dm", ...(e.desc ? { desc: String(e.desc) } : {}), meta: isObj(e.meta) ? e.meta : {} }));
-    reg[k] = { ...seedReg[k], ...Object.fromEntries(entries.map((e) => [e.id, e])) };
+    const ok = k === "tiers" ? entries.filter((e) => Number.isFinite(Number((e.meta as Record<string, unknown>)?.min)) && (Number((e.meta as Record<string, unknown>).min) > 0 || e.id === "t0")) : entries;
+    reg[k] = { ...seedReg[k], ...Object.fromEntries(ok.map((e) => [e.id, e])) };
   }
   (state.sim as unknown as Record<string, unknown>).registry = reg;
   const auto = (kind: RegKind, raw: string, desc: string) => {
@@ -367,7 +371,10 @@ export function repairState(state: GameState, defaults: { location: string }): v
     return id;
   };
 
+  if (!isObj(state.player)) (state as { player: unknown }).player = {}; // every field below is filled with a default
   const p = state.player as unknown as Record<string, unknown> & Player;
+  // only known fields live on the player; free-form data belongs in player.flags
+  for (const k of Object.keys(p)) if (!PLAYER_FIELDS.has(k)) delete p[k];
   p.name = typeof p.name === "string" ? p.name : String(p.name ?? "");
   p.background = typeof p.background === "string" ? p.background : String(p.background ?? "");
   p.pronouns = typeof p.pronouns === "string" && p.pronouns.trim() ? p.pronouns : "they/them";
@@ -375,10 +382,15 @@ export function repairState(state: GameState, defaults: { location: string }): v
   p.hp = Math.min(p.maxHp, Math.max(0, Math.round(fin(p.hp, p.maxHp))));
   p.credits = Math.max(0, Math.round(money(p.credits, 0)));
   p.debt = Math.max(0, Math.round(money(p.debt, 0)));
-  p.renown = Math.max(0, Math.round(fin(p.renown, 0)));
+  p.renown = Math.max(0, Math.round(money(p.renown, 0)));
   p.restores = Math.max(0, Math.round(fin(p.restores, 0)));
-  const stats: Record<string, unknown> = isObj(p.stats) ? p.stats : {};
-  for (const [k, v] of Object.entries(stats)) if (Number.isFinite(Number(v))) auto("stats", k, "added in play");
+  const rawStats: Record<string, unknown> = isObj(p.stats) ? p.stats : {};
+  const stats: Record<string, number> = Object.create(null);
+  for (const [k, v] of Object.entries(rawStats)) {
+    if (!Number.isFinite(Number(v)) || v === null || v === "") continue;
+    const id = auto("stats", k, "added in play"); // "Night Vision" -> night-vision, value kept
+    if (id) stats[id] = Number(v);
+  }
   p.stats = Object.fromEntries(Object.keys(reg.stats).map((s) => [s, Math.max(-2, Math.min(5, Math.round(fin(stats[s], 0))))]));
   p.location = typeof p.location === "string" && p.location ? p.location : defaults.location;
   p.realm = typeof p.realm === "string" && p.realm.trim() ? p.realm.trim() : "physical";
@@ -406,7 +418,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
     .map((i) => ({ name: String(i.name), qty: Math.round(fin(i.qty, 1)), ...(i.notes ? { notes: String(i.notes) } : {}) }))
     .filter((i) => i.qty > 0);
   for (const k of ["augments", "conditions"] as const) p[k] = (Array.isArray(p[k]) ? p[k] : []).filter((x) => x != null).map(String);
-  const rep: Record<string, number> = {};
+  const rep: Record<string, number> = Object.create(null);
   for (const [f, v] of Object.entries(numMap(p.reputation, -3, 3))) {
     const id = auto("factions", f, "emerged in play");
     if (id) rep[id] = Math.max(-3, Math.min(3, (rep[id] ?? 0) + v));
@@ -429,10 +441,15 @@ export function repairState(state: GameState, defaults: { location: string }): v
     compass: Object.fromEntries(COMPASS_AXES.map((k) => [k, Math.max(-5, Math.min(5, Math.round(fin(comp[k], 0))))])) as Record<CompassAxis, number>,
     moments: Array.isArray(arc.moments) ? arc.moments.map(String).slice(-20) : [],
   };
-  try {
-    JSON.stringify(p.flags);
-  } catch {
-    p.flags = {}; // circular or unserializable
+  // keep each flag that serializes on its own; drop (or coerce) only the bad ones
+  for (const [k, v] of Object.entries(p.flags)) {
+    try {
+      const j = JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? Number(x) : x));
+      if (j === undefined) delete p.flags[k];
+      else p.flags[k] = JSON.parse(j);
+    } catch {
+      delete p.flags[k];
+    }
   }
 
   // clock
@@ -464,7 +481,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
       ...t,
       id: String(t.id),
       title: String(t.title ?? t.id),
-      kind: typeof t.kind === "string" && t.kind ? t.kind : "personal",
+      kind: typeof t.kind === "string" && normId(t.kind) ? normId(t.kind) : "personal",
       status: (["active", "dormant", "resolved", "failed"] as const).includes(t.status) ? t.status : "active",
       stage: Math.max(0, Math.round(fin(t.stage, 0))),
       next: String(t.next ?? ""),
@@ -480,7 +497,9 @@ export function repairState(state: GameState, defaults: { location: string }): v
   for (const f of Object.keys(s.reveals)) auto("factions", f, "revealed in play");
   for (const t of s.threads) auto("threadKinds", t.kind, "a kind of story that emerged in play");
   for (const c of s.clocks) auto("factions", c.faction, "acts through its own clock");
-  s.nextId = Math.max(1, Math.round(fin(s.nextId, s.events.length + 1)));
+  // never reuse an event id, even if nextId was lost
+  const maxEv = s.events.reduce((m, e) => Math.max(m, Number(/^ev(\d+)$/.exec(String(e.id))?.[1] ?? 0)), 0);
+  s.nextId = Math.max(1, maxEv + 1, Math.round(fin(s.nextId, 0)));
   s.sceneTurns = Math.max(0, Math.round(fin(s.sceneTurns, 0)));
   s.sceneLoc = typeof s.sceneLoc === "string" ? s.sceneLoc : "";
   s.offscreen = Array.isArray(s.offscreen) ? s.offscreen.map(String).slice(-5) : [];
@@ -512,6 +531,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
   repairMode(state);
+  ensureSerializable(state);
 }
 
 const MODE_KINDS = ["creation", "explore", "dialogue", "combat", "dead", "scene"];
@@ -547,4 +567,39 @@ export function repairMode(state: GameState): void {
       m.cause = String(m.cause ?? "unknown");
       return;
   }
+}
+
+const PLAYER_FIELDS = new Set([
+  "name", "pronouns", "background", "hp", "maxHp", "credits", "debt", "stats", "location", "realm", "covenant", "occupation",
+  "assets", "inventory", "augments", "conditions", "reputation", "heat", "renown", "frontier", "clues", "arc", "flags", "restores",
+]);
+
+/**
+ * The state must survive both JSON (saves) and structuredClone (turn
+ * snapshots). DM code can leave cycles, BigInts or functions anywhere; rebuild
+ * only what's broken: cycles dropped, BigInt -> number, functions/symbols
+ * dropped. Everything else is kept.
+ */
+function ensureSerializable(state: GameState): void {
+  try {
+    JSON.stringify(state);
+    structuredClone(state);
+    return;
+  } catch {
+    /* rebuild below */
+  }
+  const seen = new WeakSet<object>();
+  const clean = JSON.parse(
+    JSON.stringify(state, (_k, v) => {
+      if (typeof v === "bigint") return Number(v);
+      if (typeof v === "function" || typeof v === "symbol") return undefined;
+      if (v && typeof v === "object") {
+        if (seen.has(v)) return undefined;
+        seen.add(v);
+      }
+      return v;
+    }),
+  ) as GameState;
+  for (const k of Object.keys(state) as Array<keyof GameState>) delete (state as Partial<GameState>)[k];
+  Object.assign(state, clean);
 }

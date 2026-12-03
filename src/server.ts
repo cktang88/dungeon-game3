@@ -13,7 +13,7 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { DungeonMaster } from "./dm.js";
-import { ROOT, hasSave, openGame, type Game } from "./game.js";
+import { ROOT, openGame, peekSave, type Game } from "./game.js";
 import { mockClient } from "./mock.js";
 import { publicText } from "./public.js";
 import { referee } from "./referee.js";
@@ -143,16 +143,19 @@ function snapshot() {
 
 function listSaves() {
   if (!fs.existsSync(SAVES)) return [];
-  return fs
-    .readdirSync(SAVES, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && hasSave(path.join(SAVES, d.name)))
-    .map((d) => {
-      const g = openGame(path.join(SAVES, d.name));
-      const r = { slot: d.name, name: g.state.player.name || "(unnamed)", clock: clockString(g.state.clock), turn: g.state.turn };
-      g.world.close();
-      return r;
-    })
-    .filter((s) => !RESERVED.has(s.slot) && /^[\w-]{1,48}$/.test(s.slot));
+  const out: Array<{ slot: string; name: string; clock: string; turn: number }> = [];
+  for (const d of fs.readdirSync(SAVES, { withFileTypes: true })) {
+    if (!d.isDirectory() || RESERVED.has(d.name) || !/^[\w-]{1,48}$/.test(d.name)) continue;
+    // the open game is read from memory; others are peeked read-only (no locks, no writes)
+    if (game && d.name === game.slot) {
+      out.push({ slot: d.name, name: game.state.player.name || "(unnamed)", clock: clockString(game.state.clock), turn: game.state.turn });
+      continue;
+    }
+    const info = peekSave(path.join(SAVES, d.name));
+    if (!info) continue;
+    out.push({ slot: d.name, name: info.corrupt ? "(damaged save)" : info.name || "(unnamed)", clock: info.clock ? clockString(info.clock) : "?", turn: info.turn });
+  }
+  return out;
 }
 
 async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {

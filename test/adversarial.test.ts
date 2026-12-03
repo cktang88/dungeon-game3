@@ -284,3 +284,85 @@ test("publicText hides secrets, clue ids, DCs and frontmatter", () => {
   assert.match(t, /A warm room/);
   assert.doesNotMatch(t, /clinic-records|DC 12|QD did it|hidden|type: location/);
 });
+
+// ---------- storage ----------
+test("cycles, BigInt and functions anywhere in state never break saving or the next turn", async () => {
+  const g = setup();
+  await run(g, "player.flags.onMeet = function(){}; player.flags.n = 10n; player.flags.quest = 'find the key'; const m = {}; m.m = m; register('factions', {id:'cabal', meta: m})");
+  assert.equal(g.save(), true);
+  assert.equal(g.state.player.flags.quest, "find the key", "good flags survive");
+  assert.equal(g.state.player.flags.n, 10);
+  assert.doesNotThrow(() => structuredClone(g.state));
+  const r = await run(g, "player.self = player; return 1");
+  assert.equal(r.ok, true);
+  assert.equal(g.save(), true);
+  assert.equal((g.state.player as any).self, undefined, "unknown player fields are dropped");
+});
+
+test("a save is never silently wiped: odd version migrates, corrupt state is backed up and reported", async () => {
+  const g = setup();
+  g.state.player.name = "Kira";
+  g.state.turn = 50;
+  (g.state as any).version = 3;
+  g.world.setKV("state", g.state);
+  g.world.close();
+  const again = openGame(g.dir);
+  assert.equal(again.state.player.name, "Kira");
+  assert.equal(again.state.turn, 50);
+  again.world.db.prepare("update kv set v = '{' where k = 'state'").run();
+  again.world.close();
+  assert.throws(() => openGame(g.dir), /corrupt/);
+  const { peekSave } = await import("../src/game.js");
+  assert.equal(peekSave(g.dir)?.corrupt, true);
+});
+
+test("null player / missing fields load with defaults; save() never throws", () => {
+  const g = setup();
+  (g.state as any).player = null;
+  assert.equal(g.save(), true);
+  assert.equal(g.state.player.hp, 10);
+});
+
+test("search: big documents stay fast, unicode terms work, folder prefixes respect boundaries", () => {
+  const g = setup();
+  g.world.write("codex.md", Array.from({ length: 40000 }, (_, i) => `- entry ${i} about the sump and the tide`).join("\n"));
+  const t0 = Date.now();
+  assert.ok(g.world.search("sump").length > 0);
+  assert.ok(Date.now() - t0 < 1500, `search took ${Date.now() - t0}ms`);
+  g.world.write("npcs/zoe.md", "# Zoë\nShe measured it in Ångström near 東京.");
+  assert.equal(g.world.search("Zoë")[0]?.path, "npcs/zoe.md");
+  assert.equal(g.world.search("東京")[0]?.path, "npcs/zoe.md");
+  g.world.write("npcs-archive/b.md", "# B");
+  g.world.write("npcsx.md", "# X");
+  assert.ok(g.world.ls("npcs/").every((p) => p.startsWith("npcs/")));
+  assert.ok(g.world.grep("B", { dir: "npcs" }).every((h) => h.file.startsWith("npcs/")));
+});
+
+test("paths: NUL stripped, dotted names aren't extensions, LORE/ is read-only too, CRLF frontmatter parses", () => {
+  const g = setup();
+  g.world.write("npcs/ilse.md\0junk", "before\0after");
+  assert.equal(g.world.read("npcs/ilse.md"), "beforeafter\n");
+  g.world.write("npcs/dr.smith", "# Dr Smith");
+  assert.ok(g.world.exists("npcs/dr.smith.md"));
+  assert.throws(() => g.world.write("LORE/secret", "x"));
+  g.world.write("npcs/crlf.md", "﻿---\r\ntype: npc\r\nname: Crlf\r\n---\r\n# Crlf");
+  assert.equal(g.world.search("crlf", { type: "npc" })[0]?.path, "npcs/crlf.md");
+});
+
+test("grep refuses catastrophic patterns instead of freezing", () => {
+  const g = setup();
+  g.world.write("npcs/a.md", "a".repeat(28) + "!");
+  assert.throws(() => g.world.grep("^(a+)+$"), /nested quantifiers/);
+});
+
+test("tiers and renown can't break: bad saved tiers dropped, huge renown is finite, stats keep mixed-case values", () => {
+  const g = setup();
+  g.state.sim.registry.tiers.saint = { id: "saint", name: "Saint", origin: "dm", meta: { min: "lots" } } as any;
+  g.state.player.renown = Infinity as any;
+  (g.state.player.stats as any) = { ...g.state.player.stats, Luck: 4, "Night Vision": 3 };
+  g.save();
+  assert.equal(g.state.sim.registry.tiers.saint, undefined);
+  assert.ok(Number.isFinite(g.state.player.renown) && g.state.player.renown > 0);
+  assert.equal(g.state.player.stats.luck, 4);
+  assert.equal(g.state.player.stats["night-vision"], 3);
+});

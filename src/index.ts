@@ -10,7 +10,7 @@ import readline from "node:readline/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, PROVIDER, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
 import { DungeonMaster } from "./dm.js";
-import { ROOT, hasSave, openGame } from "./game.js";
+import { ROOT, openGame, peekSave } from "./game.js";
 import { mockClient } from "./mock.js";
 import { publicText } from "./public.js";
 import { clockString, tierOf } from "./state.js";
@@ -79,10 +79,10 @@ async function main() {
   };
 
   let freshStart = true;
-  if (hasSave(saveDir)) {
-    const peek = openGame(saveDir);
-    const a = ((await ask(c.dim(`Save "${saveName}" found (${peek.state.player.name || "unnamed"}, ${clockString(peek.state.clock)}). Continue? [Y/n] `))) ?? "").trim().toLowerCase();
-    peek.world.close();
+  const peek = peekSave(saveDir);
+  if (peek) {
+    const what = peek.corrupt ? "damaged" : `${peek.name || "unnamed"}, ${peek.clock ? clockString(peek.clock) : "?"}`;
+    const a = ((await ask(c.dim(`Save "${saveName}" found (${what}). Continue? [Y/n] `))) ?? "").trim().toLowerCase();
     freshStart = a === "n" || a === "no";
   }
   const game = openGame(saveDir, freshStart);

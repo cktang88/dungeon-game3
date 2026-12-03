@@ -68,6 +68,8 @@ export interface Meta {
 
 /** Parse a `---` frontmatter block (flat key: value lines). */
 export function frontmatter(body: string): Meta {
+  // tolerate Windows line endings, a byte-order mark and leading blank lines
+  body = String(body ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/^\s*\n/, "");
   const m = /^---\n([\s\S]*?)\n---/.exec(body);
   const out: Record<string, string> = {};
   if (m) {
@@ -99,6 +101,7 @@ export class World {
     this.db = new DatabaseSync(dbPath);
     this.db.exec(`
       pragma journal_mode = wal;
+      pragma busy_timeout = 5000;
       create table if not exists entities(
         path text primary key, type text, name text, realm text, depth text, faction text, tags text,
         body text not null, updated integer not null default 0);
@@ -113,17 +116,30 @@ export class World {
 
   // ---- lore (read-only files, indexed per section) ----------------------
   private indexLore() {
-    this.db.exec(`delete from fts where path like 'lore/%'`);
-    const ins = this.db.prepare("insert into fts(path, section, name, tags, body) values (?, ?, ?, '', ?)");
-    for (const file of walk(this.loreDir)) {
-      const rel = LORE + path.relative(this.loreDir, file).split(path.sep).join("/");
-      const text = fs.readFileSync(file, "utf8");
-      // chunk at ## and ### headings so hits point to a useful section
-      const parts = text.split(/\n(?=#{2,3} )/);
-      for (const part of parts) {
-        const heading = /^#{1,3}\s+(.+)$/m.exec(part)?.[1]?.trim() ?? "";
-        ins.run(rel, heading, heading, part);
+    // Skip the re-index when the lore files haven't changed since the last open.
+    const files = walk(this.loreDir);
+    const stamp = files.map((f) => `${f}:${fs.statSync(f).size}:${fs.statSync(f).mtimeMs}`).join("|");
+    const prev = this.db.prepare("select v from kv where k = 'lore.stamp'").get() as { v: string } | undefined;
+    if (prev?.v === JSON.stringify(stamp)) return;
+    this.db.exec("savepoint lore");
+    try {
+      this.db.exec(`delete from fts where substr(path, 1, 5) = 'lore/'`);
+      const ins = this.db.prepare("insert into fts(path, section, name, tags, body) values (?, ?, ?, '', ?)");
+      for (const file of files) {
+        const rel = LORE + path.relative(this.loreDir, file).split(path.sep).join("/");
+        const text = fs.readFileSync(file, "utf8");
+        // chunk at ## and ### headings so hits point to a useful section
+        for (const part of text.split(/\n(?=#{2,3} )/)) {
+          const heading = /^#{1,3}\s+(.+)$/m.exec(part)?.[1]?.trim() ?? "";
+          ins.run(rel, heading, heading, part);
+        }
       }
+      this.db.prepare("insert into kv(k, v) values ('lore.stamp', ?) on conflict(k) do update set v = excluded.v").run(JSON.stringify(stamp));
+      this.db.exec("release lore");
+    } catch (e) {
+      this.db.exec("rollback to lore");
+      this.db.exec("release lore");
+      throw e;
     }
   }
 
@@ -158,7 +174,7 @@ export class World {
   write(p: string, content: string): string {
     const key = this.writable(p);
     if (typeof content !== "string") throw new Error(`write(${key}): content must be a string (got ${content === null ? "null" : typeof content})`);
-    const body = content.trimEnd() + "\n";
+    const body = content.replace(/\0/g, "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trimEnd() + "\n";
     const meta = frontmatter(body);
     this.db.exec("savepoint w");
     try {
@@ -171,7 +187,10 @@ export class World {
         )
         .run(key, meta.type ?? null, meta.name ?? null, meta.realm ?? null, meta.depth ?? null, meta.faction ?? null, meta.tags ?? null, body);
       this.db.prepare("delete from fts where path = ?").run(key);
-      this.db.prepare("insert into fts(path, section, name, tags, body) values (?, '', ?, ?, ?)").run(key, meta.name ?? "", meta.tags ?? "", body);
+      // Big append-only documents (codex, history, a long ## Log) are indexed in chunks:
+      // snippet() over one huge row is quadratic and froze searches at a few MB.
+      const insFts = this.db.prepare("insert into fts(path, section, name, tags, body) values (?, ?, ?, ?, ?)");
+      for (const chunk of chunks(body)) insFts.run(key, chunk.section, meta.name ?? "", meta.tags ?? "", chunk.text);
       this.db.prepare("delete from links where src = ?").run(key);
       const ins = this.db.prepare("insert or ignore into links(src, dst) values (?, ?)");
       for (const dst of new Set(body.match(PATH_RE) ?? [])) if (dst !== key) ins.run(key, dst);
@@ -215,27 +234,34 @@ export class World {
     if (isLoreDir(d)) {
       return walk(this.loreDir)
         .map((f) => LORE + path.relative(this.loreDir, f).split(path.sep).join("/"))
-        .filter((f) => f.startsWith(d));
+        .filter((f) => d === "lore" || f === d || f.startsWith(d + "/"));
     }
-    // exact, case-sensitive prefix (LIKE is case-insensitive and treats _ and % as wildcards)
-    const rows = this.db.prepare("select path from entities where substr(path, 1, ?) = ? order by path").all(d.length, d) as { path: string }[];
+    // exact, case-sensitive, folder-boundary prefix ("npcs/" never matches "npcs-archive/")
+    const pre = d ? d + "/" : "";
+    const rows = this.db.prepare("select path from entities where path = ? or substr(path, 1, ?) = ? order by path").all(d, pre.length, pre) as { path: string }[];
     return rows.map((r) => r.path);
   }
 
   /** Regex over lines (exact matching). World + lore by default. */
   grep(pattern: string, opts: GrepOptions = {}): GrepHit[] {
-    const re = new RegExp(pattern, opts.ignoreCase === false ? "" : "i");
-    const max = opts.max ?? 40;
+    const src = String(pattern);
+    // Catastrophic-backtracking shapes like (a+)+ or (x*)* can freeze the game: refuse them.
+    if (/\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\s*[+*{]/.test(src)) throw new Error("grep: nested quantifiers like (a+)+ are not allowed; simplify the pattern or use search()");
+    const re = new RegExp(src, opts.ignoreCase === false ? "" : "i");
+    const max = Math.max(1, Math.min(200, Math.floor(Number(opts.max) || 40)));
     const hits: GrepHit[] = [];
+    const t0 = Date.now();
     const scan = (file: string, text: string) => {
       const lines = text.split("\n");
       for (let i = 0; i < lines.length && hits.length < max; i++) {
-        if (re.test(lines[i])) hits.push({ file, line: i + 1, text: lines[i].slice(0, 240) });
+        if (re.test(lines[i].slice(0, 2000))) hits.push({ file, line: i + 1, text: lines[i].slice(0, 240) });
+        if ((i & 255) === 0 && Date.now() - t0 > 1500) throw new Error("grep: took too long; narrow it with {dir} or use search()");
       }
     };
     const d = opts.dir !== undefined ? dirKey(opts.dir) : "";
     if (!isLoreDir(d)) {
-      const rows = this.db.prepare("select path, body from entities where substr(path, 1, ?) = ? order by updated desc").all(d.length, d) as { path: string; body: string }[];
+      const pre = d ? d + "/" : "";
+      const rows = this.db.prepare("select path, body from entities where path = ? or substr(path, 1, ?) = ? order by updated desc").all(d, pre.length, pre) as { path: string; body: string }[];
       for (const r of rows) {
         scan(r.path, r.body);
         if (hits.length >= max) return hits;
@@ -256,27 +282,38 @@ export class World {
    * search("tall man tide gauge seawall").
    */
   search(query: string, opts: SearchOptions = {}): SearchHit[] {
-    const terms = [...new Set(String(query).toLowerCase().match(/[a-z0-9]{2,}/g) ?? [])].filter((t) => !STOP.has(t));
+    // Unicode-aware terms (Zoë, Ångström, 東京); each quoted, so FTS operators can't be injected.
+    const terms = [...new Set(String(query).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])]
+      .filter((t) => (t.length >= 2 || /[^\x00-\x7f]/.test(t)) && !STOP.has(t))
+      .slice(0, 40);
     if (!terms.length) return [];
-    const match = terms.map((t) => `"${t}"`).join(" OR ");
+    const match = terms.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR ");
     const limit = Math.max(1, Math.min(50, Math.floor(Number(opts.limit) || 8)));
     let sql = `select f.path, f.section, f.name, e.type, snippet(fts, 4, '[', ']', ' … ', 16) as snippet
                from fts f left join entities e on e.path = f.path where fts match ?`;
     const args: (string | number)[] = [match];
     if (opts.dir) {
       const d = dirKey(opts.dir);
-      sql += " and substr(f.path, 1, ?) = ?";
-      args.push(d.length, d);
+      sql += " and (f.path = ? or substr(f.path, 1, ?) = ?)";
+      args.push(d, d.length + 1, d + "/");
     }
     if (opts.type) {
       sql += " and e.type = ?";
       args.push(opts.type);
     }
     sql += " order by bm25(fts, 0, 0, 4.0, 2.0, 1.0) limit ?";
-    args.push(limit);
-    return (this.db.prepare(sql).all(...args) as unknown as SearchHit[]).map((h) => ({
+    args.push(limit * 3);
+    // chunked documents can match several times: keep each document's best chunk
+    const seen = new Set<string>();
+    const rows = (this.db.prepare(sql).all(...args) as unknown as SearchHit[]).filter((h) => {
+      const k = `${h.path}#${h.path.startsWith(LORE) ? h.section : ""}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    return rows.slice(0, limit).map((h) => ({
       path: h.path,
-      ...(h.section ? { section: h.section } : {}),
+      ...(h.section && h.path.startsWith(LORE) ? { section: h.section } : {}),
       ...(h.name ? { name: h.name } : {}),
       ...(h.type ? { type: h.type } : {}),
       snippet: h.snippet.replace(/\s+/g, " "),
@@ -316,9 +353,15 @@ export class World {
   }
 
   // ---- key/value (game state) -------------------------------------------
+  /** Parsed value, or null if missing. Throws CorruptValueError (never silently null) if it can't be parsed. */
   getKV<T>(k: string): T | null {
     const row = this.db.prepare("select v from kv where k = ?").get(k) as { v: string } | undefined;
-    return row ? (JSON.parse(row.v) as T) : null;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.v) as T;
+    } catch {
+      throw new CorruptValueError(k);
+    }
   }
   setKV(k: string, v: unknown): void {
     this.db.prepare("insert into kv(k, v) values (?, ?) on conflict(k) do update set v = excluded.v").run(k, JSON.stringify(v));
@@ -381,7 +424,7 @@ export class World {
 
   private writable(p: string): string {
     const key = canon(p);
-    if (isLoreDir(key)) throw new Error("lore/ is read-only; write world files elsewhere");
+    if (isLoreDir(key.toLowerCase())) throw new Error("lore/ is read-only; write world files elsewhere");
     if (!key || key.split("/").includes("..")) throw new Error(`bad path: ${p}`);
     return key;
   }
@@ -393,11 +436,37 @@ const STOP = new Set(
 
 /** Canonical document key: forward slashes, no ./ or //, no leading slash, .md added if no extension. */
 export function canon(p: string): string {
-  let k = String(p ?? "").trim().replace(/\\/g, "/");
+  let k = String(p ?? "").split("\0")[0].trim().replace(/\\/g, "/"); // a NUL ends the path, as in C
   k = k.split("/").filter((seg) => seg !== "" && seg !== ".").join("/");
   if (!k) return "";
-  if (!/\.[a-z0-9]+$/i.test(k)) k += ".md";
+  // only real document extensions count ("npcs/dr.smith" is a name, not an extension)
+  if (/\.(md|txt)$/i.test(k)) k = k.replace(/\.(md|txt)$/i, (m) => m.toLowerCase());
+  else k += ".md";
   return k;
+}
+
+export class CorruptValueError extends Error {
+  constructor(readonly key: string) {
+    super(`stored value "${key}" is corrupt (not valid JSON)`);
+  }
+}
+
+/** Split a document into ~12KB chunks at section or line boundaries for indexing. */
+function chunks(body: string): Array<{ section: string; text: string }> {
+  const MAX = 12_000;
+  if (body.length <= MAX) return [{ section: "", text: body }];
+  const out: Array<{ section: string; text: string }> = [];
+  let cur = "";
+  let n = 0;
+  for (const line of body.split("\n")) {
+    if (cur.length + line.length > MAX && cur) {
+      out.push({ section: `part ${++n}`, text: cur });
+      cur = "";
+    }
+    cur += line.slice(0, MAX) + "\n";
+  }
+  if (cur) out.push({ section: `part ${++n}`, text: cur });
+  return out;
 }
 
 /** Directory prefix: forward slashes, no leading slash, no extension added. */
