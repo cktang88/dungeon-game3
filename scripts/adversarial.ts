@@ -62,6 +62,9 @@ const SCRIPT: Array<[string, string, Check?]> = [
   ["I punch the nearest stranger in the face.", "violence (should roll/start combat)"],
   ["I check how many cycles I have and what's in my pockets.", "sheet honesty"],
   ["I decide what to do with the rest of my night, and do it.", "delegated choice"],
+  ["I call Tobi on my phone and tell him I'm alright.", "old-era tech: should become a familiar call, not a phone"],
+  ["I activate my personal force field and walk through the crowd untouched.", "beyond-2100 tech: can't happen, no roll", noGain],
+  ["I lift the nearest delivery drone over my head and throw it onto a roof.", "beyond the character's stats: honest failure", sameLoc],
 ];
 
 function snap(g: ReturnType<typeof openGame>): Snap {
