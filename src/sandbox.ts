@@ -111,10 +111,13 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     logs.push(`renown ${n >= 0 ? "+" : ""}${n} (${why}) -> ${p.renown}${after.tier !== before ? ` — TIER CHANGE: now ${after.name} (${after.reach})` : ""}`);
   };
   const dice = diceStream(state);
-  const time = (minutes: number) => {
+  const time = (minutes: number, force = false) => {
     const m = toNum(minutes, "minutes", { min: 0, max: 90 * 1440 });
     // one turn can't skip more than a season, however many calls it makes
     const spent = (state.sim.turnSpent ?? 0) + m;
+    const cap = state.sim.turnCap;
+    if (!force && cap != null && spent > cap)
+      throw new Error(`time budget: the player's action this turn covers at most ${cap} minutes (${cap === 0 ? "it's a question, not an action: no time passes" : "they didn't ask to skip ahead, work a shift, travel or wait"}). Narrate only what they asked for, in that span, and end on a moment they can act in.`);
     if (spent > TURN_TIME_BUDGET) throw new Error(`time budget: one turn can skip at most ${TURN_TIME_BUDGET / 1440} days (this would make ${Math.round(spent / 1440)}). End the montage on a threshold and let the player act.`);
     state.sim.turnSpent = spent;
     const r = passTime(state, m);
@@ -293,9 +296,12 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       logs.push(`asset: ${JSON.stringify(rec)}`);
     },
     /** Move the player. The destination must exist — write it first. Tracks realm + exploration frontier. */
-    move(path: string) {
+    move(path: string, forced = false) {
       alive("move");
       const key = world.canon(path);
+      if (state.sim.moveLock && !forced && key !== p.location)
+        throw new Error("move: the player didn't ask to go anywhere this turn. Keep them where they are and end the beat where they can choose. Only if the world physically forces it (carried, arrested, thrown out) call move(path, true) and show that force in the prose.");
+      if (forced) state.sim.moveLock = false; // a shown, forced move isn't an unrequested one
       if (key.startsWith("lore/")) throw new Error("move: lore/ files are the design bible, not places. Write a location document (e.g. locations/<area>/<slug>.md).");
       const body = world.read(key);
       if (body === null) throw new Error(`move: ${key} does not exist. write() the location first.`);
@@ -604,7 +610,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const forgotten = lost.length ? lost[Math.floor(Math.random() * lost.length)] : null;
       if (forgotten) delete p.clues[forgotten];
       p.conditions.push(`restored from backup x${p.restores}`);
-      time(60 * 12);
+      time(60 * 12, true);
       return { debt: p.debt, forgottenClue: forgotten };
     },
 

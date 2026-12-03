@@ -24,7 +24,7 @@ import type { World } from "./world.js";
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { FLAG_AT, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, commandText, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, commandText, turnTimeCap, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -275,8 +275,10 @@ export class DungeonMaster {
     const askOnly = /\?\s*$/.test(playerInput) && notes.some((n) => /^(MEMORY PROBE|SHEET QUESTION)/.test(n));
     const startLoc = this.state.player.location;
     const asksToMove = /\b(go|goes|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the|teleport|fly)\b/i.test(playerInput);
+    this.state.sim.turnCap = creating ? undefined : (turnTimeCap(playerInput, notes, { command: !!command, ooc, askOnly, system: !!opts.system }) ?? undefined);
     this.turnInfo.delegated = notes.some((n) => n.startsWith("DELEGATED")) || (verdict?.delegates ?? 0) >= 0.7;
     this.lastOoc = ooc;
+    this.state.sim.moveLock = !command && !this.turnInfo.delegated && !asksToMove && !opts.system && !creating;
     const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
       {
@@ -397,11 +399,14 @@ export class DungeonMaster {
     const finalText = narration.trim();
     this.state.turn += 1;
     if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
+    const locked = this.state.sim.moveLock === true;
+    this.state.sim.moveLock = undefined;
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     this.lastElapsed = elapsed;
     if (!ooc && !askOnly) afterTurn(this.state, elapsed); // talking to the game, or asking what you know, isn't time passing in the world
-    if (!command && !this.turnInfo.delegated && !asksToMove && this.state.player.location !== startLoc && !opts.system && !creating) {
+    if (locked && this.state.player.location !== startLoc) {
+      // backstop: move() refuses unrequested moves, but code can still assign player.location directly
       this.state.sim.correction = [this.state.sim.correction, `Last turn moved the player from ${startLoc} to ${this.state.player.location} although they didn't ask to go anywhere. Don't move them unasked; if it already happened in the prose, let them notice where they are and choose.`].filter(Boolean).join(" ").slice(0, 1200);
     }
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.

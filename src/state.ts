@@ -207,6 +207,10 @@ export interface Sim {
   locSince?: number;
   /** In-game minutes skipped so far this turn (reset each turn). */
   turnSpent?: number;
+  /** Most minutes this turn's action may cover (from what the player asked for); unset = TURN_TIME_BUDGET. */
+  turnCap?: number;
+  /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
+  moveLock?: boolean;
   /** This turn's dice stream (seed + position); see diceStream(). */
   dice?: { seed: number; n: number };
 }
@@ -606,6 +610,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
+  if (typeof s.moveLock !== "boolean") delete s.moveLock;
+  if (s.turnCap != null) s.turnCap = Math.max(0, fin(s.turnCap, 0));
   s.dice = isObj(s.dice) ? { seed: Math.round(fin(s.dice.seed, 1)) >>> 0, n: Math.max(0, Math.round(fin(s.dice.n, 0))) } : undefined;
   if (!s.dice) delete s.dice;
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];

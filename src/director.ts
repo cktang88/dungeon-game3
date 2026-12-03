@@ -216,6 +216,7 @@ export function voiceLint(narration: string): string[] {
   if (past >= 2 && past > present) out.push("slipped into past tense (always present tense)");
   if (/\b(phones?|smartphones?|vids?|texting|texted|e-?mails?|selfies?|the internet|websites?|apps? store|hackers?|cyberspace|jack(ed|ing)? in|chrome implants?|neon)\b/i.test(prose)) out.push("anachronism (phones, vids, email, the internet, neon...): 2100 has familiars, lenses, messages, the Manifold");
   if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills|cycles? (slide|slid|clink|clinked|face up)|the notes back)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
+  if (/\b(flooded|flooding|drowning|drowned (square|street|market|city)|rivers?|harbou?rs?|tides?|tidal|fishing boats?|fishmongers?|the sea\b|wet (floor|tiles|light|pavement|street|stone|root)s?|rain-(slick|soaked))\b/i.test(prose.replace(/[^.!?]*\b(2061|the flood)\b[^.!?]*/gi, " "))) out.push("water texture in the present day (flooded/drowning/river/harbour/tide/fishing/wet floors): the city is dry now; the 2061 flood is history only");
   return out;
 }
 const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
