@@ -263,3 +263,27 @@ test("WHERE pins the place's address and exits", () => {
   assert.match(w, /Auntie Wen's Kitchen \(locations\/saltgrave\/auntie-wen-kitchen\.md\), on Kettle Street, across the street from the Bright Bowl \(fixed: never move it\)/);
   assert.match(w, /Exits: Kettle Street\./);
 });
+
+test("gate: no 'descriptor, descriptor' echo in either order, however the stream is chunked", () => {
+  const people = [
+    { id: "npcs/odette-pell.md", name: "Odette Pell", descriptor: "the night carer", known: false, met: false, knowsPlayer: false, location: "x" },
+    { id: "npcs/dov.md", name: "Dov Arkin", descriptor: "the cook", known: false, met: false, knowsPlayer: false, location: "x" },
+  ] as unknown as Person[];
+  const cases: Array<[string, string]> = [
+    ["The first person you spoke to was Odette Pell, the night carer, in Recovery Room 4.", "The first person you spoke to was the night carer in Recovery Room 4."],
+    ["It was Odette, the night carer. She told you.", "It was the night carer. She told you."],
+    ["You met the night carer, Odette Pell, by the door.", "You met the night carer by the door."],
+    ["Odette Pell — the night carer — told you.", "The night carer told you."],
+    ["The cook, Dov, slides a board over. Dov Arkin, the cook, nods.", "The cook slides a board over. The cook nods."],
+    ["The night carer smiles. The cook laughs. The night carer leaves.", "The night carer smiles. The cook laughs. The night carer leaves."],
+  ];
+  for (const [input, want] of cases)
+    for (const size of [1, 2, 3, 5, 7, 11, 1000]) {
+      let out = "";
+      const g = new NameGate(people, (s) => (out += s));
+      g.beginStep();
+      for (let i = 0; i < input.length; i += size) g.push(input.slice(i, i + size));
+      g.flush();
+      assert.equal(out, want, `chunk ${size}: ${input}`);
+    }
+});

@@ -163,6 +163,7 @@ export class NameGate {
   private buf = "";
   private inQuote = false;
   private tail = ""; // last emitted characters, for sentence-start capitals
+  private pend = ""; // output held back because it could still become "descriptor, descriptor"
   private hidden: Array<{ p: Person; re: RegExp; forms: string[] }>;
   learned = new Set<string>();
   private snap = new Set<string>();
@@ -199,6 +200,7 @@ export class NameGate {
     this.inQuote = false;
     this.buf = "";
     this.tail = "";
+    this.pend = "";
   }
 
   push(delta: string): void {
@@ -244,17 +246,40 @@ export class NameGate {
   }
 
   flush(): void {
-    if (!this.buf) return;
     const rest = this.buf;
     this.buf = "";
-    this.out(this.active ? this.process(rest) : rest);
-    if (!this.active) this.trackQuotes(rest);
+    if (rest) {
+      this.out(this.active ? this.process(rest) : rest);
+      if (!this.active) this.trackQuotes(rest);
+    }
+    const p = dedupeEcho(this.pend, this.descriptors());
+    this.pend = "";
+    if (p) this.emit(p);
   }
 
+  private descriptors(): string[] {
+    return [...new Set(this.hidden.map((h) => (h.p.descriptor || "the stranger").toLowerCase()))];
+  }
+
+  /**
+   * Everything the reader sees passes through here. A replaced name can sit next
+   * to the model's own descriptor in either order ("Odette, the night carer" /
+   * "the night carer, Odette"), so the echo is collapsed on the output stream,
+   * holding back only a tail that could still turn into one.
+   */
   private out(s: string): void {
     if (!s) return;
     this.tail = (this.tail + s).slice(-8);
-    this.emit(s);
+    const ds = this.descriptors();
+    this.pend = dedupeEcho(this.pend + s, ds);
+    const hold = echoHold(this.pend, ds);
+    if (hold > 0) {
+      this.emit(this.pend.slice(0, hold));
+      this.pend = this.pend.slice(hold);
+    } else if (hold < 0) {
+      this.emit(this.pend);
+      this.pend = "";
+    }
   }
 
   private trackQuotes(s: string): void {
@@ -322,12 +347,42 @@ export class NameGate {
         const d = h.p.descriptor || "the stranger";
         return start ? d.charAt(0).toUpperCase() + d.slice(1) : d;
       });
-      // "Odette, the night carer, ..." became "the night carer, the night carer, ...": drop the echo
-      const d = esc(h.p.descriptor || "the stranger");
-      text = text.replace(new RegExp(`(${d}),\\s*${d},`, "gi"), "$1").replace(new RegExp(`(${d})(,\\s*|\\s+\\(|\\s+—\\s+)${d}\\)?`, "gi"), "$1");
     }
     return text;
   }
+}
+
+const SEP = String.raw`\s*[,(—–-]\s*|\s+`;
+/** "the night carer, the night carer, in" -> "the night carer in"; "the night carer — the night carer — told" -> "the night carer told". */
+export function dedupeEcho(text: string, descriptors: string[]): string {
+  let t = text;
+  for (const d0 of descriptors) {
+    const d = esc(d0);
+    t = t
+      .replace(new RegExp(`(${d})\\s*([,(—–])\\s*${d}\\s*(?:\\2|\\))`, "gi"), "$1") // both separators: drop the whole echo
+      .replace(new RegExp(`(${d})(?:${SEP})${d}(?![\\p{L}])`, "giu"), "$1");
+  }
+  return t;
+}
+
+/**
+ * How much of `text` is safe to show now: -1 = all of it; otherwise the index
+ * where a descriptor starts that might still be echoed ("the night carer, " with
+ * "the night carer" or its separator possibly still to come).
+ */
+function echoHold(text: string, descriptors: string[]): number {
+  const low = text.toLowerCase();
+  let hold = -1;
+  for (const d of descriptors) {
+    const at = low.lastIndexOf(d);
+    if (at < 0) continue;
+    const after = low.slice(at + d.length);
+    const m = /^(\s*[,(—–-]?\s*)/.exec(after)!;
+    const restAfterSep = after.slice(m[0].length);
+    const echoing = restAfterSep === "" || d.startsWith(restAfterSep) || new RegExp(`^${esc(d)}\\s*[,)—–]?\\s*$`).test(restAfterSep);
+    if (echoing && (hold < 0 || at < hold)) hold = at;
+  }
+  return hold;
 }
 
 /** One-shot version of the gate (tests, and narration that never streamed). */
