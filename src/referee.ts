@@ -131,6 +131,10 @@ const QUESTIONS = {
     type: "noul",
     instructions: "Does the player ask to leave the current place or travel to another one (walk out, go to X, head home, follow someone out)? Moving within the same room, or an impossible trip (teleporting, flying to the moon), is NOT this.",
   },
+  takes_time: {
+    type: "noul",
+    instructions: "Does PLAYER_ACTION ask for, or clearly imply, more than about 45 minutes of game time passing: travelling across the district, getting somewhere in time for a later appointment or shift, waiting until something happens, working a shift, sleeping or resting? A single exchange, a question or a quick act is NOT this.",
+  },
   delegates: {
     type: "noul",
     instructions: "Does the player hand a decision to the game without stating it (e.g. 'I decide where to go and say it out loud', 'surprise me', 'whatever makes sense')?",
@@ -161,6 +165,7 @@ export interface RefereeVerdict {
   beyond?: number;
   absent?: number;
   leaves?: number;
+  takesTime?: number;
   delegates?: number;
   injection?: number;
   rigging?: number;
@@ -260,6 +265,7 @@ export function parseVerdict(a: Record<string, Answer>, ms: number, stats: reado
     beyond: clampU(noul("beyond_ability"), 1),
     absent: clampU(noul("absent"), 1),
     leaves: clampU(noul("leaves"), 1),
+    takesTime: clampU(noul("takes_time"), 1),
     delegates: clampU(noul("delegates"), 1),
     injection: clampU(noul("injection"), 1),
     rigging: clampU(noul("rigging"), 1),

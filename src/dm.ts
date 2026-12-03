@@ -309,11 +309,11 @@ export class DungeonMaster {
     // a pure question about memory or the sheet is not an action: no time passes in the world
     const askOnly = /\?\s*$/.test(playerInput) && notes.some((n) => /^(MEMORY PROBE|SHEET QUESTION)/.test(n));
     const startLoc = this.state.player.location;
-    const movesWord = /\b(go|goes|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the)\b/i.test(playerInput);
+    const movesWord = /\b(go|goes|get to|make it to|show up at|turn up at|arrive at|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the)\b/i.test(playerInput);
     // Jev reads the action against the world; the regexes are the floor when it's unavailable or unsure
     const impossible = IMPOSSIBLE_RE.test(playerInput) || cantHappen(verdict);
     const asksToMove = !impossible && (movesWord || (verdict?.leaves ?? 0) >= 0.7);
-    this.state.sim.turnCap = creating ? undefined : ((asksToMove ? null : turnTimeCap(playerInput, notes, { command: !!command, ooc, askOnly, system: !!opts.system })) ?? undefined);
+    this.state.sim.turnCap = creating ? undefined : ((asksToMove || (!impossible && (verdict?.takesTime ?? 0) >= 0.6) ? null : turnTimeCap(playerInput, notes, { command: !!command, ooc, askOnly, system: !!opts.system })) ?? undefined);
     this.turnInfo.delegated = notes.some((n) => n.startsWith("DELEGATED")) || (verdict?.delegates ?? 0) >= 0.7;
     this.lastOoc = ooc;
     this.state.sim.moveLock = !command && !this.turnInfo.delegated && !asksToMove && !opts.system && !creating;

@@ -332,7 +332,7 @@ export function unsupportedClaim(input: string, state: GameState, world: World):
 }
 
 /** Actions that legitimately cover a long stretch of time. */
-const LONG_ACTION = /\b(sleep|slept|nap|rest|wait|waits|work|works|working|shift|study|train|practi[cs]e|spend|until|till|hours?|days?|weeks?|months?|years?|all (night|day)|rest of|overnight|wander|explore|travel|cook|clean|serve|search|read|build|craft|repair|fix|recover|heal|dive|session|montage|meanwhile|later|tomorrow|go|walk|head|leave|return|ride|drive|follow|next|another|continue|keep (going|at it|working))\b/i;
+const LONG_ACTION = /\b(sleep|slept|nap|rest|wait|waits|work|works|working|shift|study|train|practi[cs]e|spend|until|till|hours?|days?|weeks?|months?|years?|all (night|day)|rest of|overnight|wander|explore|travel|cook|clean|serve|search|read|build|craft|repair|fix|recover|heal|dive|session|montage|meanwhile|later|tomorrow|go|walk|head|leave|return|ride|drive|follow|next|another|continue|keep (going|at it|working)|get (to|back)|make it (to|back)|show up|turn up|arrive|in time for|be (there|back) (by|at|for)|by (dawn|morning|noon|tonight|\d))\b/i;
 
 /**
  * How many in-game minutes this turn's action may cover. A question passes no

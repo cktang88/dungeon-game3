@@ -1128,3 +1128,10 @@ test("third-person slips about the player are linted; NPC names and the player's
   assert.deepEqual(voiceLint('"Ines, sit down," Wen says. You sit.', "Ines Vale").filter((l) => /third/.test(l)), []);
   assert.deepEqual(voiceLint("Odette lifts her hands.", "Ines Vale").filter((l) => /third/.test(l)), []);
 });
+
+test("getting somewhere in time for a later appointment may run long (no 45-minute refusal loop)", () => {
+  const o = { command: false, ooc: false, askOnly: false, system: false };
+  for (const s of ["I get to Wen's in time for the trial and do exactly what Dov tells me.", "I make it to the yard by dawn.", "I show up at the clinic for my appointment.", "I turn up at the stall in time for my shift."])
+    assert.equal(turnTimeCap(s, [], o), null, s);
+  assert.equal(turnTimeCap("I ask Wen how I did.", [], o), 45);
+});
