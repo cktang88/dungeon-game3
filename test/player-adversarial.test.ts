@@ -1053,3 +1053,34 @@ test("possibility thresholds match the live calibration: impossible and beyond a
   assert.match(verdictHint(v(0.95, 0.67)), /IMPOSSIBLE/);
   for (const [i, b] of [[0.11, 0.15], [0.06, 0.17], [0.11, 0.13]]) assert.doesNotMatch(verdictHint(v(i, b)), /IMPOSSIBLE|BEYOND/, "vault, lift the pot, climb out the window stay possible");
 });
+
+// ---- technology eras: 2100 only; 2026 antiques read as their 2100 equivalent; beyond-2100 can't happen ----
+
+test("era notes: old tech is translated, future tech can't happen, 2100 tech passes", () => {
+  const g = setup();
+  const notes = (t: string) => actionNotes(t, g.state).join("\n");
+  for (const t of ["I call Tobi on my phone.", "I pay Wen in cash.", "I email the Registry.", "I google the clinic on my laptop.", "I hail a taxi to Wickham Stack.", "I plug a USB stick into the kiosk."]) assert.match(notes(t), /OLD-ERA TECH[^\n]*familiar/, t);
+  for (const t of ["I raise a force field.", "I pull out my laser pistol.", "I strap on my jetpack.", "I read her mind."]) assert.match(notes(t), /BEYOND 2100/, t);
+  assert.match(notes("I teleport to the moon."), /IMPOSSIBLE IN 2100/);
+  assert.doesNotMatch(notes("I teleport to the moon."), /BEYOND 2100/, "one can't-happen note, not two");
+  for (const t of ["I ask my familiar to message Tobi.", "I fab a bowl at the kiosk.", "I sign with my sig seal.", "I cash in the favour Wen owes me.", "I check her rep with my lenses."]) assert.doesNotMatch(notes(t), /OLD-ERA|BEYOND 2100/, t);
+  assert.match(SYSTEM_PROMPT, /# Technology: three tiers[\s\S]*EXISTS IN 2100:[\s\S]*OLD ERA[\s\S]*BEYOND 2100/);
+});
+
+test("Jev's era call: beyond-2100 can't happen (no roll, stay put); old-era gets the translation hint; calibrated confidences", async () => {
+  const era = (choice: string, confidence: number) => ({ type: "choice", choice, confidence }) as any;
+  const beyond = parseVerdict({ stat: { type: "choice", choice: "reflex" }, risk: { type: "score", score: 3 }, needs_roll: N(0.9), era: era("beyond_2100", 0.77) } as any, 1);
+  assert.equal(beyond.suggestedDc, null);
+  assert.match(verdictHint(beyond), /BEYOND 2100/);
+  assert.match(verdictHint(parseVerdict({ era: era("old_era", 0.85) } as any, 1)), /OLD-ERA TECH/);
+  assert.doesNotMatch(verdictHint(parseVerdict({ era: era("old_era", 0.49) } as any, 1)), /OLD-ERA/, "unsure: no claim (the word list still catches 'taxi')");
+  assert.doesNotMatch(verdictHint(parseVerdict({ era: era("fits_2100", 1) } as any, 1)), /OLD-ERA|BEYOND/);
+  const g = setup();
+  g.state.player.location = "locations/saltgrave/auntie-wen-kitchen.md";
+  const f = fakeClient();
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => ({ ms: 1, era: "beyond_2100", eraConf: 0.9 }) as RefereeVerdict, null, false);
+  await dm.turn("I blink across the room using my phase-step implant and out into the street.", hooks);
+  const p = userText(f.requests.at(-1)!);
+  assert.match(p, /BEYOND 2100/);
+  assert.match(p, /STAY PUT/, "a beyond-2100 trip isn't a move");
+});

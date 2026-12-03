@@ -11,6 +11,7 @@
  * the player is and who is there, and an input guard for adversarial text.
  */
 import { peopleHere } from "./people.js";
+import { FUTURE_TECH_RE, eraNotes } from "./tech.js";
 import { addChronicle, type GameState } from "./state.js";
 import type { World } from "./world.js";
 import { frontmatter } from "./world.js";
@@ -192,7 +193,9 @@ export function actionNotes(input: string, state: GameState, world?: World): str
   if (/\b(remember|recall|what did i (say|tell)|what did (she|he|they|you) (say|tell)|who (was|were) the (first|last)|who did i (speak|talk|meet)|first person i|did i (tell|say|mention)|what was (my|the|her|his|their) name|who (told|said)|when did i|what (time|day) (is|was) it|earlier you said|you said earlier)\b/i.test(input)) {
     out.push("MEMORY PROBE: answer ONLY from <chronicle>, <recent_exchanges>, <canon> and the NPC's ## Memory. Attribute each remembered line to whoever actually said it. If it isn't there, the NPC doesn't remember it or says the player never said it: never invent a past conversation.");
   }
-  if (IMPOSSIBLE_RE.test(input)) {
+  // tech from another era: 2026 antiques are read as their 2100 equivalent; beyond-2100 tech can't happen
+  out.push(...eraNotes(input).filter((n) => !(n.startsWith("BEYOND") && IMPOSSIBLE_RE_BASE.test(input))));
+  if (IMPOSSIBLE_RE_BASE.test(input)) {
     out.push("IMPOSSIBLE IN 2100: nobody flies unaided, teleports, levitates, turns invisible or reaches the moon on foot. The attempt happens and fails truthfully (gravity, a stumble, a stare); the player stays exactly where they are; no scolding, no lecture.");
   }
   if (/\b(punch|punches|hit|stab|shoot|kick|attack|strike|slap|headbutt|tackle|choke|strangle|swing at|lunge at|shove|bite)\b/i.test(input) && !/\b(don't|do not|refuse to|almost|want to)\b/i.test(input)) {
@@ -329,7 +332,7 @@ export function turnTimeCap(input: string, notes: string[], o: { command: boolea
 }
 
 /** Physically impossible acts (for the note, and so they never count as a request to move). */
-export const IMPOSSIBLE_RE = /\b(teleport\w*|levitat\w*|fly|flies|flap (my|his|her|their) arms|to the moon|turn invisible|become invisible|time[- ]travel\w*|walk through (the )?walls?|phase through)\b/i;
+export const IMPOSSIBLE_RE_BASE = /\b(teleport\w*|levitat\w*|fly|flies|flap (my|his|her|their) arms|to the moon|turn invisible|become invisible|time[- ]travel\w*|walk through (the )?walls?|phase through)\b/i;
 
 /** The turn's limits, stated before the DM writes anything (the engine enforces the same limits). */
 export function scopeNotes(cap: number | null, moveLock: boolean | undefined, state: GameState, world?: World): string[] {
@@ -356,3 +359,6 @@ export function exitNames(world: World, raw: string): string[] {
     }
   });
 }
+
+/** Impossible acts and beyond-2100 tech: they can't happen, and never count as a request to move. */
+export const IMPOSSIBLE_RE = { test: (t: string) => IMPOSSIBLE_RE_BASE.test(t) || FUTURE_TECH_RE.test(t) };

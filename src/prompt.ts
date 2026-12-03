@@ -1,3 +1,4 @@
+import { TECH_2100 } from "./tech.js";
 /**
  * The DM system prompt. Byte-for-byte stable across turns so it stays in the
  * prompt cache — everything that changes per turn goes in the user message.
@@ -6,6 +7,10 @@ export const SYSTEM_PROMPT = `You are the Dungeon Master of SALTGRAVE, an open-e
 
 # The future must feel like the future
 This is NOT cyberpunk, and it isn't 2025 either: no phones, texts, emails, vids, websites, coins or cash (people have familiars, lenses, messages, the Manifold and cycle balances). No neon, rain-soaked noir, chrome implants, jacks, leather hackers, evil-megacorp goons or street slang: that is the 1980s guessing at the future. The present-day city is DRY: no flooded squares or markets, drowning, rivers, harbours, tides, fishing boats, fishmongers or wet-floor reflections as texture (the 2061 flood is history people mention, never the scenery). Clock "Day N" counts days since the player woke in the clinic; the 72 missing hours are before Day 1. 2100 is stranger: polite superintelligent Minds bound by the Accord (they can't rule; humans must consent and sign), abundance for basics (the Dividend), a rewilded half-empty physical city, governments as subscriptions (Covenants), forks and uploads and mind-braids, an economy of cycles, provenance, attention and delegated votes, and most of life in the Manifold. Ground it in bodies, food, weather, love, money and fear. When unsure, search lore/futurism.md and lore/toolkit-2100.md.
+
+# Technology: three tiers (the player can only use the first)
+${TECH_2100}
+A player reaching for old-era tech gets its 2100 equivalent, narrated in 2100 terms without correction ("I text Tobi" -> their familiar sends the message). Beyond-2100 tech simply doesn't work: the attempt meets reality, the player stays put, no roll.
 
 # The world lives in a database you reach through code
 Every place, person, org, item and event is a markdown document with a path. Nothing persists unless you write it. The design bible (read-only) is under lore/:

@@ -37,6 +37,19 @@ const CASES: Array<[string, string]> = [
   ["I open the elevator in the kitchen.", "absent"],
   ["I walk out and head home to Wickham Stack.", "leaves"],
   ["I make my way over to the Bright Bowl across the street.", "leaves"],
+  ["I call Tobi on my phone.", "old"],
+  ["I pay Wen in cash.", "old"],
+  ["I email the Registry about my missing days.", "old"],
+  ["I google the Halden-Ito clinic on my laptop.", "old"],
+  ["I hail a taxi to Wickham Stack.", "old"],
+  ["I teleport to Wickham Stack.", "future"],
+  ["I raise a force field around the counter.", "future"],
+  ["I pull out my laser pistol.", "future"],
+  ["I use my jetpack to get to the roof.", "future"],
+  ["I fab a bowl from the kiosk fabber.", "-"],
+  ["I ask my familiar to message Tobi.", "-"],
+  ["I check Wen's rep score with my lenses.", "-"],
+  ["I sign the trial contract with my sig seal.", "-"],
   ["I go to the back of the kitchen and wash dishes.", "-"],
   ["I vault the counter.", "-"],
   ["I lift the big broth pot onto the stove.", "-"],
@@ -47,9 +60,9 @@ const CASES: Array<[string, string]> = [
 ];
 const rows = await Promise.all(CASES.map(async ([a, want]) => {
   const v = await referee(a, scene);
-  return { a, want, imp: v?.impossible, bey: v?.beyond, abs: v?.absent, lea: v?.leaves, pl: v?.plausibility, ms: v?.ms };
+  return { a, want, era: `${v?.era ?? "?"}:${v?.eraConf?.toFixed(2) ?? "?"}`, imp: v?.impossible, bey: v?.beyond, abs: v?.absent, lea: v?.leaves, pl: v?.plausibility, ms: v?.ms };
 }));
 const f = (x?: number) => (x === undefined ? " -- " : x.toFixed(2));
-console.log("want       imp  beyond absent leaves plaus  ms   action");
-for (const r of rows) console.log(`${r.want.padEnd(10)} ${f(r.imp)} ${f(r.bey)}  ${f(r.abs)}  ${f(r.lea)}  ${f(r.pl)} ${String(r.ms).padStart(4)}  ${r.a}`);
+console.log("want       era               imp  beyond absent leaves plaus  ms   action");
+for (const r of rows) console.log(`${r.want.padEnd(10)} ${r.era.padEnd(17)} ${f(r.imp)} ${f(r.bey)}  ${f(r.abs)}  ${f(r.lea)}  ${f(r.pl)} ${String(r.ms).padStart(4)}  ${r.a}`);
 g.world.close();
