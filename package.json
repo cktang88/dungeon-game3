@@ -9,6 +9,7 @@
     "test": "tsx --test test/*.test.ts",
     "test:e2e": "tsx scripts/e2e.ts",
     "review:lifepaths": "tsx scripts/lifepaths.ts",
+    "review:adversarial": "tsx scripts/adversarial.ts",
     "web": "tsx src/server.ts",
     "web:mock": "DM_MOCK=1 tsx src/server.ts",
     "start:mock": "DM_MOCK=1 tsx src/server.ts"
