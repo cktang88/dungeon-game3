@@ -374,7 +374,7 @@ test("agenda: promises come due in the brief; waiting jumps to them; done() clea
   const g = setup();
   const r = await run(g, "return agenda('Mags runs the nine o\\'clock rush with you', 9 * 60)");
   assert.equal(r.ok, true, r.output);
-  assert.match(directorBrief(g.state), /AGENDA COMING UP[\s\S]*in 9h: Mags/);
+  assert.match(directorBrief(g.state), /AGENDA COMING UP[\s\S]*at Day \d+, \d\d:\d\d \(in 9h\): Mags/);
   await run(g, "advance(9 * 60)");
   assert.match(directorBrief(g.state), /AGENDA DUE NOW[\s\S]*Mags/);
   await run(g, "done('ag1')");
@@ -430,4 +430,23 @@ test("director pushes are capped and never contradict TURN SCOPE / STAY PUT", as
   s.failStreak = 0;
   b = directorBrief(g.state);
   assert.match(b, /END IT THIS TURN/);
+});
+
+test("agenda takes a clock time (no minute arithmetic by the model) and echoes what it booked", async () => {
+  const { dueAt } = await import("../src/sandbox.js");
+  const at = { day: 2, minute: 50 }; // Day 2, 00:50
+  assert.equal(dueAt("05:00", at), 2 * 1440 + 300, "next time the clock reads 05:00 (later tonight)");
+  assert.equal(dueAt("17:00", at), 2 * 1440 + 1020);
+  assert.equal(dueAt("5pm", at), 2 * 1440 + 1020);
+  assert.equal(dueAt("tomorrow 05:00", at), 3 * 1440 + 300);
+  assert.equal(dueAt("Day 4 09:30", at), 4 * 1440 + 570);
+  assert.equal(dueAt("00:30", at), 3 * 1440 + 30, "a time already past today means tomorrow");
+  assert.equal(dueAt(90, at), 2 * 1440 + 140);
+  assert.equal(dueAt("2h", at), 2 * 1440 + 170);
+  assert.throws(() => dueAt("whenever", at), /can't read/);
+  const g = setup();
+  g.state.clock = { day: 2, minute: 50 } as any;
+  const r = await run(g, "return agenda('Trial shift at Wen\\'s', 'Day 2 05:00')");
+  assert.equal(r.ok, true, r.output);
+  assert.match(r.output, /at Day 2, 05:00 \(in 250m; now Day 2, 00:50\)/);
 });

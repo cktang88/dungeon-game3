@@ -362,13 +362,14 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
      * Promise something for later: an NPC's decision, a payment, a meeting.
      * The Director reminds you when it's due (and when the player waits, jump to it).
      */
-    agenda(text: string, inMinutes: number) {
-      if (!text) throw new Error("agenda(text, inMinutes) needs a description");
-      const mins = toNum(inMinutes, "inMinutes", { min: 0, max: 365 * 1440, int: true });
+    agenda(text: string, when: number | string) {
+      if (!text) throw new Error('agenda(text, when) needs a description, e.g. agenda("Wen\'s trial shift", "Day 2 05:00")');
+      const now = state.clock.day * 1440 + state.clock.minute;
+      const due = dueAt(when, state.clock);
       sim.agenda = sim.agenda ?? [];
       const id = `ag${(sim.agenda.reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0) + 1)}`;
-      sim.agenda.push({ id, text: String(text).slice(0, 300), due: state.clock.day * 1440 + state.clock.minute + mins });
-      logs.push(`agenda ${id} in ${mins}m: ${text}`);
+      sim.agenda.push({ id, text: String(text).slice(0, 300), due });
+      logs.push(`agenda ${id} at ${clockString({ day: Math.floor(due / 1440), minute: due % 1440 })} (in ${due - now}m; now ${clockString(state.clock)}): ${text}`);
       return id;
     },
     /** An agenda item happened (or was cancelled). */
@@ -694,6 +695,42 @@ function needsAsync(code: string): boolean {
  * AND every world document it wrote are rolled back, so a "fix and retry"
  * never applies anything twice.
  */
+/**
+ * When an agenda item falls due, from what the DM can state without arithmetic:
+ * minutes from now (90 or "+90" or "2h"), a clock time ("17:00" = the next time
+ * the clock reads it), "tomorrow 05:00" (that time on the next day), or an absolute
+ * "Day 3 05:00". The booked time is echoed back so a wrong reading is visible.
+ */
+export function dueAt(when: number | string, clock: { day: number; minute: number }): number {
+  const now = clock.day * 1440 + clock.minute;
+  if (typeof when === "number") {
+    if (!Number.isFinite(when) || when < 0 || when > 365 * 1440) throw new Error("agenda: minutes must be 0..525600");
+    return now + Math.round(when);
+  }
+  const t = String(when ?? "").trim().toLowerCase();
+  let m: RegExpExecArray | null;
+  if ((m = /^\+?\s*(\d+(?:\.\d+)?)\s*(m|min|mins|minutes|h|hr|hrs|hours|d|days?)?$/.exec(t))) {
+    const n = Number(m[1]);
+    const unit = m[2]?.[0] ?? "m";
+    return now + Math.round(n * (unit === "h" ? 60 : unit === "d" ? 1440 : 1));
+  }
+  const hm = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$/.exec(t);
+  if (hm) {
+    let h = Number(hm[1]) % 24;
+    const mm = Number(hm[2] ?? 0);
+    if (hm[3] === "pm" && h < 12) h += 12;
+    if (hm[3] === "am" && h === 12) h = 0;
+    const mod = h * 60 + mm;
+    const day = /day\s*(\d+)/.exec(t);
+    if (day) return Number(day[1]) * 1440 + mod;
+    if (/tomorrow/.test(t)) return (clock.day + 1) * 1440 + mod;
+    let due = clock.day * 1440 + mod;
+    if (due <= now) due += 1440;
+    return due;
+  }
+  throw new Error(`agenda: can't read "${String(when).slice(0, 40)}" as a time. Use a clock time ("17:00", "5am", "tomorrow 05:00", "Day 3 05:00") or minutes from now (90, "2h").`);
+}
+
 export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {
   installRejectionHook();
   const bad = FORBIDDEN_CODE.exec(String(code ?? ""));

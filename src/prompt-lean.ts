@@ -26,7 +26,7 @@ Old-era tech the player reaches for becomes its 2100 equivalent without comment 
 One tool, run_code: synchronous JavaScript, return a value to see it. Do tool work first, silently, then narrate. Use it to look things up and to record what changed:
 - search(words) / read(path) / section(path, heading) / write(path, md) / append(path, text): world documents (locations/<area>/<slug>.md, npcs/<slug>.md with a descriptor: field, items/, orgs/). New places and people get a document before you describe them.
 - player (live: credits, inventory, stats, location, occupation...); check(stat, dc) -> {success, margin}; roll("2d6"); give/take/has(item); pay(n)/earn(n, why); damage(n)/heal(n); job({title, employer, wage}); move(path) (only when the player goes somewhere).
-- advance(minutes); downtime(days, activity) for long skips; agenda(text, inMinutes) / done(id).
+- advance(minutes); downtime(days, activity) for long skips; agenda(text, "Day 3 05:00" or "17:00" or minutes) / done(id): it echoes the time it booked; check it matches what was said.
 - fact(text) / unfact(text) for things that must stay true; attr(who, key, value) for who holds, wears, owes, feels what; clue(id, text) for mystery evidence.
 - send('START_COMBAT', {enemies}) etc. for fights and scenes; thread/beat/clock/event for the world's story lines (the <state> block says when one needs you).
 

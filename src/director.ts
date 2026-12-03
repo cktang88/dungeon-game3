@@ -315,7 +315,7 @@ export function directorBrief(state: GameState, world?: World): string {
     for (const a of due.slice(0, 5)) out.push(`- ${a.id}: ${clip(a.text, 200)}`);
   }
   if (soon.length) {
-    out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} in ${fmtGap(a.due - now)}: ${clip(a.text, 120)}`).join("; ")}`);
+    out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} at ${clockString({ day: Math.floor(a.due / 1440), minute: a.due % 1440 })} (in ${fmtGap(a.due - now)}): ${clip(a.text, 120)}`).join("; ")}`);
   }
   if (state.mode.kind !== "creation" && (s.offPath ?? 0) >= 4) {
     push(5, `OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`, true);
