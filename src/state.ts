@@ -213,6 +213,8 @@ export interface Sim {
   people?: Record<string, import("./people.js").Person>;
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
   moveLock?: boolean;
+  /** The last midnight economy tick, shown to the DM once (director brief). */
+  moneyNotice?: string;
   /** This turn's dice stream (seed + position); see diceStream(). */
   dice?: { seed: number; n: number };
 }
@@ -613,6 +615,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
   if (typeof s.moveLock !== "boolean") delete s.moveLock;
+  if (typeof s.moneyNotice !== "string") delete s.moneyNotice;
   if (!isObj(s.people)) delete s.people;
   else
     for (const [id, p] of Object.entries(s.people as Record<string, any>)) {

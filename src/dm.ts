@@ -245,6 +245,7 @@ export class DungeonMaster {
     const creating = this.state.mode.kind === "creation";
     const command: Command = opts.system || creating ? null : parseCommand(playerInput);
     const shownCorrection = this.state.sim.correction ?? null;
+    const shownNotice = this.state.sim.moneyNotice;
     this.state.sim.turnSpent = 0;
     if (!creating) syncPeople(this.state, this.world);
     this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
@@ -319,6 +320,8 @@ export class DungeonMaster {
     let retries = 0;
     let budgetNoted = false;
     let nudged = false;
+    let rollNudged = false;
+    const violent = notes.some((n) => n.startsWith("VIOLENCE"));
 
     for (let step = 0; step <= MAX_STEPS; step++) {
       const lastStep = step === MAX_STEPS;
@@ -402,6 +405,19 @@ export class DungeonMaster {
           else messages.push({ role: "user", content: [ask] });
           continue;
         }
+        // an attack is never an automatic hit: a violence turn that narrated without rolling gets one redo
+        if (violent && !rollNudged && !lastStep && !this.codeLog.some((c) => /\b(check|roll|contest)\s*\(|START_COMBAT|ATTACK/.test(c))) {
+          rollNudged = true;
+          hooks.onReset?.();
+          gate.reset();
+          narration = "";
+          if (message.content.length) messages.push({ role: "assistant", content: message.content });
+          const ask: Anthropic.TextBlockParam = { type: "text", text: "This turn is an attack, and attacks are never automatic hits: roll it first (send START_COMBAT, or check() the attack against the target), then write the narration again from the rolled result. The text above is discarded." };
+          const last = messages[messages.length - 1];
+          if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
+          else messages.push({ role: "user", content: [ask] });
+          continue;
+        }
         break;
       }
       if (shown) narration += "\n\n";
@@ -432,6 +448,7 @@ export class DungeonMaster {
     const finalText = narration.trim();
     this.state.turn += 1;
     if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
+    if (shownNotice && this.state.sim.moneyNotice === shownNotice) delete this.state.sim.moneyNotice; // shown once
     const locked = this.state.sim.moveLock === true;
     this.state.sim.moveLock = undefined;
     if (!creating) {

@@ -21,7 +21,7 @@ import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { audit, lossShown } from "../src/auditor.js";
 import { COMMAND_TEXT, actionNotes, claimNote, turnTimeCap, commandText, introduced, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
-import { parseVerdict, postFindings, verdictHint, type RefereeScene, type RefereeVerdict } from "../src/referee.js";
+import { parsePost, parseVerdict, postFindings, verdictHint, type RefereeScene, type RefereeVerdict } from "../src/referee.js";
 import { directorBrief, voiceLint } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
@@ -1083,4 +1083,41 @@ test("Jev's era call: beyond-2100 can't happen (no roll, stay put); old-era gets
   const p = userText(f.requests.at(-1)!);
   assert.match(p, /BEYOND 2100/);
   assert.match(p, /STAY PUT/, "a beyond-2100 trip isn't a move");
+});
+
+test("an attack narrated without a roll is discarded once and redone from a roll", async () => {
+  const g = setup();
+  const resets: number[] = [];
+  const f = fakeClient([say("Your fist connects with his jaw."), code("check('body', 12); return 1"), say("Your fist goes wide.")]);
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  const out = await dm.turn("I punch the nearest stranger in the face.", { onText: () => {}, onReset: () => resets.push(1) });
+  assert.equal(out, "Your fist goes wide.");
+  assert.ok(resets.length >= 1, "the unrolled hit was withdrawn from the screen");
+  assert.match(JSON.stringify(f.requests[1].messages), /attacks are never automatic hits/);
+  const f2 = fakeClient([code("check('body', 12); return 1"), say("You swing; it lands.")]);
+  await new DungeonMaster(g.world, g.state, f2.client, async () => null, null, false).turn("I punch him again.", hooks);
+  assert.equal(f2.requests.length, 2, "a rolled attack isn't asked twice");
+});
+
+test("water texture lint catches wet stone, dripping trees and gutters", () => {
+  for (const t of ["The street smells of wet stone.", "The fig trees drip in the cold.", "More than the gutters can say."]) assert.match(voiceLint(t).join(" "), /water texture/, t);
+  assert.deepEqual(voiceLint("You wipe your wet hands on the apron.").filter((l) => /water/.test(l)), []);
+});
+
+test("money: the midnight Dividend is shown to the DM once (never a silent jump); unearned pay becomes a correction", async () => {
+  const g = setup();
+  g.state.clock = { day: 1, minute: 23 * 60 + 58 };
+  const before = g.state.player.credits;
+  const f = fakeClient([code("advance(10); return 1"), say("Midnight passes."), say("Next.")]);
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  await dm.turn("I wait until after midnight.", hooks);
+  assert.ok(g.state.player.credits > before);
+  await dm.turn("I check the time.", hooks);
+  assert.match(userText(f.requests.at(-1)!), /MONEY LANDED AT MIDNIGHT \(Day 2: dividend \+20/);
+  await dm.turn("I wait.", hooks);
+  assert.doesNotMatch(userText(f.requests.at(-1)!), /MONEY LANDED/, "shown once");
+  const N2 = (x: number) => ({ type: "noul", noul: x }) as any;
+  const post = parsePost({ unearned_pay: N2(0.9) } as any, 1);
+  assert.match(postFindings(post, { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: true }).notes.join(" "), /money the record gives no basis for/);
+  assert.equal(postFindings(post, { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: false }).notes.length, 0);
 });

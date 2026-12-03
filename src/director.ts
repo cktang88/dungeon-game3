@@ -89,6 +89,8 @@ export function passTime(state: GameState, minutes: number, rand: () => number =
       .slice(0, 8)
       .map(([k, v]) => `${k} ${sign(v)}`);
     const more = totals.size > 8 ? `, +${totals.size - 8} more sources` : "";
+    // money that lands on its own at midnight is shown in the fiction (a familiar's chime), never a silent jump
+    state.sim.moneyNotice = `${days === 1 ? `Day ${before + 1}` : `Days ${before + 1}-${before + days}`}: ${parts.join(", ")} = net ${sign(net)} cyc, balance now ${p.credits}`;
     report.ledger.push(`${days === 1 ? `Day ${before + 1}` : `Days ${before + 1}-${before + days}`}: ${parts.join(", ")}${more} = net ${sign(net)} cyc${p.debt > 0 ? ` (debt now ${p.debt})` : ""}`);
   }
   return report;
@@ -216,7 +218,7 @@ export function voiceLint(narration: string): string[] {
   if (past >= 2 && past > present) out.push("slipped into past tense (always present tense)");
   if (/\b(phones?|smartphones?|vids?|texting|texted|e-?mails?|selfies?|the internet|websites?|apps? store|hackers?|cyberspace|jack(ed|ing)? in|chrome implants?|neon)\b/i.test(prose)) out.push("anachronism (phones, vids, email, the internet, neon...): 2100 has familiars, lenses, messages, the Manifold");
   if (/\b(coins?|banknotes?|cash|a stack of (notes|cycles)|bills|cycles? (slide|slid|clink|clinked|face up)|the notes back)\b/i.test(prose)) out.push("cycles shown as physical money (they're an account balance)");
-  if (/\b(flooded|flooding|drowning|drowned (square|street|market|city)|rivers?|harbou?rs?|tides?|tidal|fishing boats?|fishmongers?|the sea\b|wet (floor|tiles|light|pavement|street|stone|root)s?|rain-(slick|soaked))\b/i.test(prose.replace(/[^.!?]*\b(2061|the flood)\b[^.!?]*/gi, " "))) out.push("water texture in the present day (flooded/drowning/river/harbour/tide/fishing/wet floors): the city is dry now; the 2061 flood is history only");
+  if (/\b(flooded|flooding|drowning|drowned (square|street|market|city)|rivers?|harbou?rs?|tides?|tidal|fishing boats?|fishmongers?|the sea\b|wet (floor|tiles|light|pavement|street|stone|root)s?|rain-(slick|soaked)|wet[- ](stone|ash|paving|cobbles|dark)|(trees?|eaves|gutters?) drip\w*|drip\w* from|gutters?|puddles?)\b/i.test(prose.replace(/[^.!?]*\b(2061|the flood)\b[^.!?]*/gi, " "))) out.push("water texture in the present day (flooded/drowning/river/harbour/tide/fishing/wet floors): the city is dry now; the 2061 flood is history only");
   return out;
 }
 const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
@@ -366,6 +368,7 @@ export function directorBrief(state: GameState, world?: World): string {
   const ending = (t: string) => t.trim().split(/(?<=[.!?”"])\s+/).at(-1)?.toLowerCase().replace(/[^\p{L} ]/gu, "").trim() ?? "";
   const endings = state.recent.slice(-10).map((r) => ending(r.dm)).filter((e) => e.split(" ").length >= 4);
   if (endings.length >= 2 && endings.slice(0, -1).includes(endings.at(-1)!)) lint.push(`the closing line repeats an earlier turn ("${clip(endings.at(-1)!, 80)}")`);
+  if (s.moneyNotice) out.push(`MONEY LANDED AT MIDNIGHT (${clip(s.moneyNotice, 200)}): if the player's balance matters this scene, show it once in passing (a familiar's chime, a line on their lens); never pretend it was always there.`);
   if (lint.length) out.push(`LAST NARRATION BROKE THE VOICE RULES: ${lint.join("; ")}. Fix it this turn.`);
   if (state.mode.kind !== "creation" && state.recent.length >= 3 && !state.recent.slice(-3).some((r) => MIND_RE.test(r.dm))) {
     // never ask for the familiar when the story has it missing or broken

@@ -198,7 +198,7 @@ test("invented names: a full name the narrator gives a stranger is caught; place
 test("live turn: a stranger named in narration becomes a correction for the next turn", async () => {
   const g = setup();
   const dm = new DungeonMaster(g.world, g.state, fakeClient([say("Your fist catches Teodor Lusk on the cheekbone.")]), async () => null, null, false);
-  await dm.turn("I punch the nearest stranger.", { onText: () => {} });
+  await dm.turn("I look at the nearest stranger.", { onText: () => {} });
   assert.match(g.state.sim.correction ?? "", /named "Teodor Lusk" outside dialogue/);
 });
 
@@ -218,4 +218,17 @@ test("gate: a name read off a lens tag or badge is learned there, and passes fro
   const r = gateNames("Your lens tags her: Odette Pell, night carer. Odette sighs.", p);
   assert.equal(r.text, "Your lens tags her: Odette Pell, night carer. Odette sighs.");
   assert.deepEqual(r.learned, ["npcs/odette-pell.md"]);
+});
+
+test("gate (round 5 bugs): no doubled descriptor, place names untouched, 'someone named X' teaches it, the player's old words count", () => {
+  const p = [person("Odette Pell", "the night carer"), person("Maeve Hollis", "the laundry owner")];
+  assert.equal(gateNames("You told Odette, the night carer, about Tobi.", p).text, "You told the night carer about Tobi.");
+  assert.equal(gateNames("You told the night carer, Odette, about Tobi.", p).text, "You told the night carer about Tobi.");
+  assert.equal(gateNames("Past the Hollis Yard gate, Hollis herself waits.", p).text, "Past the Hollis Yard gate, the laundry owner herself waits.");
+  const named = gateNames("He calls down the stairwell for someone named Odette. Odette doesn't answer.", p);
+  assert.equal(named.text, "He calls down the stairwell for someone named Odette. Odette doesn't answer.");
+  const g = setup();
+  g.state.player.background = "Big sister to Tobi Vale.";
+  g.world.write("npcs/tobi-vale.md", "---\ntype: npc\nname: Tobi Vale\ndescriptor: the younger brother\n---\n# Tobi Vale");
+  assert.equal(syncPeople(g.state, g.world)["npcs/tobi-vale.md"].known, true, "the player's own backstory names him");
 });

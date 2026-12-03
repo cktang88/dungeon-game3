@@ -75,6 +75,13 @@ const namePattern = (forms: string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(${forms
 /** Has the player heard this name: in someone's quoted speech in narration, or in their own words? */
 function heard(state: GameState, name: string): boolean {
   const re = namePattern(nameForms(name).filter((f) => f.split(/\s+/).length > 1 || !HONORIFIC.test(f)));
+  // the player's own words, however old: creation, background, every line they typed (the chronicle keeps them)
+  const own = [state.player.background, ...Object.values(state.player.flags ?? {}).filter((v): v is string => typeof v === "string"), ...(state.sim.chronicle ?? []).filter((c) => /(^|\] )player: "/.test(c.text)).map((c) => c.text)];
+  for (const t of own) {
+    re.lastIndex = 0;
+    if (t && re.test(t)) return true;
+  }
+  re.lastIndex = 0;
   for (const r of state.recent) {
     if (re.test(r.player)) return true;
     re.lastIndex = 0;
@@ -277,6 +284,7 @@ export class NameGate {
       if (this.learned.has(h.p.id)) continue;
       h.re.lastIndex = 0;
       text = text.replace(h.re, (m: string, _g, offset: number, whole: string) => {
+        if (this.learned.has(h.p.id)) return m; // learned earlier in this same run
         // a name read off a lens tag, a badge or a sign is learned, not leaked
         const from = Math.max(whole.lastIndexOf(".", offset), whole.lastIndexOf("\n", offset)) + 1;
         const to = whole.slice(offset).search(/[.!?\n]/);
@@ -286,10 +294,20 @@ export class NameGate {
           return m;
         }
         const prior = (this.tail + before + whole.slice(0, offset)).replace(/\s+$/, "");
+        // "someone named Odette", "a woman called Odette": the name is spoken in the scene, so it's heard
+        if (/\b(named|called)$/i.test(prior)) {
+          this.learned.add(h.p.id);
+          return m;
+        }
+        // a lone first name or surname that is part of another proper noun ("Hollis Yard", "Kettle Hollis") isn't this person
+        if (!/\s/.test(m) && (/^\s+\p{Lu}/u.test(whole.slice(offset + m.length)) || /\p{Lu}[\p{L}'-]*$/u.test(prior) && !/[.!?:\n—]$/.test(prior))) return m;
         const start = !prior || /[.!?:\n—]$/.test(prior);
         const d = h.p.descriptor || "the stranger";
         return start ? d.charAt(0).toUpperCase() + d.slice(1) : d;
       });
+      // "Odette, the night carer, ..." became "the night carer, the night carer, ...": drop the echo
+      const d = esc(h.p.descriptor || "the stranger");
+      text = text.replace(new RegExp(`(${d}),\\s*${d},`, "gi"), "$1").replace(new RegExp(`(${d})(,\\s*|\\s+\\(|\\s+—\\s+)${d}\\)?`, "gi"), "$1");
     }
     return text;
   }

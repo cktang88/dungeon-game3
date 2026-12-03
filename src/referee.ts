@@ -351,6 +351,10 @@ const POST_QUESTIONS = {
     type: "noul",
     instructions: "Does NARRATION move the player character to a different place, or have them start or carry out work or tasks, that PLAYER_ACTION did not ask for? (If PLAYER_ACTION is a NEXT/SKIP command or hands the choice to the game, answer no.)",
   },
+  unearned_pay: {
+    type: "noul",
+    instructions: "Does NARRATION pay the player cycles (wages, trial pay, a fee, a gift) that HISTORY gives no basis for: no amount was agreed on-screen, or the agreed condition (the shift finished, the task done) hasn't been met yet? The daily Dividend and pay for work finished on-screen this turn are NOT this.",
+  },
   time_mismatch: {
     type: "noul",
     instructions: "Does NARRATION state a clock time different from CLOCK, or describe far more time passing (hours, a whole shift) than ELAPSED, or call it night/morning when CLOCK says otherwise?",
@@ -364,6 +368,7 @@ export interface PostVerdict {
   unrolledRisk?: number;
   inventedAction?: number;
   timeMismatch?: number;
+  unearnedPay?: number;
   ms: number;
 }
 
@@ -399,7 +404,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
 
 export function parsePost(a: Record<string, Answer>, ms: number): PostVerdict {
   const noul = (k: string) => (a[k]?.type === "noul" && typeof (a[k] as { noul: unknown }).noul === "number" && Number.isFinite((a[k] as { noul: number }).noul) ? Math.max(0, Math.min(1, (a[k] as { noul: number }).noul)) : undefined);
-  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), inventedAction: noul("invented_action"), timeMismatch: noul("time_mismatch"), ms };
+  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), inventedAction: noul("invented_action"), timeMismatch: noul("time_mismatch"), unearnedPay: noul("unearned_pay"), ms };
 }
 
 /**
@@ -420,6 +425,7 @@ export function postFindings(
   if (hi(post.unrolledRisk, 0.8) && !ctx.rolled && hi(ctx.pre?.needsRoll, ROLL_AT)) notes.push("A risky, contested action succeeded last turn with no roll. From now on resolve such actions with check() and honor the result.");
   if (hi(post.speaksForPlayer, 0.85) && !ctx.delegated) notes.push(`The last narration decided the player's own words, choices or feelings${ctx.command ? " on a NEXT/SKIP, where they chose not to act" : ""}. Don't: narrate the world, and leave the player character to the player.`);
   if (hi(post.inventedAction, 0.85) && !ctx.delegated && !ctx.command) notes.push("The last narration moved the player or had them do work they didn't ask for. The player moves and acts only when they say so.");
+  if (hi(post.unearnedPay, 0.85) && ctx.gained) notes.push("The last narration paid the player money the record gives no basis for (no amount agreed on-screen, or the shift or task not finished yet). Pay only what was agreed, when its condition is met; if it already landed, let the payer notice and settle it in-fiction.");
   if (hi(post.timeMismatch, 0.8)) notes.push("The last narration's time didn't match the clock (a stated time, hours passing in prose with no advance(), or night/day words). Keep to <clock>; advance() whatever time you narrate.");
   if (hi(post.contradicts, 0.6)) notes.push("A fast checker thinks the last narration contradicted the record (canon, sheet or chronicle). Re-read them before you narrate and repair any slip in-fiction.");
   return { notes, revertGains };
