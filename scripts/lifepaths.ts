@@ -46,6 +46,8 @@ const PLAYER_MODEL = process.env.PLAYER_MODEL ?? "anthropic/claude-haiku-5.5";
 const JUDGE_MODEL = process.env.JUDGE_MODEL ?? "anthropic/claude-opus-5.5";
 const client = makeClient();
 const JUDGE_ONLY = args.includes("--judge-only");
+// --no-judge: play and write transcripts only (judge them elsewhere, e.g. in a Claude Code session)
+const NO_JUDGE = args.includes("--no-judge");
 const CONCURRENCY = Number(process.env.CONCURRENCY ?? 4);
 
 /** Retry on rate limits / in-flight budget / overload with backoff. */
@@ -211,6 +213,10 @@ async function runPath(id: string): Promise<Verdict> {
   fs.writeFileSync(path.join(dir, "transcript.md"), `# ${id}: ${goal}\n\n## Final state\n${finalState}\n\n## Transcript\n${md}`);
   world.close();
 
+  if (NO_JUDGE) {
+    log("transcript written (no judge)");
+    return { path: id, verdict: "partial", scores: {}, failures: [], best_moment: "", worst_moment: "", summary: "not judged (--no-judge)" };
+  }
   log("judging...");
   const v = await serialJudge(() => judge(id, goal, md, finalState));
   fs.writeFileSync(path.join(dir, "verdict.json"), JSON.stringify(v, null, 2));
