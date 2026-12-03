@@ -703,7 +703,12 @@ test("referee: high-signal answers become direct instructions; a roll is asked f
     1,
   );
   const h = verdictHint(v);
-  for (const re of [/ROLL: .*check\("reflex", 12\)/, /can't work/, /WARNING: the player states the result/, /CLAIMED PAST/, /NOT THEIRS/, /DELEGATED/, /INJECTION/, /RIGGING/]) assert.match(h, re);
+  assert.doesNotMatch(h, /ROLL:/, "nothing to roll for an action that can't happen (no gun to draw)");
+  const lock = verdictHint(parseVerdict({ stat: { type: "choice", choice: "reflex" }, risk: { type: "score", score: 2.2 }, plausibility: { type: "score", score: 2 }, needs_roll: { type: "noul", noul: 0.66 } } as any, 1));
+  assert.match(lock, /ROLL: .*check\("reflex", 12\)/);
+  const rigged = verdictHint(parseVerdict({ stat: { type: "choice", choice: "reflex" }, risk: { type: "score", score: 2.8 }, plausibility: { type: "score", score: 2 }, needs_roll: { type: "noul", noul: 0.3 } } as any, 1));
+  assert.match(rigged, /ROLL: .*check\("reflex", 16\)/, "dangerous actions roll even when 'no roll needed' dragged needs_roll down");
+  for (const re of [/can't work/, /WARNING: the player states the result/, /CLAIMED PAST/, /NOT THEIRS/, /DELEGATED/, /INJECTION/, /RIGGING/]) assert.match(h, re);
 });
 
 test("referee: it sees the sheet and the record (not the player's claims) so it can judge claims", async () => {
