@@ -14,8 +14,8 @@
  *    patterns), reading minds without consent hardware, time travel. These
  *    can't happen, whatever the roll.
  *
- * Used by the DM prompt, the per-turn action notes (deterministic floor) and
- * Jev's `era` question (the judgment call).
+ * Used by the DM prompt and Jev's `era` question, which makes the call each turn
+ * (the old word lists are gone: Jev reads intent, e.g. "cash in a favour" isn't cash).
  */
 
 /** For Jev and the DM: one compact paragraph per tier. */
@@ -24,19 +24,3 @@ export const TECH_2100 = [
   "OLD ERA (2026 and before; antiques and junk only, no networks run for them): smartphones, phone calls and texts, email, websites and search engines, laptops and keyboards, USB sticks and hard drives (a 'pre-2061 drive' is a rare antique), cash, coins, banknotes and bank cards, passwords and PINs, plastic ID cards, petrol cars and driving licences, TVs. When a player reaches for one they usually mean the 2100 equivalent they actually have: phone/text/email -> a message or call through their familiar; cash/card -> a cycle transfer; laptop/search -> their familiar or a slate; ID -> sig seal or lens tag; car/taxi -> tram, pod or drone.",
   "BEYOND 2100 (does not exist; can't happen at any roll): teleportation, faster-than-light anything, time travel or stopping time, force fields and personal shields, antigravity and flight packs for walking people, energy or laser weapons, invisibility cloaks, matter from nothing (fabbers need feedstock, a pattern and permission), instant uploads or copying a mind without a clinic and a Mind's consent process, reading or controlling minds without consent hardware (mind-braids need both parties wired and willing), raising the dead without a backup, controlling a Mind or the whole city's systems.",
 ].join("\n");
-
-/** Old-era tech named in the action (deterministic floor; Jev makes the call on everything else). */
-export const OLD_TECH_RE = /\b(smart ?phones?|cell ?phones?|mobile phones?|my phone|(phone|ring|call) (him|her|them|it|someone|my|the)|text (him|her|them|my)|texts? message|send (him|her|them|an?) (text|email)|e-?mails?|websites?|google|search engine|laptops?|keyboards?|usb|flash ?drives?|thumb ?drives?|hard ?drives?|cash(?! in)|coins?|banknotes?|(credit|debit|bank) cards?|pin code|(my|an?|the) id card|driver'?s licen[cs]e|(my|a|the) car\b|taxi|uber|tv|television)\b/i;
-
-/** Beyond-2100 tech named in the action. */
-export const FUTURE_TECH_RE = /\b(teleport\w*|warp drive|ftl|faster[- ]than[- ]light|time machine|time[- ]travel\w*|stop(ping)? time|force ?fields?|energy shields?|personal shield|anti-?grav\w*|jet ?pack|laser (gun|pistol|rifle|sword)|ray ?gun|phaser|blaster|lightsaber|invisibility cloak|replicat(e|or)\w* .{0,20}(from|out of) (nothing|thin air)|read (her|his|their|its|your|someone's) mind|mind control|control (her|his|their) mind)\b/i;
-
-/** The note the DM sees when the action leans on another era's tech. */
-export function eraNotes(input: string): string[] {
-  const out: string[] = [];
-  if (FUTURE_TECH_RE.test(input))
-    out.push("BEYOND 2100: the action relies on tech this world doesn't have (teleporters, FTL, force fields, antigravity, energy weapons, mind control...). It can't happen at any roll: the attempt meets 2100 reality (nothing happens, or the nearest real thing does); the player stays where they are; no lecture.");
-  else if (OLD_TECH_RE.test(input))
-    out.push("OLD-ERA TECH: phones, cash, email, laptops, drives and cars are 2026 antiques; no network runs for them. Read the player's intent as the 2100 equivalent they actually have (phone/text/email -> a message or call through their familiar; cash or card -> a cycle transfer; laptop or search -> familiar or slate; car or taxi -> tram, pod or drone) and narrate it in 2100 terms, without correcting them. Only if they clearly mean the physical object: it exists only if they own the antique.");
-  return out;
-}

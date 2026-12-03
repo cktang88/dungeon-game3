@@ -71,6 +71,13 @@ export function resolveEntity(world: World, state: GameState, raw: string): stri
     }
   }
   const people = Object.values(state.sim.people ?? {});
+  // a bare slug: "auntie-wen" -> npcs/auntie-wen.md; "dov" or "odette-pell" -> the documented person whose name it spells
+  if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(t)) {
+    const doc = `npcs/${t}.md`;
+    if (world.exists(doc)) return doc;
+    const bySlug = people.filter((p) => slug(p.name) === t || slug(p.name).split("-")[0] === t);
+    if (bySlug.length === 1) return bySlug[0].id;
+  }
   const exact = people.filter((p) => p.name.toLowerCase() === low || p.descriptor.toLowerCase() === low || p.descriptor.toLowerCase() === `the ${low}`);
   if (exact.length === 1) return exact[0].id;
   const partial = people.filter((p) => p.name.toLowerCase().split(/\s+/).some((w) => w.length > 2 && w === low));
@@ -87,9 +94,11 @@ export function resolveEntity(world: World, state: GameState, raw: string): stri
   }
   // a named extra without a document of their own (Dov, the line cook in Wen's location file): tracked lightly,
   // but only when the name is on the page here (this place's document or the last narration), so it's never a guess
-  if (/^\p{Lu}[\p{L}'-]+( \p{Lu}[\p{L}'-]+)?$/u.test(t)) {
+  // (a bare slug like "dov" counts as the name "Dov")
+  const asName = /^[a-z]+(-[a-z]+)?$/.test(t) ? t.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : t;
+  if (/^\p{Lu}[\p{L}'-]+( \p{Lu}[\p{L}'-]+)?$/u.test(asName)) {
     const page = `${world.read(state.player.location) ?? ""}\n${state.recent.at(-1)?.dm ?? ""}`;
-    if (new RegExp(`(?<![\\p{L}])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "u").test(page)) return `person:${slug(t)}`;
+    if (new RegExp(`(?<![\\p{L}])${asName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "u").test(page)) return `person:${slug(asName)}`;
   }
   return null;
 }

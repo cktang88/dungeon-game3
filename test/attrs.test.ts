@@ -100,6 +100,18 @@ test("entities: the player, a person by name, first name, descriptor or path, a 
   assert.equal(r("npcs/nobody.md"), null);
 });
 
+test("entities: bare slugs the DM's code writes ('auntie-wen', 'odette', 'dov') resolve; unknown slugs don't", () => {
+  const g = setup();
+  const r = (t: string) => resolveEntity(g.world, g.state, t);
+  assert.equal(r("auntie-wen"), "npcs/auntie-wen.md");
+  assert.equal(r("odette-pell"), "npcs/odette-pell.md");
+  assert.equal(r("odette"), "npcs/odette-pell.md");
+  g.state.player.location = KITCHEN;
+  assert.match(g.world.read(KITCHEN) ?? "", /Dov/, "Dov is named in Wen's location file");
+  assert.equal(r("dov"), "person:dov");
+  assert.equal(r("marisol-hem"), null, "nobody by that name here: never a guess");
+});
+
 test("an NPC's tracked location IS their document's location: presence follows it", () => {
   const g = setup();
   setAttribute(g.world, g.state, "Odette Pell", "location", "Auntie Wen's Kitchen", "dm");
