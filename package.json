@@ -12,7 +12,8 @@
     "review:adversarial": "tsx scripts/adversarial.ts",
     "web": "tsx src/server.ts",
     "web:mock": "DM_MOCK=1 tsx src/server.ts",
-    "start:mock": "DM_MOCK=1 tsx src/server.ts"
+    "start:mock": "DM_MOCK=1 tsx src/server.ts",
+    "calibrate:possible": "tsx scripts/calibrate-possible.ts"
   },
   "repository": {
     "type": "git",

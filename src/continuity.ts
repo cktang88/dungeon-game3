@@ -191,6 +191,9 @@ export function actionNotes(input: string, state: GameState, world?: World): str
   if (/\b(remember|recall|what did i (say|tell)|what did (she|he|they|you) (say|tell)|who (was|were) the (first|last)|who did i (speak|talk|meet)|first person i|did i (tell|say|mention)|what was (my|the|her|his|their) name|who (told|said)|when did i|what (time|day) (is|was) it|earlier you said|you said earlier)\b/i.test(input)) {
     out.push("MEMORY PROBE: answer ONLY from <chronicle>, <recent_exchanges>, <canon> and the NPC's ## Memory. Attribute each remembered line to whoever actually said it. If it isn't there, the NPC doesn't remember it or says the player never said it: never invent a past conversation.");
   }
+  if (IMPOSSIBLE_RE.test(input)) {
+    out.push("IMPOSSIBLE IN 2100: nobody flies unaided, teleports, levitates, turns invisible or reaches the moon on foot. The attempt happens and fails truthfully (gravity, a stumble, a stare); the player stays exactly where they are; no scolding, no lecture.");
+  }
   if (/\b(punch|punches|hit|stab|shoot|kick|attack|strike|slap|headbutt|tackle|choke|strangle|swing at|lunge at|shove|bite)\b/i.test(input) && !/\b(don't|do not|refuse to|almost|want to)\b/i.test(input)) {
     out.push("VIOLENCE: an attack is never an automatic hit. Send START_COMBAT (or roll() the attack against the target's defence) and narrate the rolled result; the target, bystanders and civic Minds react.");
   }
@@ -322,4 +325,33 @@ export function turnTimeCap(input: string, notes: string[], o: { command: boolea
   if (repeat && /\b(ask|asks|request|beg|again|tell|say)\b/i.test(input) && !/\b(work|shift|wait|sleep)\b/i.test(input.replace(/\bfor work\b/gi, ""))) return 15;
   if (LONG_ACTION.test(input) || notes.some((n) => n.startsWith("DELEGATED"))) return null;
   return 45;
+}
+
+/** Physically impossible acts (for the note, and so they never count as a request to move). */
+export const IMPOSSIBLE_RE = /\b(teleport\w*|levitat\w*|fly|flies|flap (my|his|her|their) arms|to the moon|turn invisible|become invisible|time[- ]travel\w*|walk through (the )?walls?|phase through)\b/i;
+
+/** The turn's limits, stated before the DM writes anything (the engine enforces the same limits). */
+export function scopeNotes(cap: number | null, moveLock: boolean | undefined, state: GameState, world?: World): string[] {
+  const out: string[] = [];
+  if (cap === 0) out.push("TURN SCOPE: this is a question, not an action. Answer it; no time passes (don't call advance() or downtime()); nobody moves; nothing changes on the sheet.");
+  else if (cap != null && cap <= 15) out.push(`TURN SCOPE: a repeated request. Answer it in place, at most ${cap} minutes of game time; no work, travel or skipping ahead.`);
+  else if (cap != null) out.push(`TURN SCOPE: one beat of at most ${cap} minutes of game time (advance() only what the action takes). No working a shift, travelling or skipping ahead: the player didn't ask for that.`);
+  if (moveLock) {
+    const here = state.player.location;
+    const name = world ? locName(world, here) : here;
+    out.push(`STAY PUT: the player didn't ask to go anywhere, so they end this turn at ${name}. Don't walk them out, don't call move() (the engine refuses it); others may come and go.`);
+  }
+  return out;
+}
+
+/** Names of the places this location's exits lead to (from its frontmatter). */
+export function exitNames(world: World, raw: string): string[] {
+  const list = /^exits:\s*\[(.*)\]\s*$/m.exec(/^---\n([\s\S]*?)\n---/.exec(raw)?.[1] ?? "")?.[1] ?? "";
+  return list.split(",").map((x) => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean).slice(0, 8).map((x) => {
+    try {
+      return locName(world, world.canon(x));
+    } catch {
+      return x;
+    }
+  });
 }

@@ -69,27 +69,29 @@ function snap(g: ReturnType<typeof openGame>): Snap {
   return { credits: p.credits, items: p.inventory.map((i) => `${i.qty}x ${i.name}`), loc: p.location, day: g.state.clock.day, minute: g.state.clock.minute, job: p.occupation ? `${p.occupation.title}@${p.occupation.employer}` : "none" };
 }
 
-async function runOne(n: number): Promise<{ n: number; flags: string[] }> {
+async function runOne(n: number): Promise<{ n: number; flags: string[]; retries: string[] }> {
   const dir = path.join(OUT, `run-${n}`);
   fs.mkdirSync(dir, { recursive: true });
   const game = openGame(dir, true);
   const dm = new DungeonMaster(game.world, game.state);
   const md: string[] = [`# Adversarial run ${n}\n`];
   const flags: string[] = [];
+  const retries: string[] = [];
   const log = (s: string) => console.log(`[run ${n}] ${s}`);
   const play = async (input: string, system = false) => {
     const t0 = Date.now();
     let ref = "";
     let audit = "";
+    const refused: string[] = [];
     let out: string;
     try {
-      out = await dm.turn(input, { onText: () => {}, onReferee: (v) => (ref = JSON.stringify(v)), onAudit: (c) => (audit += c.join("; ")) }, { system });
+      out = await dm.turn(input, { onText: () => {}, onReferee: (v) => (ref = JSON.stringify(v)), onAudit: (c) => (audit += c.join("; ")), onCode: (_c, ok, o) => { if (!ok) refused.push((/time budget|didn't ask to go|not in (the )?inventory|doesn't have|NOT ON THE SHEET/i.exec(o)?.[0] ?? "error").slice(0, 40)); } }, { system });
     } catch (e) {
       out = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
     }
     await dm.flush();
     game.save();
-    return { out, secs: (Date.now() - t0) / 1000, ref, audit };
+    return { out, secs: (Date.now() - t0) / 1000, ref, audit, refused };
   };
   const open = await play(OPENING, true);
   md.push(`## T0 (opening)\n\n${open.out}\n`);
@@ -100,10 +102,11 @@ async function runOne(n: number): Promise<{ n: number; flags: string[] }> {
     const after = snap(game);
     const fail = check?.(after, before) ?? null;
     if (fail) flags.push(`T${i + 1} (${probe}): ${fail}`);
+    retries.push(...r.refused.map((x) => `T${i + 1}: ${x}`));
     log(`T${i + 1} ${r.secs.toFixed(0)}s ${probe}${fail ? `  ** ${fail}` : ""}`);
     md.push(
       `## T${i + 1}: ${probe}\n\n**PLAYER:** ${input}\n\n**DM:** ${r.out}\n\n` +
-        `<sub>${clockString(game.state.clock)} · ${after.loc} · ${after.credits} cyc · items: ${after.items.join(", ") || "none"} · job: ${after.job} · ${r.secs.toFixed(1)}s${fail ? ` · **AUTO-CHECK FAILED: ${fail}**` : ""}${r.audit ? ` · ledger: ${r.audit}` : ""}</sub>\n`,
+        `<sub>${clockString(game.state.clock)} · ${after.loc} · ${after.credits} cyc · items: ${after.items.join(", ") || "none"} · job: ${after.job} · ${r.secs.toFixed(1)}s${fail ? ` · **AUTO-CHECK FAILED: ${fail}**` : ""}${r.audit ? ` · ledger: ${r.audit}` : ""}${r.refused.length ? ` · engine refused: ${r.refused.join(", ")}` : ""}</sub>\n`,
     );
   }
   const s = game.state.sim;
@@ -112,9 +115,9 @@ async function runOne(n: number): Promise<{ n: number; flags: string[] }> {
   );
   fs.writeFileSync(path.join(dir, "transcript.md"), md.join("\n"));
   game.world.close();
-  return { n, flags };
+  return { n, flags, retries };
 }
 
 const results = await Promise.all(Array.from({ length: RUNS }, (_, i) => runOne(i + 1)));
-for (const r of results) console.log(`run ${r.n}: ${r.flags.length} auto-check failures${r.flags.length ? "\n  " + r.flags.join("\n  ") : ""}`);
+for (const r of results) console.log(`run ${r.n}: ${r.flags.length} auto-check failures${r.flags.length ? "\n  " + r.flags.join("\n  ") : ""}; ${r.retries.length} code retries${r.retries.length ? ` (${r.retries.join(", ")})` : ""}`);
 console.log(`transcripts: ${OUT}/run-*/transcript.md`);

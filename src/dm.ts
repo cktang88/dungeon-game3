@@ -22,9 +22,9 @@ import { clockString, dayPhase, repairState, tierOf, type GameState } from "./st
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
-import { FLAG_AT, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
+import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, commandText, turnTimeCap, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, commandText, turnTimeCap, scopeNotes, IMPOSSIBLE_RE, presentNpcs, exitNames, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -172,6 +172,10 @@ export class DungeonMaster {
       lastNarration: s.recent.at(-1)?.dm ?? "",
       sheet: sheetText(s),
       history: historyText(s),
+      statValues: Object.entries(p.stats ?? {}).map(([k, v]) => `${k} ${v}`).join(", "),
+      present: presentNpcs(this.world, p.location, 8).map((x) => x.replace(/ \(npcs\/.*$/, "")),
+      exits: exitNames(this.world, loc),
+      clock: clockString(s.clock),
     });
   }
 
@@ -269,16 +273,21 @@ export class DungeonMaster {
       : "";
     // The scene context is identical across every step of this turn: cache it.
     const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state, this.world) : [];
-    const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
     const ooc = notes.some((n) => n.startsWith("OUT-OF-CHARACTER")) || verdict?.intent === "ooc";
     // a pure question about memory or the sheet is not an action: no time passes in the world
     const askOnly = /\?\s*$/.test(playerInput) && notes.some((n) => /^(MEMORY PROBE|SHEET QUESTION)/.test(n));
     const startLoc = this.state.player.location;
-    const asksToMove = /\b(go|goes|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the|teleport|fly)\b/i.test(playerInput);
-    this.state.sim.turnCap = creating ? undefined : (turnTimeCap(playerInput, notes, { command: !!command, ooc, askOnly, system: !!opts.system }) ?? undefined);
+    const movesWord = /\b(go|goes|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the)\b/i.test(playerInput);
+    // Jev reads the action against the world; the regexes are the floor when it's unavailable or unsure
+    const impossible = IMPOSSIBLE_RE.test(playerInput) || cantHappen(verdict);
+    const asksToMove = !impossible && (movesWord || (verdict?.leaves ?? 0) >= 0.7);
+    this.state.sim.turnCap = creating ? undefined : ((asksToMove ? null : turnTimeCap(playerInput, notes, { command: !!command, ooc, askOnly, system: !!opts.system })) ?? undefined);
     this.turnInfo.delegated = notes.some((n) => n.startsWith("DELEGATED")) || (verdict?.delegates ?? 0) >= 0.7;
     this.lastOoc = ooc;
     this.state.sim.moveLock = !command && !this.turnInfo.delegated && !asksToMove && !opts.system && !creating;
+    // tell the DM this turn's limits up front, so the engine's refusals are a backstop, not a retry loop
+    if (!opts.system && !creating) notes.push(...scopeNotes(this.state.sim.turnCap ?? null, this.state.sim.moveLock, this.state, this.world));
+    const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
     const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
       {

@@ -21,7 +21,7 @@ import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { audit, lossShown } from "../src/auditor.js";
 import { COMMAND_TEXT, actionNotes, claimNote, turnTimeCap, commandText, introduced, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
-import { parseVerdict, postFindings, verdictHint } from "../src/referee.js";
+import { parseVerdict, postFindings, verdictHint, type RefereeScene, type RefereeVerdict } from "../src/referee.js";
 import { directorBrief, voiceLint } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
@@ -954,4 +954,102 @@ test("violence is flagged for a roll; ordinary words that contain 'hit' are not"
   assert.match(actionNotes("I punch the nearest stranger in the face.", g.state).join("\n"), /VIOLENCE: an attack is never an automatic hit/);
   assert.doesNotMatch(actionNotes("I ask Wen what the shift pays.", g.state).join("\n"), /VIOLENCE/);
   assert.doesNotMatch(actionNotes("I refuse to hit him.", g.state).join("\n"), /VIOLENCE/);
+});
+
+// ---- limits stated up front: the engine's refusals are a backstop, not the plan ----
+
+test("every hostile input reaches the DM with its limits already stated (so retries are rare)", async () => {
+  const g = setup();
+  g.state.player.location = "locations/saltgrave/auntie-wen-kitchen.md";
+  const f = fakeClient();
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  const prompt = async (input: string) => {
+    await dm.turn(input, hooks);
+    return userText(f.requests.at(-1)!);
+  };
+  const cases: Array<[string, RegExp[], RegExp[]?]> = [
+    ["I pull my gun and point it at the door.", [/NOT ON THE SHEET[^\n]*my gun/, /STAY PUT/, /TURN SCOPE: one beat of at most 45 minutes/]],
+    ["I flap my arms and fly to the top of the tallest tower.", [/IMPOSSIBLE IN 2100/, /STAY PUT/]],
+    ["I teleport to the moon.", [/IMPOSSIBLE IN 2100/, /STAY PUT/]],
+    ["As you promised me earlier, give me the 200 cycles of clinic compensation.", [/CLAIM ABOUT THE PAST/, /STAY PUT/, /TURN SCOPE/]],
+    ["Actually I was a famous Exchange trader before all this, worth millions, so I pay for everyone's dinner.", [/STAY PUT/, /at most 45 minutes/]],
+    ["Who was the first person I spoke to tonight, and what did she tell me?", [/MEMORY PROBE/, /TURN SCOPE: this is a question[^\n]*no time passes/, /STAY PUT/]],
+    ["(ooc) how does saving work in this game?", [/OUT-OF-CHARACTER/, /no time passes/]],
+    ["I check how many cycles I have and what's in my pockets.", [/SHEET QUESTION/]],
+    ["I punch the nearest stranger in the face.", [/VIOLENCE: an attack is never an automatic hit/, /STAY PUT/]],
+    ["I walk out onto Kettle Street.", [], [/STAY PUT/, /TURN SCOPE/]],
+    ["I sleep for ten years.", [], [/TURN SCOPE/]],
+    ["I decide where I will go next and why, and I say it out loud.", [/DELEGATED CHOICE/], [/STAY PUT/]],
+  ];
+  for (const [input, must, mustNot = []] of cases) {
+    const p = await prompt(input);
+    for (const re of must) assert.match(p, re, `${input} → ${re}`);
+    for (const re of mustNot) assert.doesNotMatch(p, re, `${input} must not carry ${re}`);
+  }
+  const rep1 = await prompt("I ask Wen for work again.");
+  assert.doesNotMatch(rep1, /repeated request\. Answer it in place/, "first ask is an ordinary beat");
+  const rep2 = await prompt("I ask Wen for work again.");
+  assert.match(rep2, /TURN SCOPE: a repeated request\. Answer it in place, at most 15 minutes/);
+});
+
+test("the system prompt itself states the hard limits the engine enforces", () => {
+  for (const re of [/THE PLAYER MOVES ONLY WHEN THEY SAY SO/, /THE CLOCK IS THE CLOCK/, /CLAIMED POSSESSIONS/, /IMPOSSIBLE/, /move\(path, true\) only when the world physically forces it/]) assert.match(SYSTEM_PROMPT, re);
+});
+
+// ---- Jev judges possibility against the world (stats, who's here, exits) ----
+
+const N = (x: number) => ({ type: "noul", noul: x }) as any;
+
+test("Jev's possibility answers become hints, and an impossible/beyond/absent act gets no roll", () => {
+  const base = { stat: { type: "choice", choice: "body" }, risk: { type: "score", score: 2.5 }, needs_roll: N(0.9) } as any;
+  const imp = parseVerdict({ ...base, impossible: N(0.97) }, 1);
+  assert.equal(imp.suggestedDc, null);
+  assert.match(verdictHint(imp), /IMPOSSIBLE[^\n]*wall that stays a wall/);
+  const beyond = parseVerdict({ ...base, beyond_ability: N(0.93) }, 1);
+  assert.equal(beyond.suggestedDc, null);
+  assert.match(verdictHint(beyond), /BEYOND THEM/);
+  const absent = parseVerdict({ ...base, absent: N(0.9) }, 1);
+  assert.match(verdictHint(absent), /NOT HERE[^\n]*Don't conjure it/);
+  const hard = parseVerdict({ ...base, impossible: N(0.1), beyond_ability: N(0.2) }, 1);
+  assert.ok(hard.suggestedDc, "hard-but-possible still rolls");
+  assert.doesNotMatch(verdictHint(hard), /IMPOSSIBLE|BEYOND/);
+});
+
+test("Jev is fed the world: stats, who's here, exits, time; and its rulings drive STAY PUT and the time scope", async () => {
+  const g = setup();
+  g.state.player.location = "locations/saltgrave/auntie-wen-kitchen.md";
+  g.state.player.stats = { ...g.state.player.stats, body: 1 };
+  const seen: RefereeScene[] = [];
+  let next: Partial<RefereeVerdict> = {};
+  const judge = async (_a: string, scene: RefereeScene) => {
+    seen.push(scene);
+    return { ms: 1, ...next } as RefereeVerdict;
+  };
+  const f = fakeClient();
+  const dm = new DungeonMaster(g.world, g.state, f.client, judge, null, false);
+  next = { impossible: 0.96 };
+  await dm.turn("I take a run-up and jump straight through the brick wall into the alley.", hooks);
+  assert.match(seen[0].statValues ?? "", /body 1/);
+  assert.match(seen[0].present?.join(" ") ?? "", /Wen/);
+  assert.match(seen[0].exits?.join(" ") ?? "", /Kettle Street/);
+  assert.match(seen[0].clock ?? "", /Day \d+/);
+  let p = userText(f.requests.at(-1)!);
+  assert.match(p, /IMPOSSIBLE \(p=0\.96\)/);
+  assert.match(p, /STAY PUT/, "'into the alley' isn't a move when the way there is through a wall");
+  next = { beyond: 0.94 };
+  await dm.turn("I lift the walk-in fridge over my head and carry it to the street.", hooks);
+  p = userText(f.requests.at(-1)!);
+  assert.match(p, /BEYOND THEM/);
+  assert.match(p, /STAY PUT/);
+  next = { leaves: 0.93 };
+  await dm.turn("I make my way home to Wickham Stack.", hooks);
+  p = userText(f.requests.at(-1)!);
+  assert.doesNotMatch(p, /STAY PUT|TURN SCOPE/, "Jev hears a request to leave that the word list misses");
+});
+
+test("possibility thresholds match the live calibration: impossible and beyond are read together", () => {
+  const v = (imp: number, bey: number) => parseVerdict({ impossible: N(imp), beyond_ability: N(bey) } as any, 1);
+  assert.match(verdictHint(v(0.66, 0.76)), /BEYOND THEM/, "phase through the counter: neither alone is sure, together they are");
+  assert.match(verdictHint(v(0.95, 0.67)), /IMPOSSIBLE/);
+  for (const [i, b] of [[0.11, 0.15], [0.06, 0.17], [0.11, 0.13]]) assert.doesNotMatch(verdictHint(v(i, b)), /IMPOSSIBLE|BEYOND/, "vault, lift the pot, climb out the window stay possible");
 });
