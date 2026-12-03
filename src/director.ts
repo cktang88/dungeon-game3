@@ -246,8 +246,8 @@ export function directorBrief(state: GameState, world?: World): string {
   if (pending.length) {
     out.push(
       (s.mysteryPull ?? 0) === 0
-        ? "WORLD EVENTS not yet surfaced. The player hasn't chosen the mystery, so these are DISTANT NEWS: a line on a public surface, a stranger's gossip, a changed street. Never in the player's own scene, never through people they work with, never aimed at them. Then surface(id):"
-        : "WORLD EVENTS not yet surfaced (bring one or two in naturally: news on a public surface, gossip, a message, a changed street, an NPC reacting; then call surface(id)):",
+        ? "WORLD EVENTS not yet surfaced. The player hasn't chosen the mystery, so these are DISTANT NEWS: a line on a public surface, a stranger's gossip, a changed street. Never in the player's own scene, never through people they work with, never aimed at them. At most ONE, only in a quiet beat, never as a new lead or offer, never tacked onto the end of a turn; skip it if this turn already brings something new. Then surface(id):"
+        : "WORLD EVENTS not yet surfaced (bring at most ONE in, naturally, in a quiet beat: news on a public surface, gossip, a message, a changed street, an NPC reacting; skip it if this turn already brings something new; then call surface(id)):",
     );
     for (const e of pending) out.push(`- ${e.id} [${clip(e.when, 60)}, ${clip(e.source, 40)}] ${clip(e.text, 300)}`);
   }

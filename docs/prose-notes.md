@@ -54,3 +54,11 @@ A lean transcript from T6 to T12 (`saves/play-lean`) introduced 5 to 8 new nouns
 - https://ifwiki.org/Best_Writing
 - https://www.helpingwritersbecomeauthors.com/large-casts-of-characters/
 - https://forums.achaea.com/discussion/2719/how-descriptive-is-achaea
+
+## Result (blind A/B, 3 runs of the 25-turn play script, 2 judges)
+
+The new prose won 5 of 6 verdicts against the previous lean prompt. Judge 2 scored it 7.7 for quality and 7.0 for clarity, against 5.0 and 6.0 for the old prose.
+
+What improved: the old narrator denied places and people the player named and merged its NPCs together. The new one plays along, money stays correct, NPC voices are distinct, and scenes are sparer.
+
+What was still wrong: new leads and news were tacked onto closing beats (the Deep Parish, the Cartographers' Lodge, Liquid Ward news). The director's WORLD EVENTS line said "bring one or two in", which contradicts the one-new-thing rule. It now says at most one, in a quiet beat, never as a lead and never at the end of a turn.
