@@ -28,7 +28,7 @@ When a milestone is played, call grow(branchId): it moves the position and trigg
 - *starting out* 10-40 · *trusted* 40-110 · *established, can work alone* 100-200 · *leads others or owns something* 180-350 · *shapes a faction* 300-500 · *city-famous* 450+, mostly paid in assets, favor and signature value.
 Gray and criminal work pays lumpier: big scores, long dry spells, plus heat. Asset income (section 1b) often outgrows wages at the top.
 
-**Mystery intersection: every road brushes the web.** Within two or three milestones a career should have put the player in a room with at least two faction ids. Within four or five, it should have surfaced a seam of the TIDELINE thread (Recall clinics, the hum, the drowned levels, the vanished, sealed files, odd Manifold hosts). Each domain below lists its natural seam. Use the Three Clue Rule (lore/design-principles.md).
+**Mystery intersection: every road brushes the web, if the player wants it to.** Within two or three milestones a career should have put the player in a room with at least two faction ids. The TIDELINE thread is opt-in: each domain's seam is a door the player may notice and open, never one you push them through. Natural seams: Recall clinics, the hum, the drowned levels, the vanished, sealed files, odd Manifold hosts. Each domain below lists its seam; it shows up as texture, and only becomes a lead when the player asks about it. Use the Three Clue Rule (lore/design-principles.md).
 
 **Inventing a path on the fly `#new-path`.** The player wants to be a heron-keeper, a rain-tuner or a debt-poet? Build a seed in the same shape as section 2: fantasy line, two ways in near Kettle Street, 3-5 branches, a hybrid, factions, a 2100 twist. Then ask: *when a Mind could do this better, why does a human still get paid?* The answer is usually one of signature, presence, provenance, taste or trust (or a new reason play discovers). Name one NPC with a faction tie. Save the seed as careers/<slug>.md with write() so it stays consistent.
 
@@ -81,7 +81,7 @@ Income is **wage** (days worked), **asset income** (daily, working or not) and *
 
 Renown thresholds are the engine's (renown(n, why) adds points). Tiers are a seed: past 300 every doubling is a new tier; name it with register('tiers', {id, name, desc, meta:{min}}). The <director> brief shows the current tier.
 
-As renown rises, competing offers arrive in the same week, gifts come with strings (a fork, a better sleeve, a shard), friends ask for money, the press digs into the missing three days, and finally the TIDELINE thread starts coming to the player instead of the other way round.
+As renown rises, competing offers arrive in the same week, gifts come with strings (a fork, a better sleeve, a shard), friends ask for money, the press digs into the missing three days, and, if the player has been digging into the TIDELINE thread, it starts coming to them instead of the other way round. If they haven't, it stays somebody else's story.
 
 ### 1d. Complications (d20)  `#complications`
 | d20 | Complication |

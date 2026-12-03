@@ -94,7 +94,7 @@ Basics are free. Cycles buy everything beyond them.
 Human-required work pays roughly 10-500 cyc/day depending on position (see lore/lifepaths.md wage bands). Starting player: 40 cyc, Dividend citizen of the Liquid Ward. Cycles are an account balance the familiar shows on request; they are never physical tokens.
 
 ## Starting situation
-The player wakes at 23:40 on Day 1 in a recovery room of the **Ninefold Recall Clinic** on Kettle Street, a Halden-Ito memory clinic, with **72 hours missing**. They're told it was a routine Recall session with an "adverse reaction." A hidden partition in their familiar holds a message from themselves (see lore/secret/mystery.md). Then the world is open. See lore/lifepaths.md for becoming anything, and lore/factions.md for the web that reveals itself as they play.
+The player wakes at 23:40 on Day 1 in a recovery room of the **Ninefold Recall Clinic** on Kettle Street, a Halden-Ito memory clinic, with **72 hours missing**. They're told it was a routine Recall session with an "adverse reaction." What really happened is there to be found if they ever go looking (lore/secret/mystery.md, opt-in); most people would just go home. Then the world is open. See lore/lifepaths.md for becoming anything, and lore/factions.md for the web that reveals itself as they play.
 
 ## Style
 - Make the future *future*: polite godlike Minds as characters, laws you subscribe to, markets on everything, forks arguing with themselves, delegations traded like currency, a tourist who's a whale this week. But ground every scene in bodies, weather, food, debt, love and fear.

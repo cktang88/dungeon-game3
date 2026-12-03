@@ -63,6 +63,8 @@ export interface Clock {
   perDay: number; // expected ticks per in-game day (Director rolls)
   visibility: string; // hidden | rumored | known (unknown values are treated as hidden)
   onFill: string; // what happens when it fills
+  /** Minimum mysteryPull before this clock may advance (plots that come for the player personally wait until they've dug). */
+  gate?: number;
   done?: boolean;
 }
 
@@ -159,6 +161,12 @@ export interface Sim {
   planRetryTurn?: number; // after a failed plan, don't retry before this turn
   agenda?: Array<{ id: string; text: string; due: number }>; // promised follow-ups (due = absolute game minute)
   offPath?: number; // consecutive turns with no progress on the player's own path
+  /**
+   * How hard the player has pulled on the mystery's yarn (clues found, secrets
+   * uncovered, mystery threads advanced). The mystery is opt-in: it stays in
+   * the background until the player chooses to dig, and only then deepens.
+   */
+  mysteryPull?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
 }
 
@@ -475,6 +483,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
         perDay: Math.max(0, fin(k.perDay, 0.4)),
         visibility: typeof k.visibility === "string" && k.visibility ? k.visibility : "hidden",
         onFill: String(k.onFill ?? `${k.name ?? k.id} comes to pass`),
+        gate: undefined,
+        ...(Number.isFinite(Number(k.gate)) && Number(k.gate) > 0 ? { gate: Math.round(Number(k.gate)) } : {}),
       };
     });
   s.threads = (Array.isArray(s.threads) ? s.threads : [])
@@ -510,6 +520,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
     .map((a, i) => ({ id: String(a.id || `ag${i + 1}`), text: String(a.text).slice(0, 300), due: Math.round(fin(a.due, 0)) }))
     .slice(-30);
   s.offPath = Math.max(0, Math.round(fin(s.offPath, 0)));
+  s.mysteryPull = Math.max(0, Math.round(fin(s.mysteryPull, 0)));
   delete (s as unknown as Record<string, unknown>).ladder; // superseded by career
   s.replan = typeof s.replan === "string" && s.replan ? s.replan : null;
   if (s.career && !(isObj(s.career) && isObj(s.career.position))) s.career = null;

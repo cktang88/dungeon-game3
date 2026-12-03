@@ -384,3 +384,38 @@ test("pronouns default to they/them and survive repair; sheet carries them", asy
   await run(g, "player.pronouns = 'he/him'");
   assert.equal(g.state.player.pronouns, "he/him");
 });
+
+test("mystery is opt-in: pull grows only from digging; personal clocks wait; brief adapts", async () => {
+  const { directorBrief } = await import("../src/director.js");
+  const g = setup();
+  const qd = g.state.sim.clocks.find((c) => c.id === "qd-reacquire")!;
+  const surge = g.state.sim.clocks.find((c) => c.id === "surge-night")!;
+  passTime(g.state, 60 * 24 * 5);
+  assert.equal(qd.filled, 0, "Quiet Division must not come for an un-curious player");
+  assert.ok(surge.filled > 0, "distant world clocks keep running");
+  let brief = directorBrief(g.state);
+  assert.match(brief, /MYSTERY: not pulled \(0\)/);
+  assert.doesNotMatch(brief, /Three Missing Days/);
+  // ordinary play does not pull
+  await run(g, "beat('ambition','took a shift'); advance(30)");
+  assert.equal(g.state.sim.mysteryPull ?? 0, 0);
+  // digging does
+  await run(g, "clue('self-message','a message from myself'); clue('self-message','again')");
+  assert.equal(g.state.sim.mysteryPull, 1, "a repeated clue doesn't count twice");
+  await run(g, "reveal('halden-ito', 1)");
+  assert.equal(g.state.sim.mysteryPull, 1, "public faces aren't secrets");
+  await run(g, "reveal('halden-ito', 2); beat('tideline','found Mara')");
+  assert.equal(g.state.sim.mysteryPull, 3);
+  brief = directorBrief(g.state);
+  assert.match(brief, /MYSTERY: pulled hard \(3\)/);
+  passTime(g.state, 60 * 24 * 3);
+  assert.ok(g.state.sim.clocks.find((c) => c.id === "qd-reacquire")!.filled > 0, "once they've dug, the conspiracy notices");
+  const { repairState } = await import("../src/state.js");
+  const copy = structuredClone(g.state) as any;
+  copy.sim.mysteryPull = "lots";
+  copy.sim.clocks[0].gate = -4;
+  repairState(copy, { location: g.state.player.location });
+  assert.equal(copy.sim.mysteryPull, 0);
+  assert.ok(!("gate" in copy.sim.clocks[0]) || copy.sim.clocks[0].gate === undefined);
+  assert.equal(JSON.parse(JSON.stringify(copy)).sim.clocks[0].gate, undefined);
+});

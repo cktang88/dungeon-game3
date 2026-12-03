@@ -228,7 +228,7 @@ test("DM turn: director brief + referee in context, tool loop, narration", async
   const blocks = requests[0].messages[0].content as Array<{ text: string; cache_control?: unknown }>;
   assert.ok(blocks[0].cache_control, "scene context is cached across the turn's steps");
   const ctx = blocks.map((b) => b.text).join("");
-  assert.match(ctx, /<director>[\s\S]*BACKGROUND THREADS[\s\S]*tideline/);
+  assert.match(ctx, /<director>[\s\S]*MYSTERY: not pulled/);
   assert.match(ctx, /<referee model="jev">/);
   assert.equal(requests[1].messages[2].content[0].is_error, false);
   assert.equal(state.sim.quiet, 1);

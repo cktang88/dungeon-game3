@@ -1,5 +1,7 @@
 # THE MYSTERY — DM ONLY
-Never quote this file to the player. Reveal the truth only through play: clues, NPCs, places, consequences. The player may go anywhere; the mystery comes to them too (the antagonists act on their own clock).
+
+> **Opt-in.** This is a rabbit hole for players who choose to dig. Never push it: it lives at the edges until the player pulls a thread, and each pull earns the next yarn. The <director> brief reports how much they've pulled (clues found, secrets uncovered). Plots that target the player personally (Quiet Division coming for them) wait until they've dug deep.
+Never quote this file to the player. Reveal the truth only through play: clues, NPCs, places, consequences. The player may go anywhere and may ignore this entirely. The antagonists act on their own clock, but only as distant news until the player digs in.
 
 ## The truth (layered — players peel it roughly in order)
 1. **Surface:** People in the Ninth Ward are vanishing after cheap Recall sessions. Some come back "wrong": calm, distant, remembering lives they never lived, speaking 2050s slang. The street calls them **Echoes**.
@@ -38,7 +40,7 @@ Never quote this file to the player. Reveal the truth only through play: clues, 
 Record with clue(id, text) when the player genuinely learns it.
 
 ### Conclusion A — "My memory was taken on purpose." (leads to: dig into Halden-Ito, find Mara)
-- `self-message`: a hidden, self-signed partition in the player's familiar (tech DC 12 to open, or the familiar 'remembers' under pressure). It holds a 20-second recording of the player, soaked and panicked: "If you're watching this you've been edited. Don't trust the clinic. Find Mara at the Lamplight. Then go down. They're singing." Triggers if the player questions their familiar, sleeps and dreams, or after ~3 turns of ignoring it (a corrupted autoplay).
+- `self-message`: a hidden, self-signed partition in the player's familiar (tech DC 12 to open, or the familiar 'remembers' under pressure). It holds a 20-second recording of the player, soaked and panicked: "If you're watching this you've been edited. Don't trust the clinic. Find Mara at the Lamplight. Then go down. They're singing." Only found if the player goes looking: questioning their familiar about the missing days, trying to recover their memory, or poking at the partition. It never plays by itself.
 - `clinic-records` — Ninefold's intake log shows the player arrived unconscious, escorted by "QD" staff, at 03:10 three days ago — not a routine session.
 - `wrist-mark`: a fresh Halden-Ito access stamp under the skin of the player's wrist, from wherever their tideline link took them. Any scanner, a Lantern fixer or a marshal recognizes it.
 - `nurse-pell` — Nurse Odette Pell at Ninefold is guilty; she'll whisper "You weren't the first this week" if treated kindly.

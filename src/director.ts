@@ -38,8 +38,9 @@ export function passTime(state: GameState, minutes: number, rand: () => number =
   // Faction clocks: expected ticks = perDay * elapsed days; roll the fraction.
   const elapsedDays = m / 1440;
   const skipLabel = days >= 1 ? `during a ${days}-day stretch ending ${clockString(state.clock)}` : undefined;
+  const pull = state.sim.mysteryPull ?? 0;
   for (const c of state.sim.clocks) {
-    if (c.done) continue;
+    if (c.done || (c.gate ?? 0) > pull) continue;
     const expected = c.perDay * elapsedDays;
     let ticks = Math.floor(expected);
     if (rand() < expected - ticks) ticks++;
@@ -134,7 +135,7 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
   // Pulse: every turn one running clock moves a step, so the world visibly acts within a
   // normal session (not only during time-skips). Weighted by rate and by progress, so
   // plans that are nearly done tend to land instead of everything creeping in parallel.
-  const running = s.clocks.filter((c) => !c.done && c.perDay > 0);
+  const running = s.clocks.filter((c) => !c.done && c.perDay > 0 && (c.gate ?? 0) <= (s.mysteryPull ?? 0));
   if (running.length) {
     const weight = (c: (typeof running)[number]) => c.perDay * (1 + (2 * c.filled) / c.segments);
     const total = running.reduce((a, c) => a + weight(c), 0);
@@ -239,7 +240,18 @@ export function directorBrief(state: GameState): string {
       out.push("MISSING: no 'path' thread for the player's ambition. Open one now with thread({id:'ambition', kind:'path', title, next}) where next is a concrete first rung within reach (a person to see, a job to try, a place to go).");
     }
   }
-  const threads = s.threads.filter((t) => t.status === "active" && t.kind !== "path");
+  // The mystery is opt-in: tell the DM exactly how much of it the player has asked for.
+  const pull = s.mysteryPull ?? 0;
+  if (state.mode.kind !== "creation") {
+    out.push(
+      pull === 0
+        ? "MYSTERY: not pulled (0). Keep it out of the way: no NPC brings it up, no scene is about it. At most one faint ambient detail every few scenes (a gauge a little high, a name on a board, a hum at night). If the player picks at something, answer honestly and let them find the next yarn."
+        : pull < 3
+          ? `MYSTERY: lightly pulled (${pull}). The player has picked at it: when they dig, reward them with real leads (one clue at a time, three paths to every conclusion). Don't push it on them when they're doing other things.`
+          : `MYSTERY: pulled hard (${pull}). They're in it now: the conspiracy has noticed them and may act on them directly (gated clocks are live).`,
+    );
+  }
+  const threads = s.threads.filter((t) => t.status === "active" && t.kind !== "path" && (t.known || pull > 0));
   if (threads.length) {
     out.push("BACKGROUND THREADS (advance with beat(); the player only knows the ones marked known; if the player has declined a hook twice, let it simmer off-screen):");
     // stalest first, but rotate past the first 5 so every thread eventually gets attention

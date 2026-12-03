@@ -8,7 +8,7 @@ const clock = (c: Omit<Clock, "filled"> & { filled?: number }): Clock => ({ fill
 
 export function seedClocks(): Clock[] {
   return [
-    clock({ id: "qd-reacquire", faction: "halden-ito", name: "Quiet Division re-acquires the player", segments: 6, perDay: 0.6, visibility: "hidden",
+    clock({ id: "qd-reacquire", faction: "halden-ito", name: "Quiet Division re-acquires the player", segments: 6, perDay: 0.6, visibility: "hidden", gate: 3,
       onFill: "Quiet Division operative Ilse Varga makes contact with the player — a polite 'follow-up appointment', a tail, or a visit to someone close to them." }),
     clock({ id: "deep-harvest", faction: "halden-ito", name: "Deep harvest preparations at -4", segments: 12, perDay: 0.3, visibility: "hidden",
       onFill: "Halden-Ito launches a deep harvest in the Catacombs: extraction crews go down, the hum spikes city-wide, Echoes collapse in the streets." }),
@@ -24,7 +24,7 @@ export function seedClocks(): Clock[] {
       onFill: "House Vey files salvage claims on a whole Fallow sector of the Manifold; hundreds of Vey forks move in overnight." }),
     clock({ id: "long-short", faction: "the-exchange", name: "The Long Shorts' play", segments: 5, perDay: 0.4, visibility: "hidden",
       onFill: "An Exchange market suddenly prices Ninth Ward waterfront property near zero; residents panic; someone made a fortune." }),
-    clock({ id: "kowalczyk", faction: "accord-marshals", name: "Marshal Kowalczyk's buried case", segments: 6, perDay: 0.3, visibility: "hidden",
+    clock({ id: "kowalczyk", faction: "accord-marshals", name: "Marshal Kowalczyk's buried case", segments: 6, perDay: 0.3, visibility: "hidden", gate: 2,
       onFill: "Marshal Ade Kowalczyk is reassigned off-world — and instead goes rogue, looking for anyone who knows about the clinics." }),
     clock({ id: "cook-echo", faction: "slow-kitchens", name: "Kitchens buying taste memories", segments: 4, perDay: 0.5, visibility: "rumored",
       onFill: "Another Kettle Street cook becomes an Echo mid-service, cooking a dish nobody has made since 2061." }),
@@ -42,12 +42,12 @@ export function seedClocks(): Clock[] {
 export function seedThreads(): Thread[] {
   const t = (x: Omit<Thread, "beats" | "stage" | "lastTurn">): Thread => ({ beats: [], stage: 0, lastTurn: 0, ...x });
   return [
-    t({ id: "tideline", title: "Three Missing Days", kind: "spine", status: "active", known: true,
-      next: "The player discovers the message they hid from themselves.", involves: ["halden-ito", "lantern-compact"] }),
-    t({ id: "rising-water", title: "The Rising Water", kind: "faction", status: "active", known: false,
-      next: "Someone mentions the pumps are losing — the water is wrong.", involves: ["tidewardens", "civic-steward", "the-exchange"] }),
-    t({ id: "wren", title: "The Wren Question", kind: "faction", status: "active", known: false,
-      next: "A delegation-board shows an anonymous delegate called Wren climbing fast.", involves: ["liquid-ward"] }),
+    t({ id: "tideline", title: "Three Missing Days", kind: "spine", status: "dormant", known: true,
+      next: "Only if the player gets curious about the missing days: their familiar holds something they hid from themselves.", involves: ["halden-ito", "lantern-compact"] }),
+    t({ id: "rising-water", title: "The Rising Water", kind: "faction", status: "dormant", known: false,
+      next: "Ambient only until pulled: a gauge needle a little high, a pump crew working late.", involves: ["tidewardens", "civic-steward", "the-exchange"] }),
+    t({ id: "wren", title: "The Wren Question", kind: "faction", status: "dormant", known: false,
+      next: "Ambient only until pulled: a name, Wren, climbing on a delegation-board.", involves: ["liquid-ward"] }),
     t({ id: "clean-water", title: "Clean Water", kind: "faction", status: "dormant", known: false,
       next: "Unforked youths are seen near the Breach with Tidewarden tools.", involves: ["the-unforked", "halden-ito"] }),
     t({ id: "vey-gambit", title: "The Vey Gambit", kind: "faction", status: "dormant", known: false,

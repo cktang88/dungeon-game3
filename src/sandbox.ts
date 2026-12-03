@@ -264,6 +264,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       const isNew = !hasOwn(p.clues, id);
       p.clues[id] = text;
       if (isNew) {
+        sim.mysteryPull = (sim.mysteryPull ?? 0) + 1; // finding clues is how the player pulls the yarn
         world.append("clues.md", `- **${id}** (${clockString(state.clock)}): ${text}`);
         addRenown(1, "uncovered a clue");
       }
@@ -381,6 +382,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (layer > Number(f.meta?.maxLayer ?? 3)) f.meta = { ...f.meta, maxLayer: layer };
       const prev = hasOwn(sim.reveals, faction) ? sim.reveals[faction] : 0;
       if (layer > prev) {
+        if (layer >= 2) sim.mysteryPull = (sim.mysteryPull ?? 0) + 1; // secrets, not public faces, count as digging
         sim.reveals[faction] = layer;
         addRenown(layer * 2, `learned ${faction} L${layer}`);
       }
@@ -442,6 +444,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (t.status === "resolved" || t.status === "failed") throw new Error(`thread ${id} is already ${t.status}; open a new thread to continue the story`);
       t.beats.push(`[${clockString(state.clock)}] ${String(happened ?? "").slice(0, 400)}`);
       const spot = regGet(state, "threadKinds", t.kind)?.meta?.spotlight === "path" ? ("path" as const) : ("other" as const);
+      if (t.kind === "spine") sim.mysteryPull = (sim.mysteryPull ?? 0) + 1; // advancing the mystery itself
       sim.spotlight = [...(sim.spotlight ?? []), spot].slice(-8);
       t.stage += 1;
       t.lastTurn = state.turn;

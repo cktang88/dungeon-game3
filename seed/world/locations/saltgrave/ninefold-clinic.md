@@ -17,7 +17,7 @@ A small, warm room grown from pale coral-concrete, the walls faintly ridged like
 - Staff corridor: a door keyed to staff signatures (tech DC 12 to spoof, or get a staff member to sign you through) leads to records and Dr. Kray's office.
 - The player's familiar: has a hidden, self-signed partition (clue `self-message`).
 ## People
-- npcs/odette-pell.md — night carer, human (Charter law requires a human carer on shift), keeps glancing at the player.
+- npcs/odette-pell.md — night carer, human (Charter law requires a human carer on shift); tired, kind, carefully incurious unless asked the right question.
 - npcs/anselm-kray.md — clinic director; in his office until 01:00.
 ## Secrets
 - The player arrived at 03:10 three days ago, unconscious, escorted by Quiet Division; 72 hours of memory were removed (`clinic-records`).
