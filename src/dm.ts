@@ -14,6 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { modeGuidance } from "./machine.js";
 import { SYSTEM_PROMPT } from "./prompt.js";
+import { SYSTEM_PROMPT_LEAN } from "./prompt-lean.js";
 import { audit } from "./auditor.js";
 import { planCareer, replanCareer } from "./planner.js";
 import { afterTurn, directorBrief } from "./director.js";
@@ -39,6 +40,8 @@ const RECENT_TURNS = 6;
  */
 const LONG_CONTEXT = process.env.DM_CONTEXT !== "rebuild";
 const HISTORY_CHARS = 400_000; // ~100k tokens
+/** Prompt variant. "full" (default): the long system prompt and full scene dump. "lean": a short brief plus a small <state> block (long-context only). */
+const LEAN = LONG_CONTEXT && process.env.DM_PROMPT === "lean";
 
 const RunCodeInput = z.object({ code: z.string().min(1) });
 
@@ -114,6 +117,52 @@ export class DungeonMaster {
     if (this.pendingAudit === p) this.pendingAudit = null;
   }
 
+  /**
+   * Lean mode: only what the model can't read in the conversation itself: the
+   * clock, the sheet's real numbers, where the player is and who is here, what's
+   * tracked here, what's due, and at most a couple of director priorities.
+   */
+  private leanContext(): string {
+    const s = this.state;
+    const p = s.player;
+    const keep = /^(DIRECTOR'S PRIORITIES|AGENDA DUE NOW|AGENDA COMING UP|WORLD EVENTS|LAST NARRATION BROKE|STOP REPEATING|OVERUSED MOTIFS|MONEY LANDED|MISSING:|MYSTERY: (lightly|pulled))/;
+    const brief: string[] = [];
+    let on = false;
+    for (const l of directorBrief(s, this.world).split("\n")) {
+      if (/^[-\s]/.test(l)) {
+        if (on) brief.push(l);
+        continue;
+      }
+      on = keep.test(l);
+      if (on) brief.push(l);
+    }
+    const tracked = sceneAttrs(this.world, s, 1500);
+    const locRaw = this.world.read(p.location) ?? "";
+    const locBody = publicText(locRaw).replace(/^---[\s\S]*?---\s*/, "").split(/\n## /)[0].trim().slice(0, 700);
+    const older = (s.history?.[0]?.t ?? 1) > 1 ? memoryBlocks(s, 0, s.history?.[0]?.t) : []; // only what has scrolled out of the conversation
+    const sheet = [
+      `${p.name || "(unnamed)"} (${p.pronouns}); hp ${p.hp}/${p.maxHp}; cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""}`,
+      `carrying: ${p.inventory.map((i) => `${i.qty > 1 ? `${i.qty}x ` : ""}${i.name}`).join(", ") || "nothing"}`,
+      `job: ${p.occupation ? `${p.occupation.title} at ${p.occupation.employer}` : "none"}; augments: ${p.augments.join(", ") || "none"}${p.conditions.length ? `; conditions: ${p.conditions.slice(-6).join(", ")}` : ""}`,
+      `stats: ${Object.entries(p.stats).map(([k, v]) => `${k} ${v}`).join(", ")}${p.background ? `; background: ${p.background.slice(0, 300)}` : ""}`,
+    ].join("\n");
+    return [
+      `<state turn="${s.turn}">`,
+      `TIME: ${clockString(s.clock)} (${p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time"})`,
+      `MODE: ${modeGuidance(s.mode).slice(0, 400)}`,
+      `PLAYER:\n${sheet}`,
+      whereLine(s, this.world),
+      locBody ? `THIS PLACE: ${locBody}` : "",
+      tracked ? `TRACKED HERE:\n${tracked}` : "",
+      s.sim.correction ? `FIX THIS (a continuity error in your last narration): ${s.sim.correction}` : "",
+      brief.join("\n"),
+      `</state>`,
+      ...older,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
   /** Long-context mode: the played conversation as real turns (the stable, cached prefix). */
   private historyMessages(): Anthropic.MessageParam[] {
     const h = this.state.history ?? [];
@@ -128,6 +177,7 @@ export class DungeonMaster {
 
   /** Context the DM needs every turn; everything else it searches for. Bounded in size. */
   private sceneContext(): string {
+    if (LEAN && this.state.mode.kind !== "creation") return this.leanContext();
     const s = this.state;
     const p = s.player;
     const locRaw = this.world.read(p.location) ?? `(missing location file ${p.location} — create it)`;
@@ -360,7 +410,7 @@ export class DungeonMaster {
       const stream = this.client.messages.stream({
         model: MODEL,
         max_tokens: 16000,
-        system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+        system: [{ type: "text", text: LEAN && !creating ? SYSTEM_PROMPT_LEAN : SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
         tools: TOOLS,
         tool_choice: lastStep ? { type: "none" } : { type: "auto" },
         ...(EFFORT === "none" ? {} : { output_config: { effort: EFFORT } }),
