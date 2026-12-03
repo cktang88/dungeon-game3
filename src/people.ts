@@ -220,6 +220,23 @@ export class NameGate {
           if (head.endsWith(prefix) && /(^|[^\p{L}\p{N}])$/u.test(head.slice(0, head.length - prefix.length))) cut = Math.min(cut, head.length - prefix.length);
         }
       }
+    // hold back a descriptor followed by a comma or bracket: an appositive name may come next
+    // ("the night carer, Odette Pell, ...") and the echo can only be dropped while both are unsent
+    {
+      const h2 = this.buf.slice(0, cut).toLowerCase();
+      for (const h of this.hidden) {
+        const d = (h.p.descriptor || "").toLowerCase();
+        if (!d) continue;
+        const m = new RegExp(`${esc(d)}\\s*[,(—]?\\s*$`).exec(h2);
+        if (m) cut = Math.min(cut, m.index);
+        // ...or the start of one ("the night " before "carer, Odette")
+        const words = d.split(/\s+/);
+        for (let k = 1; k < words.length; k++) {
+          const pre = words.slice(0, k).join(" ") + " ";
+          if (h2.endsWith(pre) && /(^|[^\p{L}\p{N}])$/u.test(h2.slice(0, h2.length - pre.length))) cut = Math.min(cut, h2.length - pre.length);
+        }
+      }
+    }
     if (cut <= 0) return;
     const safe = this.buf.slice(0, cut);
     this.buf = this.buf.slice(cut);

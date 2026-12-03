@@ -252,6 +252,24 @@ export function introduced(state: GameState, name: string): boolean {
   return parts.some((w) => seen.includes(w.toLowerCase()));
 }
 
+/** A place's fixed address (frontmatter address:), so it never drifts to another street. */
+function addressOf(world: World, path: string): string {
+  try {
+    const a = fmField(world.read(path) ?? "", "address");
+    return a ? `, ${a} (fixed: never move it)` : "";
+  } catch {
+    return "";
+  }
+}
+function exitsOf(world: World, path: string): string {
+  try {
+    const e = exitNames(world, world.read(path) ?? "");
+    return e.length ? ` Exits: ${e.join(", ")}.` : "";
+  } catch {
+    return "";
+  }
+}
+
 /** The WHERE line: here, since when, from where, and who is here per their documents. */
 export function whereLine(state: GameState, world: World): string {
   const s = state.sim;
@@ -260,7 +278,7 @@ export function whereLine(state: GameState, world: World): string {
   const from = s.prevLoc && s.prevLoc !== here ? `, came from ${locName(world, s.prevLoc)} (${s.prevLoc})` : "";
   const people = state.sim.people && Object.keys(state.sim.people).length ? peopleHere(state, here) : presentNpcs(world, here, 8, state);
   return [
-    `WHERE: ${locName(world, here)} (${here})${since}${from}. Narrate from HERE: ${from ? "the previous place, its doors, sounds and people are behind the player now unless someone followed on-screen. " : ""}Keep every layout detail you've stated (which way stairs go, what's next door).`,
+    `WHERE: ${locName(world, here)} (${here})${addressOf(world, here)}${since}${from}.${exitsOf(world, here)} Narrate from HERE: ${from ? "the previous place, its doors, sounds and people are behind the player now unless someone followed on-screen. " : ""}Keep every layout detail you've stated (which way stairs go, what's next door).`,
     `PEOPLE WHOSE DOCUMENT PUTS THEM HERE: ${people.length ? people.join("; ") : "none"}. Anyone else present arrived on-screen; when an NPC moves, patch their location: line. Each person is ONE person: never describe a documented person as a new stranger, and never give a stranger a name the page hasn't heard. How well someone knows the player is exactly as stated: nobody "remembers" the player from before unless it says so.`,
   ].join("\n");
 }
@@ -338,7 +356,7 @@ export const IMPOSSIBLE_RE_BASE = /\b(teleport\w*|levitat\w*|fly|flies|flap (my|
 export function scopeNotes(cap: number | null, moveLock: boolean | undefined, state: GameState, world?: World): string[] {
   const out: string[] = [];
   if (cap === 0) out.push("TURN SCOPE: this is a question, not an action. Answer it; no time passes (don't call advance() or downtime()); nobody moves; nothing changes on the sheet.");
-  else if (cap != null && cap <= 15) out.push(`TURN SCOPE: a repeated request. Answer it in place, at most ${cap} minutes of game time; no work, travel or skipping ahead.`);
+  else if (cap != null && cap <= 15) out.push(`TURN SCOPE: a repeated request. The player is only ASKING: the NPC answers it in place (firmer, or with one concrete condition), at most ${cap} minutes of game time; the player doesn't pick up tools, start work, travel or skip ahead.`);
   else if (cap != null) out.push(`TURN SCOPE: one beat of at most ${cap} minutes of game time (advance() only what the action takes). No working a shift, travelling or skipping ahead: the player didn't ask for that.`);
   if (moveLock) {
     const here = state.player.location;

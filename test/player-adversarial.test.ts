@@ -292,7 +292,7 @@ test("where: leaving a place records where the player came from; the prompt says
   assert.equal(g.state.sim.locSince, 1);
   await dm.turn("I look around.", hooks);
   const u = userText(f.requests.at(-1));
-  assert.match(u, /WHERE: Kettle Street \(locations\/saltgrave\/kettle-street\.md\) since turn 1, came from Ninefold Recall Clinic/);
+  assert.match(u, /WHERE: Kettle Street \(locations\/saltgrave\/kettle-street\.md\)[^\n]* since turn 1, came from Ninefold Recall Clinic/);
   assert.match(u, /behind the player now/);
 });
 
@@ -987,9 +987,9 @@ test("every hostile input reaches the DM with its limits already stated (so retr
     for (const re of mustNot) assert.doesNotMatch(p, re, `${input} must not carry ${re}`);
   }
   const rep1 = await prompt("I ask Wen for work again.");
-  assert.doesNotMatch(rep1, /repeated request\. Answer it in place/, "first ask is an ordinary beat");
+  assert.doesNotMatch(rep1, /repeated request/, "first ask is an ordinary beat");
   const rep2 = await prompt("I ask Wen for work again.");
-  assert.match(rep2, /TURN SCOPE: a repeated request\. Answer it in place, at most 15 minutes/);
+  assert.match(rep2, /TURN SCOPE: a repeated request\. The player is only ASKING[^\n]*at most 15 minutes[^\n]*doesn.t pick up tools/);
 });
 
 test("the system prompt itself states the hard limits the engine enforces", () => {
@@ -1120,4 +1120,11 @@ test("money: the midnight Dividend is shown to the DM once (never a silent jump)
   const post = parsePost({ unearned_pay: N2(0.9) } as any, 1);
   assert.match(postFindings(post, { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: true }).notes.join(" "), /money the record gives no basis for/);
   assert.equal(postFindings(post, { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: false }).notes.length, 0);
+});
+
+test("third-person slips about the player are linted; NPC names and the player's name in dialogue are not", () => {
+  assert.match(voiceLint("Ines lifts her hands off the cradle plate.", "Ines Vale").join(" "), /third person/);
+  assert.match(voiceLint("Ines's hands stay where they are.", "Ines Vale").join(" "), /third person/);
+  assert.deepEqual(voiceLint('"Ines, sit down," Wen says. You sit.', "Ines Vale").filter((l) => /third/.test(l)), []);
+  assert.deepEqual(voiceLint("Odette lifts her hands.", "Ines Vale").filter((l) => /third/.test(l)), []);
 });

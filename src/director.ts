@@ -207,10 +207,13 @@ export function repeatedPhrases(narrations: string[], names: string[] = []): str
  * Cheap checks on the DM's last narration: the voice rules the prompt states
  * but nothing enforced (an "I" narrator, past tense, physical money).
  */
-export function voiceLint(narration: string): string[] {
+export function voiceLint(narration: string, playerName = ""): string[] {
   const out: string[] = [];
   // drop quoted speech: NPCs may say "I" and use the past tense
   const prose = narration.replace(/["“][^"”]*["”]/g, " ");
+  // the player is "you", never "Ines lifts her hands" / "Ines's arm"
+  const first = playerName.trim().split(/\s+/)[0];
+  if (first && first.length > 1 && new RegExp(`(?<![\\p{L}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}('s|’s)?\\s+(\\p{Ll}+s|hands?|arms?|eyes?|face|voice)\\b`, "u").test(prose)) out.push(`the player written in the third person ("${first} ..."): always "you"`);
   if (/(^|[.!?]\s+)(I'm|I'll|I've|I\s+(put|walked|went|took|told|gave|saw|said|think|am|was|have|had|will|narrate))\b/m.test(prose)) out.push('narrated as "I" (the narrator is never I; second person only)');
   const past = (prose.match(/\byou\s+(\w+ed|walked|climbed|knocked|said|took|went|looked|turned|saw|felt|stood|sat|ran|gave|slid|slept|woke|came|didn't|were|had)\b/gi) ?? []).filter((m) => !/\byou\s+(need|seed|feed|bleed|speed|exceed|proceed|succeed)\b/i.test(m)).length;
   const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have|do|don't|can|hear|keep|find|get|notice|know)\b/gi) ?? []).length;
@@ -364,7 +367,7 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`SCENE RUNNING LONG: ${s.sceneTurns} turns at ${state.player.location}. Cut forward now: resolve what's pending, let the player leave, time-skip, or have something arrive. Never stall on an NPC who 'hasn't come yet'.`);
   }
   const rep = repeatedPhrases(state.recent.slice(-8).map((r) => r.dm), [state.player.name]);
-  const lint = state.recent.length ? voiceLint(state.recent.at(-1)!.dm) : [];
+  const lint = state.recent.length ? voiceLint(state.recent.at(-1)!.dm, p.name) : [];
   const ending = (t: string) => t.trim().split(/(?<=[.!?”"])\s+/).at(-1)?.toLowerCase().replace(/[^\p{L} ]/gu, "").trim() ?? "";
   const endings = state.recent.slice(-10).map((r) => ending(r.dm)).filter((e) => e.split(" ").length >= 4);
   if (endings.length >= 2 && endings.slice(0, -1).includes(endings.at(-1)!)) lint.push(`the closing line repeats an earlier turn ("${clip(endings.at(-1)!, 80)}")`);

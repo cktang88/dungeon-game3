@@ -5,6 +5,7 @@ realm: physical
 depth: 0
 district: ninth-ward
 exits: [locations/saltgrave/kettle-street.md, locations/saltgrave/lamplight.md]
+address: at the dead end of Kettle Street
 tags: [descent, stairs, to-undercroft]
 ---
 # Undercroft Stairs

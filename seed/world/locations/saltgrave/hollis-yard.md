@@ -5,6 +5,7 @@ realm: physical
 depth: 0
 district: ninth-ward
 exits: [locations/saltgrave/kettle-street.md]
+address: behind the Hollis laundry, off Kettle Street
 tags: [fight-club, yard, gambling, nights, ninth-ward]
 ---
 # Hollis Yard

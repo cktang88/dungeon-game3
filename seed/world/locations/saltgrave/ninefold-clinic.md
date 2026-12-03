@@ -6,6 +6,7 @@ depth: 0
 district: ninth-ward
 faction: halden-ito
 exits: [locations/saltgrave/kettle-street.md]
+address: upstairs on Kettle Street, its window over the kitchens
 tags: [start, halden-ito, clinic, indoors]
 ---
 # Ninefold Recall Clinic — Recovery Room 4

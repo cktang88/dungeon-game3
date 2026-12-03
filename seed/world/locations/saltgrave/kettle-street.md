@@ -6,6 +6,7 @@ depth: 0
 district: ninth-ward
 faction: slow-kitchens
 exits: [locations/saltgrave/ninefold-clinic.md, locations/saltgrave/auntie-wen-kitchen.md, locations/saltgrave/wickham-stack.md, locations/saltgrave/undercroft-stairs.md, locations/manifold/kettle-commons.md, locations/saltgrave/second-chance-pawn.md, locations/saltgrave/hollis-yard.md, locations/saltgrave/lineworks-substation-9.md]
+address: Kettle Street, Ninth Ward
 tags: [street, slow-street, kitchens, ninth-ward, hub, liquid-ward]
 ---
 # Kettle Street

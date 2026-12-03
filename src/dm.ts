@@ -144,7 +144,7 @@ export class DungeonMaster {
 
     return [
       `<mode>${modeGuidance(s.mode)}</mode>`,
-      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
+      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; any time a clock, familiar or person states is exactly this (or later, after advance()); use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
       ...(() => {
         const t = sceneAttrs(this.world, s);

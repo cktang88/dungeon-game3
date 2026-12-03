@@ -5,6 +5,7 @@ realm: physical
 depth: 0
 district: ninth-ward
 exits: [locations/saltgrave/kettle-street.md]
+address: on Kettle Street, wedged between two kitchens
 tags: [shop, pawn, memories, ninth-ward, fence, jobs]
 ---
 # Second Chance Pawn & Recall

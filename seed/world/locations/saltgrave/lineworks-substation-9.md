@@ -6,6 +6,7 @@ depth: 0
 district: ninth-ward
 faction: works-guild
 exits: [locations/saltgrave/kettle-street.md]
+address: at the far end of Kettle Street
 tags: [works-guild, grid, workplace, crew, ninth-ward, jobs]
 ---
 # Lineworks Substation 9

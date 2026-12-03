@@ -232,3 +232,34 @@ test("gate (round 5 bugs): no doubled descriptor, place names untouched, 'someon
   g.world.write("npcs/tobi-vale.md", "---\ntype: npc\nname: Tobi Vale\ndescriptor: the younger brother\n---\n# Tobi Vale");
   assert.equal(syncPeople(g.state, g.world)["npcs/tobi-vale.md"].known, true, "the player's own backstory names him");
 });
+
+test("gate: the appositive echo is dropped even when the descriptor streamed in an earlier chunk", () => {
+  const p = [person("Odette Pell", "the night carer")];
+  const text = "You told the night carer, Odette Pell, that Tobi owes forty.";
+  for (const size of [1, 3, 8, 17, 18, 20]) {
+    let out = "";
+    const g = new NameGate(p, (s) => (out += s));
+    g.beginStep();
+    for (let i = 0; i < text.length; i += size) g.push(text.slice(i, i + size));
+    g.flush();
+    assert.equal(out, "You told the night carer that Tobi owes forty.", `chunk ${size}`);
+  }
+});
+
+test("the clinic voice and Wen's husband are people too: gated until named aloud", () => {
+  const g = setup();
+  const reg = g.state.sim.people!;
+  assert.equal(reg["npcs/nine.md"].known, false);
+  assert.equal(gateNames("NINE answers from the wall.", Object.values(reg)).text, "The clinic's voice answers from the wall.");
+  assert.equal(gateNames("Nine minutes pass.", Object.values(reg)).text, "Nine minutes pass.", "the number is not the Mind");
+  g.state.player.location = KITCHEN;
+  assert.equal(gateNames("Behind the curtain, Bao hums.", Object.values(reg)).text, "Behind the curtain, the quiet old man hums.");
+});
+
+test("WHERE pins the place's address and exits", () => {
+  const g = setup();
+  g.state.player.location = KITCHEN;
+  const w = whereLine(g.state, g.world);
+  assert.match(w, /Auntie Wen's Kitchen \(locations\/saltgrave\/auntie-wen-kitchen\.md\), on Kettle Street, across the street from the Bright Bowl \(fixed: never move it\)/);
+  assert.match(w, /Exits: Kettle Street\./);
+});

@@ -6,6 +6,7 @@ depth: -1
 district: undercroft
 faction: lantern-compact
 exits: [locations/saltgrave/undercroft-stairs.md]
+address: top floor of a dead department store in the Undercroft, down the Undercroft stairs
 tags: [bar, lantern-compact, undercroft, off-grid, safe-ish, market]
 ---
 # The Lamplight

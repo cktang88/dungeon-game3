@@ -6,6 +6,7 @@ depth: 0
 district: ninth-ward
 faction: slow-kitchens
 exits: [locations/saltgrave/kettle-street.md]
+address: on Kettle Street, across the street from the Bright Bowl
 tags: [food, slow-kitchens, rumor-hub, jobs]
 ---
 # Auntie Wen's Kitchen

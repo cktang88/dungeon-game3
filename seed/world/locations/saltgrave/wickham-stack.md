@@ -6,6 +6,7 @@ depth: 0
 district: ninth-ward
 faction: civic-steward
 exits: [locations/saltgrave/kettle-street.md]
+address: off Kettle Street, Ninth Ward
 tags: [home, dividend-housing, rest, tower]
 ---
 # Wickham Stack — Pod 217

@@ -29,6 +29,7 @@ name: Lamplight Bar
 realm: physical        # or manifold, or any realm discovered in play
 depth: -1              # how far from this realm's surface (0 street, -3 below; for the Manifold layer: M2); no limit
 rhythm: <optional: what this place is doing at different hours>
+address: <street / landmark, e.g. "on Kettle Street, across from the Bright Bowl"; fixed once written>
 district: undercroft
 faction: lantern-compact
 tags: [bar, undercroft, safe-ish]
