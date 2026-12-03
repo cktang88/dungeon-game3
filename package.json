@@ -6,7 +6,7 @@
     "start": "tsx src/server.ts",
     "cli": "tsx src/index.ts",
     "typecheck": "tsc",
-    "test": "tsx --test test/*.test.ts",
+    "test": "DM_PROMPT=full tsx --test test/*.test.ts && tsx --test test/lean.test.mts",
     "test:e2e": "tsx scripts/e2e.ts",
     "review:lifepaths": "tsx scripts/lifepaths.ts",
     "review:adversarial": "tsx scripts/adversarial.ts",

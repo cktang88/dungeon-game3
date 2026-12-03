@@ -40,8 +40,12 @@ const RECENT_TURNS = 6;
  */
 const LONG_CONTEXT = process.env.DM_CONTEXT !== "rebuild";
 const HISTORY_CHARS = 400_000; // ~100k tokens
-/** Prompt variant. "full" (default): the long system prompt and full scene dump. "lean": a short brief plus a small <state> block (long-context only). */
-const LEAN = LONG_CONTEXT && process.env.DM_PROMPT === "lean";
+/**
+ * Prompt variant. "lean" (default): a short brief plus a small <state> block on top of the
+ * long conversation (blind A/B: preferred 2-1 by both judges at ~half the context).
+ * "full" (DM_PROMPT=full): the long system prompt and the full scene dump.
+ */
+const LEAN = LONG_CONTEXT && process.env.DM_PROMPT !== "full";
 
 const RunCodeInput = z.object({ code: z.string().min(1) });
 
@@ -149,7 +153,7 @@ export class DungeonMaster {
     return [
       `<state turn="${s.turn}">`,
       `TIME: ${clockString(s.clock)} (${p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time"})`,
-      `MODE: ${modeGuidance(s.mode).slice(0, 400)}`,
+      `MODE: ${modeGuidance(s.mode).replace(/<director> brief/g, "<state> block").slice(0, 400)}`,
       `PLAYER:\n${sheet}`,
       whereLine(s, this.world),
       locBody ? `THIS PLACE: ${locBody}` : "",
