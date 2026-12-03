@@ -22,6 +22,7 @@ import { clockString, dayPhase, repairState, tierOf, type GameState } from "./st
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
+import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
@@ -145,6 +146,10 @@ export class DungeonMaster {
       `<mode>${modeGuidance(s.mode)}</mode>`,
       `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
+      ...(() => {
+        const t = sceneAttrs(this.world, s);
+        return t ? [`<tracked note="what the ledger and your code have recorded about everything in this scene (attrs table). Honour it: who holds, wears, owes, feels what. Change it only by showing the change; record changes with attr().">\n${t}\n</tracked>`] : [];
+      })(),
       `<director>\n${[whereLine(s, this.world), s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
       ...memoryBlocks(s, RECENT_TURNS),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
@@ -177,6 +182,7 @@ export class DungeonMaster {
       present: presentNpcs(this.world, p.location, 8).map((x) => x.replace(/ \(npcs\/.*$/, "")),
       exits: exitNames(this.world, loc),
       clock: clockString(s.clock),
+      tracked: sceneAttrs(this.world, s, 1500),
     });
   }
 
@@ -224,13 +230,14 @@ export class DungeonMaster {
   private turnInfo: {
     pre: RefereeVerdict | null;
     historyBefore: string;
+    trackedBefore: string;
     sheetBefore: string;
     credits: number;
     inventory: Array<{ name: string; qty: number }>;
     noRecord: boolean;
     delegated: boolean;
     command: boolean;
-  } = { pre: null, historyBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
+  } = { pre: null, historyBefore: "", trackedBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
   private lastOoc = false;
   private lastElapsed = 0;
 
@@ -244,6 +251,7 @@ export class DungeonMaster {
     this.turnInfo = {
       pre: null,
       historyBefore: historyText(this.state),
+      trackedBefore: creating ? "" : sceneAttrs(this.world, this.state, 1500),
       sheetBefore: sheetText(this.state),
       credits: this.state.player.credits,
       inventory: this.state.player.inventory.map((i) => ({ ...i })),
@@ -468,7 +476,7 @@ export class DungeonMaster {
     // Jev re-reads the finished narration in parallel with the ledger (background: no added latency)
     const dice = (codeLog.match(/check \w+ dc\d+: [^\n]*/g) ?? []).join("; ");
     const postP = this.post && inPlay
-      ? this.post({ action: said, narration: finalText, dice, clock: clockString(this.state.clock), elapsed: this.lastElapsed }, { sheet: info.sheetBefore, history: info.historyBefore, inventory: info.inventory.map((i) => `${i.qty}x ${i.name}`), augments: this.state.player.augments }).catch(() => null)
+      ? this.post({ action: said, narration: finalText, dice, clock: clockString(this.state.clock), elapsed: this.lastElapsed }, { sheet: info.sheetBefore, history: info.historyBefore, tracked: info.trackedBefore, inventory: info.inventory.map((i) => `${i.qty}x ${i.name}`), augments: this.state.player.augments }).catch(() => null)
       : null;
     // No audit during creation: backstory claims ("I'm rich") must not become real items or money.
     if (this.auditor && finalText && !opts.system && !creating && !this.lastOoc) {

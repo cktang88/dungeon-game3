@@ -189,6 +189,8 @@ export interface RefereeScene {
   exits?: string[];
   /** in-game time, e.g. "Day 2, 03:10 (small hours)" */
   clock?: string;
+  /** tracked attributes of everything in the scene (attrs.ts) */
+  tracked?: string;
 }
 
 type Answer =
@@ -212,6 +214,7 @@ export async function referee(action: string, scene: RefereeScene): Promise<Refe
     `PRESENT: ${scene.present?.join("; ") || "(nobody documented; see LAST_NARRATION)"}`,
     `EXITS: ${scene.exits?.join(", ") || "(see SCENE)"}`,
     `TIME: ${scene.clock || "(unknown)"}`,
+    `TRACKED (who holds, wears, owes what; object locations):\n${scene.tracked || "(nothing tracked yet)"}`,
     `TECH (what exists in this 2100):\n${TECH_2100}`,
     `SHEET: ${(scene.sheet ?? "").slice(0, 600) || "(unknown)"}`,
     `HISTORY (what has actually happened; nothing else has):\n${(scene.history ?? "").slice(-2500) || "(nothing yet)"}`,
@@ -364,7 +367,7 @@ export interface PostVerdict {
   ms: number;
 }
 
-export async function postCheck(turn: { action: string; narration: string; dice: string; clock?: string; elapsed?: number }, scene: Pick<RefereeScene, "sheet" | "history" | "inventory" | "augments">): Promise<PostVerdict | null> {
+export async function postCheck(turn: { action: string; narration: string; dice: string; clock?: string; elapsed?: number }, scene: Pick<RefereeScene, "sheet" | "history" | "inventory" | "augments" | "tracked">): Promise<PostVerdict | null> {
   if (!REFEREE_ENABLED) return null;
   const started = Date.now();
   const state = [
@@ -373,6 +376,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
     `INVENTORY: ${scene.inventory.join(", ") || "(nothing)"}`,
     `AUGMENTS: ${scene.augments.join(", ") || "(none)"}`,
     `HISTORY (before this turn):\n${(scene.history ?? "").slice(-2500) || "(nothing yet)"}`,
+    `TRACKED (before this turn: who holds, wears, owes, feels what; where objects are):\n${(scene.tracked ?? "").slice(0, 1500) || "(nothing)"}`,
     `PLAYER_ACTION: ${turn.action.slice(0, 1000)}`,
     `DICE: ${turn.dice.slice(0, 400) || "none"}`,
     `CLOCK (after this turn): ${turn.clock ?? "?"}; ELAPSED this turn: ${turn.elapsed ?? "?"} minutes`,

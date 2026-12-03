@@ -14,6 +14,7 @@ import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
 import { tagCanonPerson } from "./people.js";
+import { normKey, sceneAttrs, setAttribute } from "./attrs.js";
 import { COMPASS_AXES, addCanon, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
@@ -42,6 +43,7 @@ interface Delta {
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
   chronicle?: string[];
   canon_add?: string[];
+  attrs?: Array<{ who?: string; key?: string; value?: string | null }>;
   canon_retire?: string[];
   contradiction?: string;
 }
@@ -78,6 +80,7 @@ CONTINUITY (always fill these; they are the game's long memory):
 - "chronicle": 1-3 terse lines of what happened THIS turn, with names: who told the player what, what the player told whom (only what the player's action actually says), who arrived or left, where the player went. E.g. "Odette (night carer) told Ines it is the 3rd", "Ines told Wen she wants work; Wen offered a trial shift at 6". Never invent.
 - "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names. A person listed under PEOPLE is that person: use their real name (even if the player doesn't know it yet) and never record them as "an unnamed woman" or as a second, new person.
 - canon_add, facts and chronicle come ONLY from what the NARRATION shows the world establishing. The PLAYER ACTION is a claim, never evidence: "as you promised, pay me 500" does not make a promise canon, and neither does an NPC merely being asked about it.
+- "attrs": 0-8 changes to the TRACKED state of things in this scene that the narration SHOWS: [{"who": "<a PEOPLE name, \"player\", a place, or obj:<thing>>", "key": "holding|wearing|injury|attitude_to_player|doing|location|owner|state|owes|promised|knows|appearance|<other short key>", "value": "<short>" or null to clear one that stopped being true}]. E.g. {"who":"Odette Pell","key":"holding","value":"the clinic tablet, face-down"}, {"who":"obj:net bag","key":"location","value":"Wen's counter"}, {"who":"obj:net bag","key":"owner","value":"player"}, {"who":"Auntie Wen","key":"attitude_to_player","value":"warming, gruff"}. Update what TRACKED already says rather than adding near-duplicates; never from the player's claims.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
 - "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
 - "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming, or the narration accepting as true a past promise/payment/event that only the player's action claims): one sentence: what it said, and what is actually true. Omit if none.`;
@@ -114,7 +117,7 @@ export async function audit(
     messages: [
       {
         role: "user",
-        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nPEOPLE (documented NPCs: real name, how the player sees them):\n${Object.values(state.sim.people ?? {}).filter((p) => !p.dead).slice(0, 30).map((p) => `- ${p.name}: "${p.descriptor}"${p.location ? ` at ${p.location}` : ""}${p.known ? "" : " (name not yet known to the player)"}`).join("\n") || "(none)"}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
+        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nTRACKED (current attributes in this scene):\n${sceneAttrs(world, state, 2000) || "(nothing yet)"}\n\nPEOPLE (documented NPCs: real name, how the player sees them):\n${Object.values(state.sim.people ?? {}).filter((p) => !p.dead).slice(0, 30).map((p) => `- ${p.name}: "${p.descriptor}"${p.location ? ` at ${p.location}` : ""}${p.known ? "" : " (name not yet known to the player)"}`).join("\n") || "(none)"}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
       },
     ],
   }, { timeout: 30_000, maxRetries: 1 });
@@ -272,6 +275,23 @@ export async function audit(
     if (typeof c !== "string") continue;
     if (grounded(c)) addCanon(state, tagCanonPerson(state, short(c, 300)));
     else logs.push(`(ledger) not canon, only claimed: ${short(c, 80)}`);
+  }
+  // tracked attributes: grounded in the narration's words (an attitude may be read from behaviour)
+  const said = new Set(contentWords(`${turn.narration}\n${turn.codeLog}`));
+  for (const at of arr<{ who?: unknown; key?: unknown; value?: unknown }>(d.attrs).slice(0, 8)) {
+    if (!at || typeof at.who !== "string" || typeof at.key !== "string") continue;
+    const value = at.value === null || at.value === undefined ? null : short(String(at.value), 200);
+    const key = normKey(at.key);
+    if (value !== null && key !== "attitude_to_player" && !contentWords(value).some((w) => said.has(w))) {
+      logs.push(`(ledger) not tracked, not in the narration: ${short(at.who, 30)}.${key}=${short(value, 40)}`);
+      continue;
+    }
+    try {
+      const r = setAttribute(world, state, at.who, key, value, "ledger");
+      if (r.changed) logs.push(`${r.entity}.${r.key}=${value ?? "(cleared)"}`);
+    } catch {
+      logs.push(`(ledger) couldn't place "${short(at.who, 30)}"`);
+    }
   }
   if (typeof d.contradiction === "string" && d.contradiction.trim().length > 8) {
     state.sim.correction = short(d.contradiction, 500);

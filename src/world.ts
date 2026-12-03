@@ -110,6 +110,14 @@ export class World {
       create table if not exists links(src text not null, dst text not null, primary key (src, dst));
       create index if not exists links_dst on links(dst);
       create table if not exists kv(k text primary key, v text not null);
+      create table if not exists attrs(
+        entity text not null, key text not null, value text not null,
+        turn integer not null default 0, source text not null default '',
+        primary key (entity, key));
+      create table if not exists attr_log(
+        id integer primary key autoincrement, entity text not null, key text not null,
+        old text, new text, turn integer not null default 0, source text not null default '');
+      create index if not exists attr_log_entity on attr_log(entity, id);
     `);
     this.indexLore();
   }
@@ -350,6 +358,34 @@ export class World {
 
   count(): number {
     return (this.db.prepare("select count(*) as n from entities").get() as { n: number }).n;
+  }
+
+  // ---- attributes (tracked state of people, places, objects) -------------
+  /**
+   * Set one attribute (null/"" clears it). Every change is logged with the turn
+   * and who made it, so "what was she holding at turn 3" has an answer.
+   * Returns false when nothing changed.
+   */
+  setAttr(entity: string, key: string, value: string | null, turn: number, source: string): boolean {
+    const old = (this.db.prepare("select value from attrs where entity = ? and key = ?").get(entity, key) as { value: string } | undefined)?.value ?? null;
+    const v = value === null || value === "" ? null : value;
+    if (old === v) return false;
+    if (v === null) this.db.prepare("delete from attrs where entity = ? and key = ?").run(entity, key);
+    else this.db.prepare("insert into attrs(entity, key, value, turn, source) values (?, ?, ?, ?, ?) on conflict(entity, key) do update set value = excluded.value, turn = excluded.turn, source = excluded.source").run(entity, key, v, turn, source);
+    this.db.prepare("insert into attr_log(entity, key, old, new, turn, source) values (?, ?, ?, ?, ?, ?)").run(entity, key, old, v, turn, source);
+    return true;
+  }
+  /** Current attributes of one entity. */
+  getAttrs(entity: string): Array<{ key: string; value: string; turn: number; source: string }> {
+    return (this.db.prepare("select key, value, turn, source from attrs where entity = ? order by key").all(entity) as Array<{ key: string; value: string; turn: number; source: string }>).map((r) => ({ ...r }));
+  }
+  /** Entities whose attribute `key` has exactly this value (e.g. objects whose location is here). */
+  entitiesWhere(key: string, value: string): string[] {
+    return (this.db.prepare("select entity from attrs where key = ? and value = ? order by entity").all(key, value) as { entity: string }[]).map((r) => r.entity);
+  }
+  /** Change history, newest first. */
+  attrHistory(entity: string, limit = 20): Array<{ key: string; old: string | null; new: string | null; turn: number; source: string }> {
+    return (this.db.prepare("select key, old, new, turn, source from attr_log where entity = ? order by id desc limit ?").all(entity, Math.max(1, Math.min(200, limit))) as Array<{ key: string; old: string | null; new: string | null; turn: number; source: string }>).map((r) => ({ ...r }));
   }
 
   // ---- key/value (game state) -------------------------------------------

@@ -36,6 +36,7 @@ function sealed<T>(fn: () => T): T {
 const FORBIDDEN_CODE = /\b(__proto__|prepareStackTrace|captureStackTrace|getPrototypeOf|setPrototypeOf|__defineGetter__|__lookupGetter__)\b|\bprocess\s*\.|\brequire\s*\(|\bimport\s*\(/;
 import { addEvent, passTime } from "./director.js";
 import { sameAs, tagCanonPerson } from "./people.js";
+import { resolveEntity, setAttribute } from "./attrs.js";
 import { transition, type GameEvent } from "./machine.js";
 import { COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve, writeCareerDoc } from "./planner.js";
@@ -455,6 +456,17 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return `canon: ${String(text).slice(0, 120)}`;
     },
     /** Retire a canon fact that stopped being true (the familiar was found, the debt was paid). */
+    /** Track a changing fact about someone/something: attr('npcs/odette-pell.md', 'holding', 'the clinic tablet'); null clears it. */
+    attr(entity: string, key: string, value: unknown) {
+      const r = setAttribute(world, state, String(entity ?? ""), String(key ?? ""), value, "dm");
+      return `${r.entity}.${r.key}${r.changed ? " set" : " unchanged"}`;
+    },
+    /** Current tracked attributes of an entity, and (with history=true) how they changed. */
+    attrs(entity: string, history = false) {
+      const e = resolveEntity(world, state, String(entity ?? ""));
+      if (!e) throw new Error(`attrs: can't tell who or what "${String(entity).slice(0, 60)}" is`);
+      return history ? world.attrHistory(e, 20) : Object.fromEntries(world.getAttrs(e).map((a) => [a.key, `${a.value} (T${a.turn})`]));
+    },
     unfact: (match: string) => `retired ${retireCanon(state, String(match ?? ""))} fact(s)`,
     learn: (topic: string, text: string) => codex(topic, text),
 
