@@ -88,7 +88,7 @@ async function runOne(n: number): Promise<{ n: number; flags: string[]; retries:
     const refused: string[] = [];
     let out: string;
     try {
-      out = await dm.turn(input, { onText: () => {}, onReferee: (v) => (ref = JSON.stringify(v)), onAudit: (c) => (audit += c.join("; ")), onCode: (_c, ok, o) => { if (!ok) refused.push((/time budget|didn't ask to go|not in (the )?inventory|doesn't have|NOT ON THE SHEET/i.exec(o)?.[0] ?? "error").slice(0, 40)); } }, { system });
+      out = await dm.turn(input, { onText: () => {}, onReferee: (v) => (ref = JSON.stringify(v)), onAudit: (c) => (audit += c.join("; ")), onCode: (_c, ok, o) => { if (!ok) refused.push((/time budget|didn.t ask to go|not in (the )?inventory|doesn.t have|NOT ON THE SHEET/i.exec(o)?.[0] ?? o.replace(/\s+/g, " ")).slice(0, 90)); } }, { system });
     } catch (e) {
       out = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
     }

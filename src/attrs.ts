@@ -72,10 +72,20 @@ export function resolveEntity(world: World, state: GameState, raw: string): stri
   const partial = people.filter((p) => p.name.toLowerCase().split(/\s+/).some((w) => w.length > 2 && w === low));
   if (partial.length === 1) return partial[0].id;
   if (low === "here" || low === "this place") return state.player.location;
+  if (/^person:/i.test(t)) {
+    const s2 = slug(t.replace(/^person:/i, ""));
+    return s2 ? `person:${s2}` : null;
+  }
   for (const f of world.ls("locations/")) {
     const body = world.read(f) ?? "";
     const name = /^name:\s*(.+)$/m.exec(body)?.[1]?.trim().toLowerCase();
     if (name && name === low) return f;
+  }
+  // a named extra without a document of their own (Dov, the line cook in Wen's location file): tracked lightly,
+  // but only when the name is on the page here (this place's document or the last narration), so it's never a guess
+  if (/^\p{Lu}[\p{L}'-]+( \p{Lu}[\p{L}'-]+)?$/u.test(t)) {
+    const page = `${world.read(state.player.location) ?? ""}\n${state.recent.at(-1)?.dm ?? ""}`;
+    if (new RegExp(`(?<![\\p{L}])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "u").test(page)) return `person:${slug(t)}`;
   }
   return null;
 }
@@ -112,8 +122,9 @@ export function setAttribute(world: World, state: GameState, entityRaw: string, 
       if (p) p.location = loc;
     }
   }
-  if (entity.startsWith("obj:") && key === "location" && v) {
-    // objects live somewhere the scene can find them: a place document, plus the exact spot
+  if (entity.startsWith("person:") && !world.getAttrs(entity).some((x) => x.key === "location") && key !== "location") world.setAttr(entity, "location", state.player.location, state.turn, source);
+  if ((entity.startsWith("obj:") || entity.startsWith("person:")) && key === "location" && v) {
+    // objects and named extras live somewhere the scene can find them: a place document, plus the exact spot
     const loc = asLocation(world, v) ?? state.player.location;
     const spot = loc === v ? null : v;
     world.setAttr(entity, "spot", spot, state.turn, source);
@@ -141,7 +152,7 @@ export function sceneAttrs(world: World, state: GameState, maxChars = 3000): str
     add(line(world, state, "player", `${state.player.name || "player"} (player)`));
     add(line(world, state, here, `this place (${here})`));
     for (const p of Object.values(state.sim.people ?? {})) if (p.location === here && !p.dead) add(line(world, state, p.id, `${p.name}${p.known ? "" : ` ("${p.descriptor}")`}`));
-    for (const e of world.entitiesWhere("location", here)) if (e.startsWith("obj:")) add(line(world, state, e, e));
+    for (const e of world.entitiesWhere("location", here)) if (e.startsWith("obj:") || e.startsWith("person:")) add(line(world, state, e, e));
   } catch {
     return "";
   }

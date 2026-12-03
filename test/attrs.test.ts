@@ -195,3 +195,14 @@ test("a failed turn rolls its attribute changes back with everything else", asyn
   await assert.rejects(dm.turn("I grab her wrist.", { onText: () => {} }));
   assert.deepEqual(g.world.getAttrs("npcs/odette-pell.md"), []);
 });
+
+test("named extras without a document (Dov in Wen's location file) are tracked at the place they appear; strangers aren't guessed", () => {
+  const g = setup();
+  g.state.player.location = KITCHEN;
+  assert.equal(resolveEntity(g.world, g.state, "Dov"), "person:dov");
+  assert.equal(resolveEntity(g.world, g.state, "Zebedee"), null, "not on the page here");
+  setAttribute(g.world, g.state, "Dov", "holding", "his tongs", "ledger");
+  assert.match(sceneAttrs(g.world, g.state), /person:dov: holding=his tongs \(T4\); location=locations\/saltgrave\/auntie-wen-kitchen\.md/);
+  g.state.player.location = CLINIC;
+  assert.doesNotMatch(sceneAttrs(g.world, g.state), /dov/);
+});
