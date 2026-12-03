@@ -13,7 +13,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
-import { COMPASS_AXES, normId, regGet, type GameState } from "./state.js";
+import { COMPASS_AXES, addCanon, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 interface Delta {
@@ -37,6 +37,10 @@ interface Delta {
   agenda_resolved?: Array<{ id?: unknown; paid?: unknown }>;
   promises?: Array<{ text?: unknown; in_hours?: unknown }>;
   moment?: { what: string; shifts: Partial<Record<"mercy" | "honesty" | "loyalty" | "means", number>> };
+  chronicle?: string[];
+  canon_add?: string[];
+  canon_retire?: string[];
+  contradiction?: string;
 }
 
 const SYSTEM = `You are the bookkeeper for a text RPG. The narrator described what happened this turn, and separately ran code that recorded state changes. Your job: find state changes the narration CLEARLY says happened to the player character but that the code did NOT record. Be conservative: only concrete, unambiguous events (an item handed over or taken, money paid or received, an authority logging or flagging the player, a faction clearly pleased or angered, an injury or condition starting or ending). Never invent. Never duplicate something the code already did.
@@ -56,7 +60,12 @@ Also, ONLY if the narration explicitly shows it and the code didn't record it:
 - "branch_achieved": the id of a career branch (from state.career_branches) whose milestone the narration clearly shows the player ACHIEVING this turn (not attempting). If they clearly achieved a career step in a direction that isn't listed, give a short description of it instead.
 - "moment": only for a choice the PLAYER declared in their action this turn (never an NPC's choice or the narrator's embellishment); if the player made a morally defining choice (spared or hurt someone, lied or confessed, betrayed or protected, broke or kept the rules for a reason), {"what": one sentence, "shifts": {"mercy": -2..2, "honesty": -2..2, "loyalty": -2..2, "means": -2..2}} with only the axes it really moves. mercy: ruthless(-)↔kind(+); honesty: deceptive(-)↔truthful(+); loyalty: self-first(-)↔others-first(+); means: any means(-)↔by the rules(+). Everyday small talk is not a moment.
 Work that was paid in the narration is credits_delta. Cycles are an account balance, not an item: never list cycles, tokens or money as items.
-Use known faction ids when they fit (listed in the state below); a clearly new group may be named with a new short-kebab-case id. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).`;
+Use known faction ids when they fit (listed in the state below); a clearly new group may be named with a new short-kebab-case id. "facts" = up to 2 short durable facts worth remembering (a promise made, a debt owed, a name learned).
+CONTINUITY (always fill these; they are the game's long memory):
+- "chronicle": 1-3 terse lines of what happened THIS turn, with names: who told the player what, what the player told whom (only what the player's action actually says), who arrived or left, where the player went. E.g. "Odette (night carer) told Ines it is the 3rd", "Ines told Wen she wants work; Wen offered a trial shift at 6". Never invent.
+- "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names.
+- "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
+- "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming): one sentence: what it said, and what is actually true. Omit if none.`;
 
 export async function audit(
   client: Pick<Anthropic, "messages">,
@@ -77,7 +86,10 @@ export async function audit(
     career_branches: state.sim.career?.branches.map((b) => ({ id: b.id, direction: b.direction, milestone: b.milestone })) ?? [],
     career_first_rung: state.sim.career?.firstRung?.task ?? null,
     agenda: (state.sim.agenda ?? []).map((a) => `${a.id}: ${a.text}`),
+    location: p.location,
   };
+  const canon = (state.sim.canon ?? []).map((c) => `- ${c.fact}`).join("\n") || "(none)";
+  const chron = (state.sim.chronicle ?? []).slice(-40).map((c) => `T${c.t}: ${c.text}`).join("\n") || "(none)";
   const r = await client.messages.create({
     model: MODEL,
     max_tokens: 3000,
@@ -86,7 +98,7 @@ export async function audit(
     messages: [
       {
         role: "user",
-        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}`,
+        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
       },
     ],
   }, { timeout: 30_000, maxRetries: 1 });
@@ -215,6 +227,13 @@ export async function audit(
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, short(d.ambition_progress, 300)));
+  for (const c of arr<unknown>(d.chronicle).slice(0, 3)) if (typeof c === "string" && c.trim()) addChronicle(state, short(c, 300));
+  for (const c of arr<unknown>(d.canon_retire).slice(0, 5)) if (typeof c === "string" && retireCanon(state, c)) logs.push(`no longer true: ${short(c, 80)}`);
+  for (const c of [...arr<unknown>(d.canon_add).slice(0, 3), ...arr<unknown>(d.facts).slice(0, 2)]) if (typeof c === "string") addCanon(state, short(c, 300));
+  if (typeof d.contradiction === "string" && d.contradiction.trim().length > 8) {
+    state.sim.correction = short(d.contradiction, 500);
+    logs.push(`continuity: ${short(d.contradiction, 120)}`);
+  }
   const facts = arr<unknown>(d.facts).filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 2).map((f) => short(f, 300));
   if (logs.length || facts.length) world.append("journal.md", `- [ledger] ${[...logs, ...facts].join("; ")}`);
   return logs;

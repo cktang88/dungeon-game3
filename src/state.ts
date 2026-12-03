@@ -192,7 +192,23 @@ export interface Sim {
   /** career turns in a row where a gatekeeper added a condition instead of paying out */
   gateStall?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
+  /**
+   * Long memory the DM sees every turn, beyond the last few exchanges: one or
+   * more short lines per turn (what the player actually said and did, where,
+   * and who told them what). Memory probes are answered from this, never invented.
+   */
+  chronicle?: Array<{ t: number; text: string }>;
+  /** Established facts that must not be contradicted (the ledger adds and retires them). */
+  canon?: Array<{ t: number; fact: string }>;
+  /** A continuity error the ledger caught in the last narration; shown once, then cleared. */
+  correction?: string | null;
+  /** Where the player was before this location, and since which turn they've been here. */
+  prevLoc?: string;
+  locSince?: number;
 }
+
+export const CHRONICLE_MAX = 160;
+export const CANON_MAX = 50;
 
 export interface GameTime {
   day: number;
@@ -574,6 +590,17 @@ export function repairState(state: GameState, defaults: { location: string }): v
     if (c.firstRung && !isObj(c.firstRung)) c.firstRung = null;
     c.seq = Math.max(Math.round(fin(c.seq, 0)), c.history.length);
   }
+  s.chronicle = (Array.isArray(s.chronicle) ? s.chronicle : [])
+    .filter((c) => isObj(c) && typeof c.text === "string" && c.text.trim())
+    .map((c) => ({ t: Math.max(0, Math.round(fin(c.t, 0))), text: String(c.text).slice(0, 400) }))
+    .slice(-CHRONICLE_MAX);
+  s.canon = (Array.isArray(s.canon) ? s.canon : [])
+    .filter((c) => isObj(c) && typeof c.fact === "string" && c.fact.trim())
+    .map((c) => ({ t: Math.max(0, Math.round(fin(c.t, 0))), fact: String(c.fact).slice(0, 300) }))
+    .slice(-CANON_MAX);
+  s.correction = typeof s.correction === "string" && s.correction.trim() ? s.correction.slice(0, 600) : null;
+  s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
+  s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
@@ -649,4 +676,54 @@ function ensureSerializable(state: GameState): void {
   ) as GameState;
   for (const k of Object.keys(state) as Array<keyof GameState>) delete (state as Partial<GameState>)[k];
   Object.assign(state, clean);
+}
+
+// ---------------------------------------------------------------------------
+// Long memory: chronicle (what happened, turn by turn) and canon (facts that
+// must hold). Both are bounded and shown to the DM every turn.
+// ---------------------------------------------------------------------------
+const normFact = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
+function overlap(a: string, b: string): number {
+  const words = (t: string) => normFact(t).split(" ").filter((w) => w.length > 2 || /\d/.test(w));
+  const A = new Set(words(a));
+  const B = new Set(words(b));
+  if (!A.size || !B.size) return 0;
+  // different numbers (stall 7 vs stall 14, 40 cycles vs 60) are different facts
+  const nums = (S: Set<string>) => [...S].filter((w) => /\d/.test(w)).sort().join(" ");
+  if (nums(A) !== nums(B)) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+
+export function addChronicle(state: GameState, text: string): void {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
+  if (!t) return;
+  const c = (state.sim.chronicle ??= []);
+  if (c.some((x) => x.t === state.turn && x.text === t)) return;
+  c.push({ t: state.turn, text: t });
+  if (c.length > CHRONICLE_MAX) c.splice(0, c.length - CHRONICLE_MAX);
+}
+
+/** Record an established fact. A near-duplicate replaces the older wording. Returns false if empty. */
+export function addCanon(state: GameState, fact: string): boolean {
+  const f = String(fact ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  if (f.length < 4) return false;
+  const c = (state.sim.canon ??= []);
+  const i = c.findIndex((x) => normFact(x.fact) === normFact(f) || overlap(x.fact, f) >= 0.8);
+  if (i >= 0) c.splice(i, 1);
+  c.push({ t: state.turn, fact: f });
+  if (c.length > CANON_MAX) c.splice(0, c.length - CANON_MAX);
+  return true;
+}
+
+/** Retire facts that are no longer true (matched by substring, or by strong word overlap). Returns how many. */
+export function retireCanon(state: GameState, match: string): number {
+  const m = normFact(String(match ?? ""));
+  if (m.length < 4) return 0;
+  const c = state.sim.canon ?? [];
+  const keep = c.filter((x) => !(normFact(x.fact).includes(m) || overlap(x.fact, match) >= 0.8));
+  const n = c.length - keep.length;
+  state.sim.canon = keep;
+  return n;
 }

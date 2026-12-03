@@ -10,7 +10,7 @@
 import vm from "node:vm";
 import { addEvent, passTime } from "./director.js";
 import { transition, type GameEvent } from "./machine.js";
-import { COMPASS_AXES, REG_KINDS, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
+import { COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve, writeCareerDoc } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
@@ -252,6 +252,10 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (meta.type && !/location|place|room|shard|area|district|site|realm/i.test(meta.type)) logs.push(`(note: ${key} has type "${meta.type}", not a location)`);
       const rawDepth = String(meta.depth ?? "").trim();
       const realm = normId(meta.realm) || (/^M/i.test(rawDepth) ? "manifold" : "physical");
+      if (key !== p.location) {
+        state.sim.prevLoc = p.location;
+        state.sim.locSince = state.turn + 1; // the turn in progress
+      }
       p.location = key;
       if (!regGet(state, "realms", realm)) {
         register(state, "realms", { id: realm, desc: "discovered in play" }, "auto");
@@ -379,6 +383,13 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       return Object.values(sim.registry[kind]).map((e) => ({ id: e.id, name: e.name, desc: e.desc, origin: e.origin }));
     },
     note: (text: string) => world.append("journal.md", `- [${clockString(state.clock)}] ${text}`),
+    /** Record an established fact the story must keep (a name, who is where, what is lost or broken, a promise). */
+    fact: (text: string) => {
+      if (!addCanon(state, String(text ?? ""))) throw new Error("fact(text): give a short sentence");
+      return `canon: ${String(text).slice(0, 120)}`;
+    },
+    /** Retire a canon fact that stopped being true (the familiar was found, the debt was paid). */
+    unfact: (match: string) => `retired ${retireCanon(state, String(match ?? ""))} fact(s)`,
     learn: (topic: string, text: string) => codex(topic, text),
 
     // ---- the Director: factions, clocks, threads, events ----------------

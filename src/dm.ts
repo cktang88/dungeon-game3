@@ -24,6 +24,7 @@ import type { World } from "./world.js";
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
+import { COMMAND_TEXT, actionNotes, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -141,7 +142,8 @@ export class DungeonMaster {
       `<mode>${modeGuidance(s.mode)}</mode>`,
       `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
-      `<director>\n${directorBrief(s, this.world)}\n</director>`,
+      `<director>\n${[whereLine(s, this.world), s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
+      ...memoryBlocks(s, RECENT_TURNS),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
@@ -177,8 +179,18 @@ export class DungeonMaster {
    * state change and document write it made is rolled back, so retrying the
    * same action never pays, moves or kills twice.
    */
-  async turn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean } = {}): Promise<string> {
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** Turns never overlap: a second call (double submit, two tabs) waits for the first to finish. */
+  turn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean } = {}): Promise<string> {
+    const run = this.queue.then(() => this.turnNow(playerInput, hooks, opts));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  private async turnNow(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
     await this.flush();
+    playerInput = opts.system ? String(playerInput ?? "") : sanitizeInput(playerInput);
     repairState(this.state, { location: START_LOCATION });
     if (this.state.mode.kind === "creation" && !opts.system && playerInput.trim()) {
       const said = String(this.state.player.flags.creation_said ?? "");
@@ -203,11 +215,13 @@ export class DungeonMaster {
 
   private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
     const creating = this.state.mode.kind === "creation";
+    const command: Command = opts.system || creating ? null : parseCommand(playerInput);
+    const shownCorrection = this.state.sim.correction ?? null;
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
     this.codeLog = [];
     let verdict: RefereeVerdict | null = null;
     // During character creation the player is TELLING us who they are; that's not "dictating outcomes".
-    if (!opts.system && !creating) {
+    if (!opts.system && !creating && !command) {
       try {
         verdict = await this.refereeHints(playerInput);
       } catch {
@@ -225,12 +239,15 @@ export class DungeonMaster {
       ? `\n\n<referee model="jev">\nA fast classifier's read of this action. Advisory: you make the final call, but don't hand out easy success where it flags risk or implausibility.\n${hint}\n</referee>`
       : "";
     // The scene context is identical across every step of this turn: cache it.
+    const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state) : [];
+    const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
+    const action = command ? COMMAND_TEXT[command] : playerInput.slice(0, 4100);
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
         content: [
           { type: "text", text: this.sceneContext(), cache_control: { type: "ephemeral" } },
-          { type: "text", text: `${refereeBlock}\n\n<player_action>\n${playerInput.slice(0, 4000)}\n</player_action>` },
+          { type: "text", text: `${refereeBlock}${notesBlock}\n\n<player_action>\n${action}\n</player_action>` },
         ],
       },
     ];
@@ -343,6 +360,8 @@ export class DungeonMaster {
 
     const finalText = narration.trim();
     this.state.turn += 1;
+    if (this.state.sim.correction === shownCorrection) this.state.sim.correction = null; // shown once
+    chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     afterTurn(this.state, elapsed);
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.
@@ -351,7 +370,7 @@ export class DungeonMaster {
       this.world.append("history.md", unarchived.map((e) => `- [${e.when}] (${e.source}) ${e.text}`).join("\n"));
       for (const e of unarchived) e.archived = true;
     }
-    this.state.recent.push({ player: playerInput, dm: finalText });
+    this.state.recent.push({ player: command ? `(${command.toUpperCase()})` : playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
     return finalText;
   }
@@ -369,7 +388,7 @@ export class DungeonMaster {
     if (this.auditor && finalText && !opts.system && !creating) {
       const auditor = this.auditor;
       chain = chain.then(() =>
-        auditor(this.client, this.world, this.state, { player: playerInput, narration: finalText, codeLog })
+        auditor(this.client, this.world, this.state, { player: this.state.recent.at(-1)?.player ?? playerInput, narration: finalText, codeLog })
           .then((changes) => {
             repairState(this.state, { location: START_LOCATION });
             if (changes.length) hooks.onAudit?.(changes);
