@@ -125,12 +125,15 @@ export function afterTurn(state: GameState, minutesThisTurn: number, rand: () =>
   }
   const spent = Number.isFinite(minutesThisTurn) ? Math.max(0, minutesThisTurn) : 0;
   const report = spent < MIN_MINUTES_PER_TURN ? passTime(state, MIN_MINUTES_PER_TURN - spent, rand) : null;
-  // Pulse: with 50% chance, one running clock (weighted by its rate) moves a step.
+  // Pulse: every turn one running clock moves a step, so the world visibly acts within a
+  // normal session (not only during time-skips). Weighted by rate and by progress, so
+  // plans that are nearly done tend to land instead of everything creeping in parallel.
   const running = s.clocks.filter((c) => !c.done && c.perDay > 0);
-  if (running.length && rand() < 0.5) {
-    const total = running.reduce((a, c) => a + c.perDay, 0);
+  if (running.length) {
+    const weight = (c: (typeof running)[number]) => c.perDay * (1 + (2 * c.filled) / c.segments);
+    const total = running.reduce((a, c) => a + weight(c), 0);
     let r = rand() * total;
-    const c = running.find((x) => (r -= x.perDay) <= 0) ?? running[0];
+    const c = running.find((x) => (r -= weight(x)) <= 0) ?? running[0];
     c.filled += 1;
     s.offscreen.push(`${c.faction}: "${c.name}" advanced (${c.filled}/${c.segments})`);
     if (s.offscreen.length > 5) s.offscreen.shift();

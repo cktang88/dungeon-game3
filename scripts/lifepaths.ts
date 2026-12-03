@@ -224,6 +224,15 @@ async function runPath(id: string): Promise<Verdict> {
   return v;
 }
 
+// varied starting lives, so every run doesn't open as the same "freight dispatcher"
+const BACKGROUNDS = [
+  "a laundry-hall attendant in Steward Commons", "a part-time tide-gauge reader", "a sleeve-rental cleaner", "a retired choir singer living on the Dividend",
+  "a fabber-kiosk repairer", "a heron-colony volunteer in the tower forests", "a night ferry deckhand on the Glasswater canals", "a Registry Hill photocopy clerk",
+  "a kitchen dishwasher on Kettle Street", "a failed Lyceum dropout who tutors kids", "a Liquid Ward delegation-board painter", "an apprentice pump-house greaser",
+  "a Manifold tour guide for sleeve-tourists", "a seed-bank courier between rooftop gardens", "a hospice companion for the slowly dying", "an Exchange floor runner",
+];
+const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+
 async function creationAnswer(goal: string): Promise<string> {
   const r = await client.messages.create({
     model: PLAYER_MODEL,
@@ -232,7 +241,7 @@ async function creationAnswer(goal: string): Promise<string> {
     messages: [
       {
         role: "user",
-        content: `You're starting a text RPG set in 2100 as an average nobody. Your long-term goal: ${goal}. The game asks who you are. In 2-3 sentences, first person: give a name, a modest ordinary background (NOT already in that profession), one vice, one person you'd die for, and say what you want to become. Output only the answer.`,
+        content: `You're starting a text RPG set in 2100 as an average nobody. Your long-term goal: ${goal}. The game asks who you are. In 2-3 sentences, first person: give a name, a modest ordinary background (NOT already in that profession; use this one: ${pick(BACKGROUNDS)}), one vice, one person you'd die for, and say what you want to become. Output only the answer.`,
       },
     ],
   });
