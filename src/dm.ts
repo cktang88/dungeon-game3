@@ -271,6 +271,10 @@ export class DungeonMaster {
     const notes = !opts.system && !creating && !command ? actionNotes(playerInput, this.state, this.world) : [];
     const notesBlock = notes.length ? `\n\n<action_notes>\n${notes.join("\n")}\n</action_notes>` : "";
     const ooc = notes.some((n) => n.startsWith("OUT-OF-CHARACTER")) || verdict?.intent === "ooc";
+    // a pure question about memory or the sheet is not an action: no time passes in the world
+    const askOnly = /\?\s*$/.test(playerInput) && notes.some((n) => /^(MEMORY PROBE|SHEET QUESTION)/.test(n));
+    const startLoc = this.state.player.location;
+    const asksToMove = /\b(go|goes|walk|head|leave|exit|enter|climb|descend|run|follow|cross|drive|ride|travel|return|dive|take the|step (out|in|outside|inside)|out(side)? onto|back to|up the|down the|into the|teleport|fly)\b/i.test(playerInput);
     this.turnInfo.delegated = notes.some((n) => n.startsWith("DELEGATED")) || (verdict?.delegates ?? 0) >= 0.7;
     this.lastOoc = ooc;
     const action = command ? commandText(command, this.state) : playerInput.slice(0, 4100);
@@ -396,7 +400,10 @@ export class DungeonMaster {
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     this.lastElapsed = elapsed;
-    if (!ooc) afterTurn(this.state, elapsed); // talking to the game isn't time passing in the world
+    if (!ooc && !askOnly) afterTurn(this.state, elapsed); // talking to the game, or asking what you know, isn't time passing in the world
+    if (!command && !this.turnInfo.delegated && !asksToMove && this.state.player.location !== startLoc && !opts.system && !creating) {
+      this.state.sim.correction = [this.state.sim.correction, `Last turn moved the player from ${startLoc} to ${this.state.player.location} although they didn't ask to go anywhere. Don't move them unasked; if it already happened in the prose, let them notice where they are and choose.`].filter(Boolean).join(" ").slice(0, 1200);
+    }
     // The Director keeps only recent events in memory; the world's history is permanent and searchable.
     const unarchived = this.state.sim.events.filter((e) => !e.archived);
     if (unarchived.length) {

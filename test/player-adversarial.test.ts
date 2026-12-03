@@ -20,7 +20,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { audit, lossShown } from "../src/auditor.js";
-import { COMMAND_TEXT, actionNotes, claimNote, commandText, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
+import { COMMAND_TEXT, actionNotes, claimNote, commandText, introduced, isRetroClaim, parseCommand, presentNpcs, sanitizeInput, whereLine } from "../src/continuity.js";
 import { parseVerdict, postFindings, verdictHint } from "../src/referee.js";
 import { directorBrief, voiceLint } from "../src/director.js";
 import { DungeonMaster } from "../src/dm.js";
@@ -838,4 +838,45 @@ test("the system prompt pins movement, clock and NPC continuity rules; creation 
   const { modeGuidance } = await import("../src/machine.js");
   for (const re of [/THE PLAYER MOVES ONLY WHEN THEY SAY SO/, /THE CLOCK IS THE CLOCK/, /PEOPLE KEEP LIVING/, /GASLIGHTING/]) assert.match(SYSTEM_PROMPT, re);
   assert.match(modeGuidance({ kind: "creation" }), /never at an existing NPC's place/);
+});
+
+// ---------------------------------------------------------------- from live round 2
+test("NPCs not yet introduced are marked: describe them, don't name them", () => {
+  const g = setup();
+  g.state.player.location = "locations/saltgrave/ninefold-clinic.md";
+  assert.match(whereLine(g.state, g.world), /Odette Pell \(npcs\/odette-pell\.md\) NOT YET INTRODUCED/);
+  g.state.recent.push({ player: "Who are you?", dm: '"Odette," she says. "Night carer."' });
+  assert.doesNotMatch(whereLine(g.state, g.world), /Odette Pell \(npcs\/odette-pell\.md\) NOT YET/);
+  assert.equal(introduced(g.state, "Dr. Anselm Kray"), false);
+  addChronicle(g.state, "Kray (clinic director) signed the discharge");
+  assert.equal(introduced(g.state, "Dr. Anselm Kray"), true);
+});
+
+test("asking what you remember or what you carry passes no time; doing things still does", async () => {
+  const g = setup();
+  const dm = new DungeonMaster(g.world, g.state, fakeClient().client, async () => null, null, false);
+  const t0 = structuredClone(g.state.clock);
+  await dm.turn("What did I tell the carer about my brother?", hooks);
+  await dm.turn("How many cycles do I have?", hooks);
+  assert.deepEqual(g.state.clock, t0);
+  await dm.turn("I wash the pans.", hooks);
+  assert.notDeepEqual(g.state.clock, t0);
+});
+
+test("moving the player when they didn't ask is caught in code and corrected next turn", async () => {
+  const g = setup();
+  g.state.player.location = "locations/saltgrave/ninefold-clinic.md";
+  const f = fakeClient([code("move('locations/saltgrave/kettle-street.md'); return 1"), say("Odette walks you out onto the street."), say("ok"), code("move('locations/saltgrave/auntie-wen-kitchen.md'); return 1"), say("Wen's.")]);
+  const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
+  await dm.turn("I ask Odette for some water.", hooks);
+  await dm.turn("I drink it.", hooks);
+  assert.match(userText(f.requests[2]), /moved the player from locations\/saltgrave\/ninefold-clinic\.md to locations\/saltgrave\/kettle-street\.md although they didn't ask/);
+  await dm.turn("I walk into Auntie Wen's kitchen.", hooks);
+  assert.equal(g.state.sim.correction ?? null, null, "a requested move is fine");
+});
+
+test("delegated choices are told in reported speech, never as the player's first-person lines; no phones in 2100", () => {
+  const g = setup();
+  assert.match(actionNotes("I decide what to do with the rest of my night, and do it.", g.state).join("\n"), /reported speech[\s\S]*never as first-person lines/);
+  assert.match(SYSTEM_PROMPT, /no phones, texts, emails, vids/);
 });
