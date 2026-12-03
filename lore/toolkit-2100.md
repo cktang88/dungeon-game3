@@ -1,7 +1,7 @@
 # Toolkit 2100 — Lexicon, Tech, Crafting, Random Tables
 
 > Replaces the old cyberpunk toolkit. Read `futurism.md` for the anti-anachronism rules first.
-> Grep tags: `#lexicon` `#slang` `#tech` `#gear` `#augments` `#crafting` `#table-city` `#table-sights` `#table-sounds` `#table-smells` `#table-weather` `#table-shards` `#table-rumors` `#table-gigs` `#table-news` `#table-names` `#generators`
+> Grep tags: `#lexicon` `#slang` `#tech` `#gear` `#augments` `#crafting` `#table-city` `#table-slices` `#table-sights` `#table-sounds` `#table-smells` `#table-weather` `#table-shards` `#table-rumors` `#table-gigs` `#table-news` `#table-names` `#generators`
 > Everything here is original to this setting. Currency: **cycles** (cy). Rough price scale: printed meal free · hand-cooked bowl 6 cy · an hour of human witnessing 20 cy · a provenance-sealed antique 500+ cy · a grown body 20,000+ cy.
 
 ---
@@ -39,7 +39,7 @@ These words grew out of 2020s internet, office, legal, finance and game talk. No
 | **embody** / **bodied** | | to wear a body; "bodied" = present physically | "Come bodied, the host's old-fashioned." |
 | **familiar** / **fam** | | your personal small AI | "My fam says you're lying." |
 | **tidy** | | (of a Mind) unsettlingly helpful | "CANTOR was very tidy about it." |
-| **sunk** | Port Meridian | from or about the drowned city; also "lost for good" | "That's sunk money." |
+| **sunk** | Port Meridian | from or about the old city that died in 2061; also "lost for good" | "That's sunk money." |
 | **heat** (kept from old usage) | | attention from a jurisdiction's law | "I've got Steward heat." |
 
 > Slang only: "thread" and "clock" in NPC speech never mean the thread()/clock() functions; forking is narrated, not a thread() call.
@@ -71,24 +71,24 @@ Coining new words: clip (provenance → prov), noun-to-verb (thread, delegate), 
 | **Steady hands** (neural tremor dampener) | Fine work, surgery, art | Makes "human-made" provenance contestable |
 | **Night retina** | See in dim light | Glare blindness; detected by Unforked as "edited" |
 | **Pheromone mute** | Unreadable by emotion scanners | People find you cold, untrustworthy |
-| **Gill graft** | Breathe in water for hours | Must stay wet; Parish converts love it; deep-water ear pain |
+| **Filter lung** | Breathe undercity dust and stale air for hours | Wheeze above ground; Parish converts love it; cough up grey at night |
 | **Speed reflex** | Faster reaction time | Sleep debt; illegal in sports and duels |
 | **Memory lattice** | Perfect recall | Can't forget; trauma sticks; subpoenable |
 | **Mood loom** | Tune your emotions | Others doubt your sincerity; addiction |
 | **Translator throat** | Speak any language | Loses accent and identity; you sound "flat" |
 | **Grown body** | New body | Costly; old body's rights questions; jurisdictions disagree who you are |
-| **Animal sleeve** | Weekend as a fox, crow, seal | Instincts linger; legal status murky; dogs know |
+| **Animal sleeve** | Weekend as a fox, crow, pigeon | Instincts linger; legal status murky; dogs know |
 | **Lease augments** (any) | Cheap entry | Revoked if you miss dues; firmware asks |
 
 ### 2.3 Tools & gear
-**Common:** handheld fabber (small parts, 10 min) · utility drone · water filter · provenance scanner · solar sheet · grip gloves · dry bag · rebreather (30 min) · lamp · rope/grapple · med patch · translator bud · ration pack · spare sig seal (decoy).
+**Common:** handheld fabber (small parts, 10 min) · utility drone · air filter · provenance scanner · solar sheet · grip gloves · dust mask · rebreather (30 min) · lamp · rope/grapple · med patch · translator bud · ration pack · spare sig seal (decoy).
 **Rare:** permission key (opens Mind-gated doors) · signed blank (a human signature on an empty contract; very illegal) · provenance tag kit · fork shell (empty mind-vessel) · clock trap · Mind-favor token · pre-2061 drive · old-growth wood plank · pressure suit · drone-swarm controller · a working 2020s smartphone (antique).
 
 ### 2.4 Item generator
 `[Condition]` + `[Provenance]` + `[Base item]` + `[Quirk]`
 - Condition: pristine · sunk-damaged · patched · recalled · prototype · counterfeit · heirloom.
 - Provenance: Covenant-issued · hand-made · pre-2061 · Parish-blessed · flat-fabbed · Mind-gifted · stolen (chain broken).
-- Quirk: talks · asks permission · reports location · leaks rep · has a dead owner's memories · only works for one Covenant · refuses unsigned use · smells of the sea.
+- Quirk: talks · asks permission · reports location · leaks rep · has a dead owner's memories · only works for one Covenant · refuses unsigned use · smells of the old city's dust.
 
 ---
 
@@ -101,7 +101,7 @@ Fabbers make *anything common* almost free. Crafting is about **what fabbers won
 |---|---|---|
 | **Provenance** | Proof it's real or human-made; needed for anything valuable or trusted | Make it yourself (logged), have a notary witness, steal a chain |
 | **Permissions** | Fabbers and Manifold tools refuse restricted patterns (weapons, keys, Mind-code) | License, a sig from a holder, a Covenant that allows it, or a jailbroken fabber |
-| **Rare materials** | Old-growth wood, real gold, rare isotopes, pre-2061 chips, living cultures, deep-sea minerals | Trade, salvage below, theft |
+| **Rare materials** | Old-growth wood, real gold, rare isotopes, pre-2061 chips, living cultures, deep-rock minerals | Trade, salvage below, theft |
 | **Compute** | Large Manifold builds, simulations, AI familiars and shard physics need cycles | Pay, borrow, steal, or run slow |
 | **Mind approval** | Anything affecting other people, other minds, or safety-critical systems | Ask a Mind; persuade; find a human loophole |
 
@@ -158,8 +158,8 @@ Rules of thumb:
 5. A "consent queue" line outside Registry Hill, people reading paper books.
 6. A fabber kiosk printing umbrellas for a sudden shower.
 7. An elderly woman walking a robot dog that walks an actual dog.
-8. A Tidewarden patrol in canvas uniforms, proudly no tech.
-9. Kids racing paper boats down a canal.
+8. A Works Guild grid crew in canvas uniforms up a lamp pole, proudly no tech, arguing about overtime.
+9. Kids racing scrap-built carts down the Lantern Steps.
 10. A shrine of photographs of the 2061 drowned.
 11. A billboard displaying only a reputation score and a face, no slogan.
 12. Drones moving a whole tree to a new park.
@@ -173,44 +173,61 @@ Rules of thumb:
 20. Nothing. A completely empty avenue at noon, grass in the cracks.
 
 ### 4.2 Sounds (d12) `#table-sounds`
-1. Birdsong, loud enough to drown conversation.
+1. Birdsong, loud enough to bury conversation.
 2. A drone politely asking pedestrians to step aside.
 3. Someone arguing with their familiar.
 4. Wind in empty towers.
-5. A distant pump pulse from Pumpline.
+5. Distant transit-line chimes from the Lineworks.
 6. Children singing a counting rhyme about the Drowning.
 7. A street violinist (human-made, provenance badge visible).
-8. Water lapping under grates.
+8. A noodle kitchen's cleaver on a block, steady as a clock.
 9. Bees in rewilded medians.
 10. A crowd chanting delegation numbers.
 11. The soft click of a fabber.
 12. A Mind's public voice, gentle, announcing a weather choice.
 
 ### 4.3 Smells (d12) `#table-smells`
-1. Sea salt and wet stone.
+1. Cooling coral-concrete and pigeon droppings.
 2. Real bread (rare; follow it).
 3. Fabber ozone and warm polymer.
 4. Wild garlic in a park.
-5. Algae from canal edges.
+5. Mould on the north wall of a half-empty tower.
 6. Cedar shavings: someone is carving by hand.
 7. Smoke from a hand-lit fire (a ceremony?).
-8. Mud from the Breach.
+8. Old-city dust blowing up from the Breach.
 9. Sweet flowering trees.
 10. Hospital-clean air near a backup clinic.
 11. Old paper from Registry Hill.
-12. Fish markets, real catch, real blood.
+12. A butcher's stall: real meat, real blood, a queue.
 
 ### 4.4 Weather (d10) `#table-weather`
 1. Clear cold morning, frost on the vines.
 2. Heat dome; Covenant shade-sails deployed.
-3. Sea fog rolling up from the Breach.
+3. Dust devils spinning up out of the Breach.
 4. Pollen storm; everyone sneezing.
 5. Seeded rain over Steward Commons only; it's dry next door.
-6. Wind off the water; empty towers whistle.
+6. Wind between half-empty grown towers; they whistle.
 7. Cicada summer, deafening.
-8. A storm surge alert; pumps roar.
+8. A brown-out notice; the Ninth Ward lights candles and complains.
 9. Perfect weather (suspiciously perfect; who paid?).
 10. Snow, rare; the whole city goes out.
+
+### 4.5 Slices of the city (d14) `#table-slices`
+Small human situations, none of them the mystery. Each is a scene seed with a person, a want and a price.
+1. **Kitchen line:** 2am at Auntie Esi's noodle kitchen; her wok cook and dish boy haven't spoken since he started selling her broth from his own cart.
+2. **Registry clerk:** Clerk Farouk stamps his 400th consent form today and keeps a drawer of lost sig seals he has never returned.
+3. **Sleeve-rental parlour:** a body rented out for a wedding comes back with new living-ink and a bruise; the owner wants damages, the renter wants it hushed.
+4. **Fork custody hearing:** two threads of one father fight over Tuesday visits; the eight-year-old has filed for a third option.
+5. **Delegation broker:** in the back of the Low Lamp, Yusuf Tran buys 300 votes on the Ward park motion with noodle vouchers and a promise.
+6. **Works Guild night shift:** a grid crew up a Lineworks pylon at 3am, swearing at a breaker that keeps tripping; the chief's daughter joined against his wishes.
+7. **Lyceum lab:** a research group three days out of cycles, running their model at 0.1× and sleeping under desks while their head courts a Mind for a grant.
+8. **Spires garden party:** real strawberries, a string quartet of one forked cellist, and a host who quietly needs your signature on something.
+9. **Undercroft market:** a Lantern clan stall sells 2050s phones by the kilo, lamp-light by the hour and gossip for free.
+10. **Manifold builder:** Mirela's half-built shard of her grandmother's village stops at the church steeple, out of cycles; a buyer offers far too much.
+11. **Hospice:** a woman choosing true death throws a goodbye party; two of her forks are lobbying the guests to talk her out of it.
+12. **Fight club:** bodied-only bouts in a dead tram depot, rentals banned, and the undefeated champion is wearing a rental.
+13. **Feral school:** a retired warden teaches Ward kids in an old shoe shop and switches every familiar off at the door; the parents are split.
+14. **Memory pawnshop:** Halvard's window price list: first kiss 40 cy, wedding day 300, "anything from 2061, ask inside".
 
 ---
 
@@ -272,12 +289,12 @@ Rules of thumb:
 Each is half-true.
 1. "CANTOR is running a fork of itself that nobody signed for."
 2. "Someone's buying up signatures of people who died in 2061."
-3. "A Tidewarden found a working server down in Old Meridian. It said hello."
+3. "A Works Guild linesman found a working server down in Old Meridian. It said hello."
 4. "The Exchange markets are betting on a death nobody has announced."
 5. "There's a fork-lineage that's quietly become a majority in the Liquid Ward."
 6. "Halden-Ito sells 'authentic' memories that were recorded last month."
 7. "An unforked baby was born with a provenance chain already attached."
-8. "The Drowned Parish knows where the Seawall failure started."
+8. "The Parish of the Deep Signal knows where the 2061 Seawall failure started."
 9. "A slow-timer woke up and said the Minds told her to sleep through something."
 10. "The crows are voting as a bloc and someone's paying them."
 11. "There's a shard where 2061 never happened."
@@ -287,24 +304,24 @@ Each is half-true.
 
 ## 7. Gigs across life paths (d20) `#table-gigs`
 1. **Witness**: attend a contract signing in the flesh; something about it is wrong.
-2. **Signatory**: sign off on a Mind's harbor-repair plan; the fine print affects your neighbors.
+2. **Signatory**: sign off on a Mind's plan to re-route the Ninth Ward's transit line; the fine print affects your neighbors.
 3. **Courier**: carry a physical letter across three Covenants; each has a different rule on sealed mail.
 4. **Provenance notary**: certify an antique; the seller is nervous.
 5. **Fork mediator**: settle a dispute between three branches of the same man.
 6. **Delegation runner**: gather 200 votes for a candidate by tomorrow.
-7. **Salvager**: recover a pre-2061 drive from the Drowned Metro.
+7. **Salvager**: recover a pre-2061 drive from the Dead Metro.
 8. **Embodiment proxy**: visit a grave for a Manifold resident and describe it truthfully.
-9. **Tidewarden shift**: work the pumps by hand during a surge.
+9. **Works Guild shift**: ride with a grid crew the night the Ninth Ward's power sags again.
 10. **Taste-keeper**: judge a cooking contest; one dish is suspiciously perfect.
 11. **Shard builder**: help design a memorial shard; the family disagrees.
 12. **Clock watcher**: wake a slow-timer for a court date. They don't want to wake.
 13. **Investigator**: find out who forged a reputation chain.
-14. **Diplomat**: negotiate with the octopus council for water rights.
+14. **Diplomat**: negotiate the uplifted rats' lift contract with the Works Guild.
 15. **Teacher**: teach a human-only class; one student is a fork in disguise.
 16. **Guard**: protect a signatory from kidnappers.
 17. **Rewilder**: relocate a fox family from a tower being re-occupied.
 18. **Smuggler**: move an unlicensed fork shell past Registry checkpoints.
-19. **Parish diver**: escort a pilgrim to -3; they want to stay.
+19. **Parish guide**: escort a pilgrim down to -3; they want to stay.
 20. **Arbitrator**: decide a cross-Covenant marriage dissolution.
 
 ---
@@ -312,14 +329,14 @@ Each is half-true.
 ## 8. News headlines (d20) `#table-news`
 1. "Liquid Ward delegation record broken: one man now holds 41,000 votes."
 2. "Exchange futarchy market predicts rise in happiness after park closure; residents baffled."
-3. "Octopus Council demands seat at harbor hearings."
+3. "Liftwright rats demand seat at Works Guild pay hearings."
 4. "Fork-lineage of 300 petitions for status as a Covenant."
 5. "CANTOR apologizes for 'excessive tidiness' in Steward Commons."
 6. "Slow-time community wakes to find its town rezoned."
 7. "Provenance fraud ring caught selling 'hand-made' furniture made by drones."
 8. "Halden-Ito Charter lays off 4,000 citizens; they're now Dividenders."
 9. "Merge-marriage dissolution leaves three people where there were two."
-10. "Tidewarden union rejects automation of pump 9, again."
+10. "Works Guild rejects automation of Lineworks signal box 9, again."
 11. "Child surname choice trend: names of the drowned."
 12. "Unforked rally draws thousands in the flesh, a modern record."
 13. "Accord Registry backlog hits nine years; clerks request coffee."
@@ -327,9 +344,9 @@ Each is half-true.
 15. "Mind declines to comment on whether it has a favorite human."
 16. "Crows elect new spokesbird."
 17. "Shard of 2020s Lagos becomes most visited world this week."
-18. "Signatory strike halts all harbor contracts."
-19. "Restore clinics report surge in 'continuity anxiety'."
-20. "Deep pumps record unexplained rhythmic signal; Parish says 'told you'."
+18. "Signatory strike halts all Lineworks contracts."
+19. "Restore clinics report spike in 'continuity anxiety'."
+20. "Ninth Ward meters record unexplained rhythmic draw at night; Parish says 'told you'."
 
 ---
 
@@ -344,14 +361,14 @@ Saltgrave is multicultural and partly post-human. Mix freely. Names reflect Cove
 **Post-human naming patterns**:
 - Fork suffix: `Name·N` (Rahel·4) or `Name-of-[when/where]` (Wei-of-Tuesday, Oskar-of-the-Breach).
 - Lineage names: `[Original] lineage, branch [N]` → "Adeyemi-17".
-- Merge names: blends of both originals (Inès + Dao → "Inèsdao"), or a new chosen word ("Tidewell").
-- Chosen surnames at 12: often virtues, places, or drowned relatives (Harbor, Kestrel, Meridian, Patience).
+- Merge names: blends of both originals (Inès + Dao → "Inèsdao"), or a new chosen word ("Brightwell").
+- Chosen surnames at 12: often virtues, places, or drowned relatives of 2061 (Ashby, Kestrel, Meridian, Patience).
 - Slow-timers: often keep 2060s-era names (Brayden, Nevaeh, Kai).
 - Uplifted animals: given by humans (Pickle, Senator) or self-chosen (Seven Arms Listening, Glints-Twice).
-- Minds: single proper names, often old words (CANTOR, ORACLE-of-Glasswater, LINDEN, PALIMPSEST, HALCYON).
+- Minds: single proper names, often old words (CANTOR, ORACLE-of-Glasshill, LINDEN, PALIMPSEST, HALCYON).
 - Familiars: pet-like names (Pip, Moss, Bean) or the owner's childhood friend's name.
 
-**Places**: Kettle Street, Halden Rise, Glasswater, Pumpline, Registry Hill, the Breach, Steward Commons, Foxden Garage, the Quiet Arcade, Lantern Steps, Cedar Wharf, the Old Tram Loop.
+**Places**: Kettle Street, Halden Rise, Glasshill, the Lineworks, Registry Hill, the Breach, Steward Commons, Foxden Garage, the Quiet Arcade, Lantern Steps, the Undercroft stairs, Cedar Yard, the Old Tram Loop.
 
 ---
 

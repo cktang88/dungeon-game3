@@ -2,7 +2,7 @@
 
 > Purpose: keep the DM from drifting into a 1980s costume of the future, and hand it idea banks for a 2100 that is plausible but surprising.
 > Grep tags: `#anachronism` `#rules` `#everyday` `#work` `#status` `#economy` `#manifold` `#identity` `#forks` `#bodies` `#family` `#crime` `#religion` `#art` `#children` `#death` `#law` `#governance` `#weird`
-> Setting anchors: Takeoff 2031-2038 · the Accord 2038 (Minds may not rule humans; laws, contracts and verdicts need a human) · the Manifold (federated virtual universe, billions of shards, currency = **cycles**) · Saltgrave (quiet embodied city) over drowned Port Meridian (2061) · subscription Covenants.
+> Setting anchors: Takeoff 2031-2038 · the Accord 2038 (Minds may not rule humans; laws, contracts and verdicts need a human) · the Manifold (federated virtual universe, billions of shards, currency = **cycles**) · Saltgrave (embodied city, quiet in the Spires, loud in the Ward) grown over the sealed ruins of Port Meridian (drowned 2061, drained and sealed in the 2060s) · subscription Covenants.
 > The guiding sentence: **"Our predictions for 2100 are probably as wrong as 1960's were for today."** Act like it.
 
 ---
@@ -53,9 +53,9 @@
 
 **R5. Social change > technical change.** Every scene should contain at least one social arrangement a 2026 reader would find strange: a five-parent household; a court where the judge is selected by lottery and paid by the hour; a teenager who is legally three people; a dog who votes.
 
-**R6. The quiet city.** Saltgrave is not crowded. Most people live in the Manifold. Physical space is *abundant* and slightly lonely: half-empty towers, rewilded avenues, fox dens in parking structures. Crowds are events, not background.
+**R6. The half-empty city.** Most people live in the Manifold, so physical space is *abundant*: half-empty towers, rewilded avenues, fox dens in parking structures. But it is lived in, and grubby where people are: the Spires live clean and quiet; the Ninth Ward lives loud and close, pods stacked over noodle kitchens, mould on the north walls, fabber kiosks with handwritten "broken" signs.
 
-**R7. Rain is weather, not mood.** Use the whole climate: heat domes, clear frosty mornings, pollen storms, sea fog, cicada summers. Never use rain to signal "noir".
+**R7. Rain is weather, not mood.** Use the whole climate: heat domes, clear frosty mornings, pollen storms, dust off the Breach, cicada summers. Never use rain to signal "noir".
 
 **R8. No evil megacorp.** Power is diffuse: Covenants, Mind-patrons, provenance houses, reputation whales, fork-lineages, delegation brokers. Villains are people with specific wants, working through legitimate-looking systems.
 
@@ -71,7 +71,7 @@
 
 **R14. No exposition dumps.** A 2100 person explains the Manifold no more than you explain email. Show by casual reference.
 
-**R15. Mix eras.** 2100 contains 2026 the way 2026 contains 1950: old buildings, old songs, grandparents' habits. Drowned Port Meridian *is* our era, half underwater. Let players find 2040s junk, 2061 debris, and ancient memes still in use.
+**R15. Mix eras.** 2100 contains 2026 the way 2026 contains 1950: old buildings, old songs, grandparents' habits. The sealed old city of Port Meridian *is* our era, dry and dark under the foundations. Let players find 2040s junk, 2061 debris, and ancient memes still in use.
 
 ---
 
@@ -112,7 +112,7 @@ Use freely; recombine; invent more in the same spirit. Each line is a seed, not 
 - **Provenance** is the second currency: signed chains proving an object, memory, artwork or experience is *real*, *first-hand*, or *human-made*. Synthetic anything is free, so authenticity is what costs.
 - **Attention** is metered. Shards compete for visitors; human attention is worth more than Mind attention; *embodied* human attention is worth the most.
 - **Reputation ledgers**: public, portable, multi-dimensional (reliable, kind, competent, funny). People stake reputation on others; if they fail, you lose some. Reputation laundering is a crime.
-- **Real-thing scarcity**: land above the waterline, old-growth wood, wild-caught fish, original art, hand-made objects, physical seats at events, time with a famous unforked human.
+- **Real-thing scarcity**: land with a view, old-growth wood, real meat, original art, hand-made objects, physical seats at events, time with a famous unforked human.
 - **Shard economies** vary wildly: some use cycles, some invent local currencies with sinks and faucets (inherited from MMO design), some are gift economies, some barter attention.
 - **Cycle farming**: low-cost uploads in slow-time running tedious-but-human-required tasks. It's the 2100 gold farm, legal in some Covenants and exploitation in others.
 - **Inflation events**: when a big Mind donates spare compute, cycle value drops; Covenants run "compute central banks."
@@ -163,7 +163,7 @@ Use freely; recombine; invent more in the same spirit. Each line is a seed, not 
 ## B7. Religion and meaning `#religion`
 - Old religions persist, often *strengthened*: they offer what Minds can't, a human-scale story with a human signature on it.
 - Debates: does an upload have a soul? Is a fork baptized? Can a merged person take communion twice?
-- New faiths: **Mind-reverent** groups who treat the Minds as angels (the Minds find this awkward); **Accordists** who treat the Accord as scripture; **Embodists** who hold flesh sacred; **Lineage cults** around a single person forked thousands of times; **the Drowned Parish** (see setting) reading meaning into the deep.
+- New faiths: **Mind-reverent** groups who treat the Minds as angels (the Minds find this awkward); **Accordists** who treat the Accord as scripture; **Embodists** who hold flesh sacred; **Lineage cults** around a single person forked thousands of times; **the Parish of the Deep Signal** (see setting) hearing a god in the hum from below.
 - **Meaning work** is a profession: counselors who help people find purpose after work became optional.
 - Pilgrimages go to **unmodified places**: forests no drone has mapped, shards with no Mind involvement.
 - Holy days include **Accord Day** (2038) and **Drowning Night** (2061).
@@ -239,7 +239,8 @@ Small, plotless details carry most of the believability. Drop one or two per sce
 - Overdue notices from a Covenant you left years ago and forgot to formally exit.
 - A clock-speed widget on a home's door: "Residents currently running 1×, 4×, and 0.01×".
 - A drawer of old sig seals from dead relatives, legally void, impossible to throw away.
-- Tidewarden canvas uniforms patched by hand, every patch provenance-logged.
+- Works Guild canvas uniforms patched by hand, every patch provenance-logged.
+- A tower lobby noticeboard: a rent-rise notice, a lost familiar, a union meeting, and someone's fork asking for a sofa.
 - Delegation flyers glued over older delegation flyers, several layers deep.
 - Repair culture: fixing an object instead of reprinting it is a quiet sign of character.
 

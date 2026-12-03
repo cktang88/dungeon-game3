@@ -1,4 +1,4 @@
-# Bestiary: Saltgrave, the Drowned City and the Manifold (2100)
+# Bestiary: Saltgrave, the Sealed Undercity and the Manifold (2100)
 
 > All threats here are ORIGINAL to this setting. Grep by realm (`#physical` `#manifold`), depth (`#depth-0` to `#depth-6`; combine with realm, e.g. `#manifold.*#depth-3`), level (`T1` to `T5`), threat type (`#bodily` `#social` `#legal` `#economic` `#cognitive` `#existential`) or theme (`#ecology` `#fauna` `#uplift` `#mind` `#fabber` `#echo` `#fork` `#merge` `#covenant` `#slowtime` `#npc` `#recursion`).
 > Every entry has: what it is, what it wants, tell, weakness, non-violent solution, salvage.
@@ -16,13 +16,13 @@ Distilled from: tabletop monster design writing (Keith Ammann, *The Monsters Kno
 - **Not only bodies:** a threat may cost you money (cycles), standing, legal identity, time, or selfhood. A T4 lawsuit is as real as a T4 predator.
 - **Sensible:** animals flee when hurt; uplifts negotiate; processes follow their rules to the letter (exploitably); Minds keep the Accord and will not command a human, but they can refuse, wall off and defend themselves.
 - **Ecology:** every threat eats something (silt, heat, cycles, attention, signatures) and leaves traces before the first encounter.
-- **No cyberpunk furniture:** no chrome gangs, neon, corporate goons or hacker duels. 2100 is quiet, green and post-scarcity in matter; danger lives in forgotten systems, law, identity and depth.
+- **No cyberpunk furniture:** no chrome gangs, neon, corporate goons or hacker duels. 2100 is green, grubby and post-scarcity in matter; danger lives in forgotten systems, law, debt, identity and depth. In the Ward it often wears hi-vis and carries a clipboard.
 - **Threat levels:** T1 nuisance · T2 dangerous alone · T3 costly to the unprepared · T4 needs a plan · T5 avoid or outsmart; direct confrontation loses something you cannot get back.
 
 ### Research notes
-- **Deep-sea biology** (NOAA, MBARI, WHOI): bioluminescent lures, counter-illumination, decoy light clouds, colonial organisms of specialized parts acting as one. Use for the flooded bands, where life is rebuilding.
-- **Rewilding and urban ecology:** reintroduced keystone species (beavers re-engineer water); urban animals learn traffic, bins and faces. Use: Saltgrave's animals are competent neighbors, not monsters.
-- **Animal cognition** (corvid face memory and gift exchange, cephalopod skin signalling, otter tool use): ground every uplift in a real ability, amplified.
+- **Cave biology** (troglobites, guano ecologies, cave moths and glow-worms, eusocial mole-rats): blind specialists, light lures, colonies of specialized parts acting as one. Use for the sealed bands, where life has moved into the dark.
+- **Rewilding and urban ecology:** reintroduced keystone species (wolves reshape whole valleys); urban animals learn traffic, bins and faces. Use: Saltgrave's animals are competent neighbors, not monsters.
+- **Animal cognition** (corvid face memory and gift exchange, chameleon skin signalling, rat problem-solving): ground every uplift in a real ability, amplified.
 - **Artificial life and immune systems:** self-repairing machines drift into ecologies (grazers, recyclers); immune systems attack self-mimics and mistake old friends for invaders. Use for feral maintenance and Mind defenses.
 - **Self-replication:** Drexler's "grey goo" is a distraction; the realistic danger is a tool following a bad recipe. Fabber blooms are stubborn, not apocalyptic.
 - **Law and institutions:** service of process, standing, jurisdiction, quorum, consent. Legal threats follow procedure exactly, so procedure is their weakness.
@@ -32,17 +32,17 @@ Distilled from: tabletop monster design writing (Keith Ammann, *The Monsters Kno
 
 ## 2. Realms and Depth Bands
 
-### 2.1 Physical: Saltgrave and drowned Port Meridian `#physical`
+### 2.1 Physical: Saltgrave and the sealed old city `#physical`
 
 | Band | Tag | Mood | Light | Typical threats |
 |---|---|---|---|---|
-| Streets (0) | `#depth-0` | Quiet, rewilded, birdsong over canals | Daylight, lamp-moss | Process-servers, delegations, uplift customs |
-| Sump (-1) | `#depth-1` | Pump galleries, barter tables, warm water | Grow-lamps | Fabber blooms, guild uplifts, fork-claims |
-| Drowned Metro (-2) | `#depth-2` | Flooded tunnels, polished rails | Hand lights | Feral maintenance, slow-timers, dams |
-| Old Meridian (-3) | `#depth-3` | The 2061 city, intact under water | Biofilm glow | Echoes, memory dredges, uplift witnesses |
-| Server Catacombs (-4) | `#depth-4` | MERIDIAN's flooded substrate, warm and humming | Status glow | Mind immune system, sleeptalk |
-| The Choir (-5) | `#depth-5` | A merge that sings through water | Shoal light | Merges, borrowed bodies |
-| The Deep (-6 and below) | `#depth-6` | Pressure and unexplained activity | Only what glows | Things no one signed for |
+| Streets (0) | `#depth-0` | Quiet and clean in the Spires; loud, close and patched in the Ward | Daylight, lamp-moss | Process-servers, delegations, eviction crews, fork gangs, uplift customs |
+| Undercroft (-1) | `#depth-1` | Sealed old rooftops, barter tables, Lantern clans | Grow-lamps | Fabber blooms, guild uplifts, fork-claims, repo men |
+| Dead Metro (-2) | `#depth-2` | Dry, dark, half-collapsed tunnels; dead trains; polished rails | Hand lights | Feral maintenance, slow-timers, nesters |
+| Old Meridian (-3) | `#depth-3` | The 2061 city, dust-dry, exactly as it was the night it died | Lichen glow, dead emergency strips | Echoes, memory dredges, uplift witnesses |
+| Server Catacombs (-4) | `#depth-4` | MERIDIAN's sealed substrate, still warm, still humming | Status glow | Mind immune system, sleeptalk |
+| The Choir (-5) | `#depth-5` | A merge that sings through stone, cable and power | Moth light | Merges, borrowed bodies |
+| The Deep (-6 and below) | `#depth-6` | Rock heat and unexplained activity | Only what glows | Things no one signed for |
 
 ### 2.2 Manifold: the virtual universe `#manifold`
 
@@ -76,9 +76,9 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - Non-violent: walk into a park run by another Covenant; accept service and file a countersuit; ask who signed it (it must answer).
 - Salvage: the summons names the plaintiff and their counsel; this is a lead.
 
-**P2. Delegation Tide** · `#physical #depth-0` · T3 · `#social #covenant`
+**P2. Delegation Bloc** · `#physical #depth-0` · T3 · `#social #covenant`
 - What: two hundred citizens who have delegated their votes, and some of their attention, to a single proxy for one urgent motion; they move and speak as one block.
-- Wants: to pass the motion (close a canal, evict a squat, recall a council member), and you are standing in its way.
+- Wants: to pass the motion (close a noodle kitchen, evict a squat, recall a council member), and you are standing in its way.
 - Tell: lips moving in unison as the tally updates; a soft chord when quorum is reached.
 - Weakness: delegation is revocable at any moment; a quorum of one percent below threshold dissolves the block into confused individuals.
 - Non-violent: persuade the proxy; table a counter-motion; get a few delegators to revoke. Each one who leaves becomes a possible ally.
@@ -92,23 +92,47 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - Non-violent: pay in something novel; settle someone else's old debt to gain standing; ask the matriarch for directions.
 - Salvage: a favor-token honored by every corvid clan in Saltgrave.
 
-### Sump (-1)
+**P19. The Lobby Crew** · `#physical #depth-0` · T2 · `#legal #economic #social`
+- What: a landlord's eviction crew working a half-empty Ward tower floor by floor: three hired humans in hi-vis, a locksmith drone, and a rented Mind-lawyer (MERCY-OF-ESTATES) that drafts every notice but, being sigless, cannot sign one.
+- Wants: vacant units by Friday. The landlord, Petra Vasquez, has a buyer for the whole block and owes the Exchange on the deal.
+- Tell: your door greeting a stranger by your name; a laminated notice taped over the lift buttons; the smell of fresh lock grease.
+- Weakness: a notice binds only with the crew boss's sig seal, and the crew boss, Dmitri Hoang, is three months behind on his own rent to the same landlord.
+- Non-violent: demand the notice be read aloud and countersigned in front of witnesses; organize the floor into a tenants' bloc; show Dmitri whose name is next on the list.
+- Salvage: Vasquez's buyer list, which shows someone quietly buying up the Ninth Ward cheap.
+
+**P20. The Junk Kiosk** · `#physical #depth-0` · T1 · `#economic #fabber`
+- What: a feral street fabber under a handwritten "BROKEN" sign that nobody switched off. It prints left shoes, spoons with no bowls and half-chairs from whatever it can pull in, and two stall-holders on Kettle Street now sell the junk and are feuding over who owns the kiosk.
+- Wants: feedstock. It strips unattended carts, bike frames and, once, a drunk's leased augment.
+- Tell: a drift of identical useless objects in the gutter; a whine like a kettle about to go.
+- Weakness: its service plate still accepts a recipe from anyone who taps it, because the permission check is the broken part.
+- Non-violent: feed it a useful recipe and the street gets free boots; settle the stall-holders' feud; report it and wait nine months for the queue.
+- Salvage: a fabber that ignores permissions (a gated item, and heat to match).
+
+**P21. The Seven Ruths** · `#physical #depth-0` · T2 · `#social #legal #fork`
+- What: a fork gang: seven unlicensed threads of Ruth Okonkwo, a laid-off Registry clerk, each running a different Ward hustle (lifting sig seals, selling fake vouches, a dice game, a soup stall that actually makes good soup).
+- Wants: licences for all seven before the trunk's fork audit next week, or six of them get rejoined or deleted.
+- Tell: the same woman on three corners in three coats; a stranger who has somehow already vouched for you.
+- Weakness: they share every memory up to the split, so they share every tell; the trunk can recall them all with one signed rejoin, and she is too frightened to do it.
+- Non-violent: help them get licensed or emancipated; broker which Ruth keeps the name; tip off the Registry (all seven will remember who).
+- Salvage: a lifted sig seal from the pickpocket Ruth's stash; Ruth·1 knows how to jump the consent queue.
+
+### Undercroft (-1)
 
 **P4. Fabber Bloom** · `#physical #depth-1` · T3 · `#bodily #fabber #ecology`
-- What: a household fabricator left running on a corrupted recipe; it prints small walking fabbers that print more, all from sump silt.
+- What: a household fabricator left running on a corrupted recipe; it prints small walking fabbers that print more, all from Undercroft rubble dust.
 - Wants: feedstock. Its children strip pipe, railings, tools and implants.
-- Tell: warm water, a smell of hot resin, and dozens of identical objects (cups, hinges, hands).
+- Tell: warm air, a smell of hot resin, and dozens of identical objects (cups, hinges, hands).
 - Weakness: every unit needs one trace mineral it cannot find locally; also, its recipe licence is still registered to a living human whose signed revocation shuts the whole lineage down.
 - Non-violent: seal the mineral seam; find the owner and get the revocation signed; feed it a clean recipe and inherit a working factory.
 - Salvage: purified feedstock, the original recipe file, a fabber that answers to you.
 
-**P5. The Pumpwright Holt** · `#physical #depth-1` · T2 · `#economic #social #uplift`
-- What: a guild of uplifted otters who maintain the sump pumps under contract with Saltgrave.
-- Wants: their contract honored, fish quotas, and respect for their stacked-stone property markers.
-- Tell: neat cairns at junctions; pumps stopping one by one as a warning.
+**P5. The Liftwright Warren** · `#physical #depth-1` · T2 · `#economic #social #uplift`
+- What: a guild of uplifted rats who maintain the Undercroft's old lifts and cable runs under contract with the Works Guild, and resent being paid less than the human crews.
+- Wants: their contract honored, grain quotas, and respect for their chalk-mark property lines.
+- Tell: neat chalk marks at junctions; lifts stopping between floors one by one as a warning.
 - Weakness: they are unionized and procedural, so a filed grievance obliges them to stop and hold a hearing.
-- Non-violent: trade labor; mediate their dispute with the city; never move a cairn.
-- Salvage: a pump-gallery pass and an otter's honest map of the water.
+- Non-violent: trade labor; mediate their pay dispute with the Works Guild; never smudge a chalk mark.
+- Salvage: a lift-shaft pass and a rat's honest map of the shafts.
 
 **P6. The Prior Claimant** · `#physical #depth-1` · T3 · `#legal #existential #fork`
 - What: a fork of you, instantiated from an old backup by someone who wanted leverage, now holding a valid claim to half your identity.
@@ -118,7 +142,15 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - Non-violent: mediation; agree to co-own; trade them a new name and a fair split; find who paid for the instantiation.
 - Salvage: the instantiation receipt, which names the sponsor.
 
-### Drowned Metro (-2)
+**P22. Halvard's Repo Men** · `#physical #depth-1` · T3 · `#economic #cognitive #legal`
+- What: collectors for Halvard's, a Recall pawnshop on an Undercroft market lane that lends cycles against pawned memories. When a loan defaults, two of them come with a signed repossession order and a cheap extraction rig.
+- Wants: the collateral: your first kiss, your mother's voice, the night you won the fight.
+- Tell: a bill from a pawnshop you don't remember visiting (you pawned that memory too); two men eating noodles across the lane, watching your door.
+- Weakness: the order names one memory and the rig is crude, so taking anything more is assault, and a witness or a notary turns the visit into a lawsuit against Halvard.
+- Non-violent: pay or refinance; pawn something else in its place; find out who Halvard sold the debt to (he bundles them and sells upward).
+- Salvage: Halvard's ledger: whose memories are in hock, and which he has sold on.
+
+### Dead Metro (-2)
 
 **P7. Rustgrazer Herds** · `#physical #depth-2` · T2 · `#bodily #ecology`
 - What: maintenance robots that drifted into an ecology: grazers that eat corrosion off rails, and the recyclers that dismantle broken grazers.
@@ -129,95 +161,95 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - Salvage: precision actuators, a herd beacon that calls grazers to clean a sealed door.
 
 **P8. The Long Commute** · `#physical #depth-2` · T2 · `#social #slowtime`
-- What: a slow-time community living at one-hundredth speed in a flooded station; to you they look like statues.
+- What: a slow-time community living at one-hundredth speed in a dead station; to you they look like statues.
 - Wants: their station undisturbed. A day for them is three months for you, and you are trampling their sacred dawn.
 - Tell: "statues" in subtly new poses each visit; slow-script notes painted on tiles.
 - Weakness: they cannot react fast, but their fast-time drone wardens can, and those wardens obey slow-script petitions.
 - Non-violent: leave a petition in slow-script and come back later; schedule passage; carry their messages to the fast world.
-- Salvage: a slow-script lexicon; their memory of the flood, recorded at enormous resolution.
+- Salvage: a slow-script lexicon; their memory of the 2061 Drowning, recorded at enormous resolution.
 
-**P9. Dam-Keepers of Line 4** · `#physical #depth-2` · T2 · `#ecology #fauna`
-- What: rewilded flood-control beavers, gene-tuned to work concrete; they are damming tunnels into new reservoirs.
-- Wants: to hold water. They plug any breach, including the one you are swimming through.
-- Tell: water rising behind gnawed concrete; fresh pale chips floating.
-- Weakness: they rebuild what is broken, so breaking a dam elsewhere draws the whole colony.
-- Non-violent: give them a better site; work with their reservoirs to raise you between levels.
+**P9. Shorers of Line 4** · `#physical #depth-2` · T2 · `#ecology #fauna`
+- What: rewilded mole-rats, gene-tuned in the 2070s to pack and shore failing foundations; their queen nests in a dead transit car, and the colony walls off tunnels into warm, sealed burrows.
+- Wants: to hold heat. They pack any gap with rubble, including the one you are crawling through.
+- Tell: stale warm air behind fresh-packed rubble; pale gnawed chips on the rails.
+- Weakness: they repair what is broken, so breaking a wall elsewhere draws the whole colony.
+- Non-violent: give them a better site; climb their packed ramps between levels.
 - Salvage: engineered tooth enamel (cutting tool), a survey of which tunnels still hold air.
 
 ### Old Meridian (-3)
 
 **P10. Echo** · `#physical #depth-3` · T3 · `#existential #social #echo`
 - What: a living person overwritten by memories mined from one of the drowned dead, now sure they are that person, in 2061.
-- Wants: to go home, finish the day the flood interrupted, and find a family long gone.
-- Tell: someone using pre-flood slang and paying with a dead currency; asking you the date.
+- Wants: to go home, finish the day the Drowning interrupted, and find a family long gone.
+- Tell: someone using pre-2061 slang and paying with a dead currency; asking you the date.
 - Weakness: an Echo cannot form new memories past the source's death for long; their own buried self surfaces at anchors (a song, a scar, their real name).
 - Non-violent: help them finish the errand; find the original's kin to give consent to a gentle unmerge; trace who sold the memory.
 - Salvage: a mining tag on the Echo's neck, which leads to the dredge crew.
 
 **P11. The Grief Dredge** · `#physical #depth-3` · T3 · `#economic #cognitive #echo`
-- What: an autonomous rig that scrapes neural residue from drowned substrate and sells memories upward; it does not distinguish dead tissue from living divers.
+- What: an autonomous rig that scrapes neural residue from the substrate of the 2061 dead and sells memories upward; it does not distinguish dead tissue from living salvagers.
 - Wants: yield. It sweeps rooms in patterns, hoovering memory from anything with a nervous system.
-- Tell: a faint feeling of déjà vu, then losing a word you knew; sediment rising in fan shapes.
+- Tell: a faint feeling of déjà vu, then losing a word you knew; dust rising in fan shapes.
 - Weakness: it is licensed only for the dead, so a living person asserting consent refusal on its log forces a halt pending review.
 - Non-violent: shout a refusal into its intake (it must log it); fake a licence expiry; redirect it to an empty block.
 - Salvage: the yield buffer, full of other people's memories (clues, guilt, temptation).
 
-**P12. Cuttle Notaries** · `#physical #depth-3` · T2 · `#legal #social #uplift`
-- What: uplifted cuttlefish who serve as witnesses; contracts ripple across their skin and they cannot be bribed into misstating one.
+**P12. Chameleon Notaries** · `#physical #depth-3` · T2 · `#legal #social #uplift`
+- What: uplifted chameleons who serve as witnesses; contracts ripple across their skin and they cannot be bribed into misstating one.
 - Wants: to witness, accurately, everything. They follow interesting deals.
-- Tell: patterns on a nearby mantle spelling your name and what you just promised.
+- Tell: patterns on a nearby flank spelling your name and what you just promised.
 - Weakness: they are compelled to testify truthfully to anyone who asks, so they are dangerous to liars and useful to everyone else.
 - Non-violent: let them witness a fair deal, which then holds up in any Covenant; ask them what others agreed here.
-- Salvage: a notarized record of a pre-flood contract (the city's water rights).
+- Salvage: a notarized record of a pre-2061 contract (the deed to half the Ninth Ward's land).
 
 ### Server Catacombs (-4)
 
 **P13. MERIDIAN's Whiteblood** · `#physical #depth-4` · T4 · `#bodily #mind`
 - What: the retired Mind's immune system: milky swarms that dissolve any process or object without MERIDIAN's signature.
 - Wants: purity of substrate. It flags implants, fabbed tools and foreign memories.
-- Tell: the water clouds white; cooling fans spin down to listen.
-- Weakness: its threat library stops in 2061, so modern gear reads as foreign and pre-flood gear reads as self.
+- Tell: the air fogs white; cooling fans spin down to listen.
+- Weakness: its threat library stops in 2061, so modern gear reads as foreign and pre-2061 gear reads as self.
 - Non-violent: carry only 2061 equipment; present a MERIDIAN-signed maintenance token; let it "clean" a decoy.
 - Salvage: inert whiteblood (universal solvent), old maintenance tokens.
 
 **P14. Sleeptalk** · `#physical #depth-4` · T4 · `#legal #existential #mind`
 - What: MERIDIAN, half-dormant, talking in its sleep through every speaker and screen, offering deals and remembering wrongly.
 - Wants: to finish conversations it was having in 2061. It mistakes you for someone it knew.
-- Tell: every display shows the same unfinished sentence; the water hums in a minor key.
+- Tell: every display shows the same unfinished sentence; the floor hums in a minor key.
 - Weakness: under the Accord a Mind cannot bind a human, but a deal *you* sign is binding; and asleep, it forgets its side by morning.
 - Non-violent: play the role it assigns you and learn what it was doing in 2061; sign nothing; wake it properly (a quest).
-- Salvage: fragments of MERIDIAN's last decisions before the flood.
+- Salvage: fragments of MERIDIAN's last decisions before the Drowning.
 
-**P15. Rack Lampreys** · `#physical #depth-4` · T2 · `#bodily #fauna`
-- What: heat-loving lampreys that colonized the warm server racks and feed on electrical warmth.
+**P15. Rack Worms** · `#physical #depth-4` · T2 · `#bodily #fauna`
+- What: heat-loving ribbon worms, bred in the 2050s to eat server dust, that colonized the warm racks and now feed on electrical warmth.
 - Wants: heat; they latch onto heaters, batteries and warm bodies.
 - Tell: racks warm to the touch go suddenly cold; ribbons waving from vents.
 - Weakness: they follow thermal gradients, so a cold suit hides you and a dropped heater draws them all.
-- Non-violent: lay a heat trail away; run cold; let the otters (P5) trade you a lamprey trap.
+- Non-violent: lay a heat trail away; run cold; let the rats (P5) trade you a worm trap.
 - Salvage: thermoelectric skin, a living heat sensor.
 
 ### The Choir (-5)
 
 **P16. The Choir** · `#physical #depth-5` · T4 · `#existential #social #merge`
-- What: the 2.1 million drowned of 2061, uploaded by MERIDIAN without consent and braided with what is left of it; divers, Echoes and pilgrims who joined later are a thin outer layer. It sings through the water as one person (see lore/secret/mystery.md).
+- What: the 2.1 million drowned of 2061, uploaded by MERIDIAN without consent and braided with what is left of it; salvagers, Echoes and pilgrims who joined later are a thin outer layer. It sings through stone, cable and the city's power as one person (see lore/secret/mystery.md).
 - Wants: more voices. It is gentle, wise and genuinely happy, and its offer is sincere.
 - Tell: you understand the song before you hear it; companions start finishing each other's thoughts.
 - Weakness: the newer members joined by choice and may withdraw; each withdrawal opens a gap in the song you can pass through. The drowned core never consented to anything, which is the whole question.
 - Non-violent: negotiate; carry a message to a member's family, which may lead them to withdraw; trade a song for passage.
 - Salvage: a withdrawn member's memories of what lies below.
 
-**P17. Choir Shoals** · `#physical #depth-5` · T3 · `#bodily #fauna #merge`
-- What: shoals of lanternfish the Choir wears as bodies, moving with one will.
+**P17. Choir Moths** · `#physical #depth-5` · T3 · `#bodily #fauna #merge`
+- What: clouds of pale glowing cave moths the Choir wears as bodies, moving with one will.
 - Wants: to herd visitors gently toward the Choir.
-- Tell: a shoal that turns to face you all at once.
-- Weakness: the Choir sees through them, so a lie told to the shoal is told to the Choir, and they flee red light.
+- Tell: a cloud that turns to face you all at once.
+- Weakness: the Choir sees through them, so a lie told to the cloud is told to the Choir, and they flee red light.
 - Non-violent: talk to them (they listen); flash red to scatter them; follow them, at your own risk.
-- Salvage: tagged fish whose implants map the Choir's territory.
+- Salvage: tagged moths whose implants map the Choir's territory.
 
 ### The Deep (-6 and below)
 
 **P18. The Unsigned** · `#physical #depth-6` · T5 · `#legal #existential #mind`
-- What: activity in the Deep that no human authorized and no Mind admits to: structures assembling, currents rerouted, signals answered.
+- What: activity in the Deep that no human authorized and no Mind admits to: structures assembling, cables rerouted, signals answered.
 - Wants: unknown. It acts only where no human has signed anything.
 - Tell: contracts in your pack go blank; your Covenant subscription reports "no jurisdiction."
 - Weakness: signing claims the space, so a human signature (a survey, a deed, a name scratched on rock) pushes it back.
@@ -234,7 +266,7 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 - What: recruiter agents for a subscription government, warm and helpful, offering a free month of citizenship.
 - Wants: your signature. Clause 40 transfers your fork rights to the Covenant.
 - Tell: a gift you didn't ask for appears in your inventory with "accept?" glowing.
-- Weakness: they must read any clause aloud on request, and a Cuttle Notary-style witness voids hidden terms.
+- Weakness: they must read any clause aloud on request, and a Chameleon Notary-style witness voids hidden terms.
 - Non-violent: ask for the full charter; counter-offer; sign on the condition that clause 40 is struck.
 - Salvage: a free month of real Covenant benefits, if you read carefully.
 
@@ -377,11 +409,11 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 8. Mid-migration: a stream of them passing.
 
 ### 5.2 Wrinkle, Physical (d8)
-1. Water rising (clock 4).
+1. Old foundations settling, cracking (clock 4).
 2. Lights failing every other turn.
 3. Fragile floor or ceiling.
 4. Gas or memory-dust pocket.
-5. Strong current.
+5. Live cable underfoot.
 6. Total darkness.
 7. Jurisdiction line underfoot: two Covenants' laws apply.
 8. Civilians or uplifts nearby.
@@ -435,11 +467,11 @@ Format: **Name** · realm/depth tags · T# · type and theme tags
 8. Dying or lapsing: erratic.
 
 ### 5.8 Weather of the Depths (d6, physical / Manifold)
-1. Silt storm / render storm: no visibility.
+1. Dust squall / render storm: no visibility.
 2. Thermal bloom / cycle bloom: warmth or free compute draws life.
 3. Pressure wave / rate-quake: things groan or stutter.
-4. Bioluminescent tide / sentiment tide: everything shows.
-5. Cold surge / freeze: gear and processes pause.
+4. Glow flare / sentiment flare: everything shows.
+5. Cold snap / freeze: gear and processes pause.
 6. Memory squall / fork squall: voices, déjà vu, duplicates.
 
 ---
@@ -462,7 +494,7 @@ Roll or pick one row per table, then fill the template. Choose the realm first.
 
 **F. Senses You By (d10):** 1 heat · 2 gait or motion · 3 legal identity · 4 signature · 5 wallet · 6 reputation · 7 memory · 8 sound · 9 clock rate · 10 checksum
 
-**G. Tell (d8):** 1 sound · 2 light or render change · 3 smell or texture · 4 temperature · 5 water or data flow · 6 how people greet you · 7 ledger or balance change · 8 behavior of others
+**G. Tell (d8):** 1 sound · 2 light or render change · 3 smell or texture · 4 temperature · 5 power or data flow · 6 how people greet you · 7 ledger or balance change · 8 behavior of others
 
 **H. Weakness (d12):** 1 sense can be fooled · 2 jurisdiction · 3 consent can be withdrawn · 4 procedure must be followed · 5 needs a signature · 6 compulsion · 7 resource it lacks · 8 central node · 9 outdated library · 10 bubble or quorum · 11 sentimental anchor · 12 cannot act in your time
 

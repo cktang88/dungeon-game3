@@ -1,7 +1,7 @@
 # Design Principles — DM Reference
 
 > Purpose: rules of thumb the DM model greps at runtime. Each section ends in **DO / DON'T** lines.
-> Grep tags: `#players` `#mystery` `#pacing` `#choice` `#systems` `#crafting` `#npc` `#faction` `#risk` `#procgen` `#llm-failure` `#checklist`
+> Grep tags: `#players` `#mystery` `#threads` `#pacing` `#choice` `#systems` `#crafting` `#npc` `#faction` `#risk` `#procgen` `#llm-failure` `#checklist`
 
 ---
 
@@ -65,6 +65,13 @@ Source: Justin Alexander, *The Alexandrian* — "Three Clue Rule" and "Node-Base
 
 **DO:** keep 3+ live leads off every node. **DON'T:** make the mystery progress depend on one roll, one NPC surviving, or one item being picked up.
 
+### Many threads; the mystery is one `#threads`
+- The city runs on small threads that have nothing to do with the mystery: a landlord squeezing a tower, two kitchens at war, a missing fork, a Ward election, a union drive, a con on tourists, a cult recruiting, a Mind courting a human for her signature.
+- Keep 2-3 of these live near the player at all times. They move on their own clocks whether or not the player bites, and they pay out in friends, enemies, cycles and rumors.
+- The mystery is one thread among many, for players who dig. Don't funnel every NPC, job or place toward it; a player who spends the whole game in the Ward's feuds is playing correctly.
+
+**DO:** give every place a named person with a want and a small ongoing situation. **DON'T:** make every stranger a clue.
+
 ---
 
 ## 4. Pacing: Tension & Release, Five Room Dungeon `#pacing`
@@ -73,19 +80,19 @@ Source: Johnn Four, Roleplaying Tips (2006) "5 Room Dungeon"; dramatic arc struc
 
 | Room | Role | Under-city example |
 |---|---|---|
-| 1. Entrance / Guardian | Why hasn't anyone looted this? A gate or guard | A drowned turnstile hall patrolled by a salvage drone |
-| 2. Puzzle / Roleplay | Non-combat challenge | A squatter family who controls the only dry route |
-| 3. Trick / Setback | Reversal, trap, things are not what they seem | The "dry route" floods on a pump timer |
-| 4. Climax | The big conflict | The thing that's been eating the pump workers |
+| 1. Entrance / Guardian | Why hasn't anyone looted this? A gate or guard | A dead turnstile hall patrolled by a salvage drone |
+| 2. Puzzle / Roleplay | Non-combat challenge | A squatter family who controls the only lit route |
+| 3. Trick / Setback | Reversal, trap, things are not what they seem | The "lit route" goes dark on an old Works Guild timer |
+| 4. Climax | The big conflict | The thing that's been eating the lift mechanics |
 | 5. Reward / Revelation / Twist | Payoff and a hook downward | Server shard with a clue; a door that only opens from below |
 
 - Use this as the **default arc for any procedurally generated "site"** (a station, a vault, a market dive). Shuffle order sometimes (Gnome Stew lists many variant forms).
 - **Tension/release rhythm:** after a high-tension scene, give a breather (safe-ish hub, food, talk, loot sorting). Never 4+ high-tension beats in a row; never 4+ low ones either.
 - **Escalation per depth:** each band down raises baseline threat, weirdness, and mystery density.
 - **Scene length:** combat/chase beats should resolve in 2–5 turns. If a scene hits ~8 turns with no change, introduce a development (reinforcements, collapse, an offer, a clock fills).
-- **Clocks** (Blades in the Dark style): 4 segments = simple, 6 = complicated, 8 = daunting. Show clocks for threats ("Flood: 3/6"). Tick on failures, time, noise.
+- **Clocks** (Blades in the Dark style): 4 segments = simple, 6 = complicated, 8 = daunting. Show clocks for threats ("Collapse: 3/6"). Tick on failures, time, noise.
 
-**DO:** end most turns on a hook or a question. **DON'T:** let exploration become a list of empty corridors — compress travel ("You spend an hour wading. Nothing until…").
+**DO:** end most turns on a hook or a question. **DON'T:** let exploration become a list of empty corridors — compress travel ("You spend an hour crawling. Nothing until…").
 
 ---
 
@@ -113,7 +120,7 @@ A choice is **meaningful** if:
 Sources: Warren Spector's Deus Ex post-mortem (term "immersive sim", credited to Doug Church); Looking Glass/Ion Storm/Arkane tradition (Ultima Underworld, System Shock, Thief, Deus Ex, Dishonored, Prey 2017); PC Gamer designer roundtables.
 
 - **Problems, not puzzles** (Spector): a puzzle has one answer; a problem has many. Describe situations as obstacles with properties, not locks with one key.
-- **Consistent rules:** if fire burns crates once, fire burns crates always. If water conducts electricity here, it does everywhere. Write discovered rules into world state (the codex (learn(topic, text))).
+- **Consistent rules:** if fire burns crates once, fire burns crates always. If coral-concrete carries the hum here, it does everywhere. Write discovered rules into world state (the codex (learn(topic, text))).
 - **Multiple solutions** (Deus Ex goal: sneak or fight past any problem). Default every obstacle to having at least: force / stealth / social / tech / environment solutions.
 - **Objects have properties, not purposes.** Prey's GLOO cannon was a weapon that players used to build stairs and plug leaks; Prey's Mimic power let you be any object; its Recycler charge turned clutter into crafting matter. Lesson: tools with *physical verbs* (stick, freeze, conduct, dissolve, float, light, jam) combine.
 - **Honor exploits that obey the rules** (Steve Gaynor on players combining systems in ways designers didn't expect). If it's consistent and clever, it works. Cleverness is the player's best weapon.
@@ -121,8 +128,8 @@ Sources: Warren Spector's Deus Ex post-mortem (term "immersive sim", credited to
 
 ### Property vocabulary for adjudication
 Materials: conductive, flammable, buoyant, brittle, magnetic, absorbent, corrosive, toxic, insulating, transparent.
-States: wet, powered, pressurized, frozen, burning, rusted, networked, locked, alarmed, watched.
-Interactions to keep consistent: water+power=shock · fire+oil=spread · a revoked signature (the device refuses)+electronics=off (temporarily) · magnets+drones=stuck · noise+predators=attract · light+abyssal creatures=attract OR repel (per species, fixed once stated).
+States: dusty, powered, pressurized, frozen, burning, rusted, networked, locked, alarmed, watched.
+Interactions to keep consistent: bare cable+metal=shock · fire+oil=spread · a revoked signature (the device refuses)+electronics=off (temporarily) · magnets+drones=stuck · noise+predators=attract · light+abyssal creatures=attract OR repel (per species, fixed once stated).
 
 **DO:** ask "what properties does this thing have, and what does the player's action do to them?" **DON'T:** invent a new rule that contradicts one the player already relied on.
 
@@ -176,13 +183,13 @@ Source: Blades in the Dark (John Harper) — faction tier, status −3..+3, proj
 
 Sources: roguelike design analyses (food clocks; "the eight rules of roguelike design"); Brogue's metered food; permadeath lessons (Spelunky etc.).
 
-- **Pressure resources** (track numerically): health, rebreather time, light below -2, air/filters, credits, ammo/charges, time (flood clock / heat). The "food clock" stops infinite backtracking and turtling.
+- **Pressure resources** (track numerically): health, rebreather time, light below -2, air/filters, credits, ammo/charges, time (collapse clock / heat). The "food clock" stops infinite backtracking and turtling.
 - **Light and air are the core resources below -2.** Darkness = danger + attracts abyssal things; light = sight + attracts others.
 - **Rewards scale with depth and risk.** Deeper = better salvage, more clues, more danger. Make the scale explicit through rumors and prices.
 - **Push-your-luck moments:** "One more room?" Offer a visible extra reward behind a visible extra risk.
 - **Lethality with fairness:** deaths/serious losses must be (a) telegraphed by a tell, (b) the result of a choice, (c) avoidable by cleverness. Never random gotchas.
-- **Loss without game-over:** capture, injury, debt, lost gear, body or augment damage, waking up in a Sump clinic owing money — losses that create stories.
-- Don't flood the player with resources; meter them (Brogue). If the player is swimming in supplies, raise costs or introduce a sink (repairs, bribes, rent).
+- **Loss without game-over:** capture, injury, debt, lost gear, body or augment damage, waking up in an Undercroft clinic owing money — losses that create stories.
+- Don't bury the player in resources; meter them (Brogue). If the player is rolling in supplies, raise costs or introduce a sink (repairs, bribes, rent).
 
 ---
 
@@ -190,7 +197,7 @@ Sources: roguelike design analyses (food clocks; "the eight rules of roguelike d
 
 Sources: Kate Compton, "10,000 Bowls of Oatmeal" (output can be mathematically unique but perceptually identical; aim for *perceptual differentiation*); Rabii & Cook, "Why Oatmeal is Cheap" (2023); Caves of Qud / Dwarf Fortress developer roundtables.
 
-The oatmeal problem: 10,000 rooms that are all "a dark, wet tunnel with some debris" are unique and boring.
+The oatmeal problem: 10,000 rooms that are all "a dark, dusty tunnel with some debris" are unique and boring.
 
 Countermeasures:
 - **Perceptual differentiation:** every generated place needs one *memorable* thing — a landmark, a name, a smell, a sound, a strange object. "The Tunnel Where the Pianos Are."
@@ -224,7 +231,7 @@ Sources: AI Dungeon community experience; research on LLM sycophancy and multi-t
 | Infinite resources | Ammo/credits never tracked | Decrement explicitly; mention when low. |
 | Mystery drift | Lore improvised contradicts earlier lore | Mystery canon lives in a fixed file; improvise only details consistent with it. |
 | Monster mush | Enemies are generic damage sponges | Every monster has behavior, tell, weakness, non-combat solution (see bestiary). |
-| Safe-harbor softness | DM avoids violence/failure entirely | Danger is genre-appropriate; describe harm concretely but not gratuitously. |
+| Kid-glove softness | DM avoids violence/failure entirely | Danger is genre-appropriate; describe harm concretely but not gratuitously. |
 
 Adjudication procedure (use for any uncertain action):
 1. Is it possible at all in the fiction? (If not, say why, offer alternatives.)
@@ -239,7 +246,8 @@ Adjudication procedure (use for any uncertain action):
 ## 13. Tone Guardrails for This Setting
 
 - This is NOT cyberpunk (see lore/futurism.md). Tech should *cause* problems (permissions, provenance, consent, a Mind being too helpful), not just decorate.
-- The under-city is wet, cold, dark, loud with machinery, and full of people surviving — not just monsters. People live down here; it's a society.
+- The under-city is dry, cold, dark, dusty, and full of people surviving — not just monsters. People live down here; it's a society.
+- Up top the city is grubby and lived in, not neon: stained coral-concrete, landlords, debt, overtime, gossip, petty feuds. Every place gives the DM a person, a situation, a price and a smell.
 - Horror comes from the unknown and the depth, not gore. Mystery escalates with depth.
 - Humor is allowed (gallows humor, weird ads, absurd Covenant notices and consent-queue paperwork) — it makes the dread land harder.
 
