@@ -509,7 +509,7 @@ test("round 8: arc shapes, first rungs that fit, momentum, backstory jobs, gate 
   // momentum after two failures
   g.state.sim.failStreak = 2;
   const r = await run(g, "return check('wits', 10)");
-  assert.match(r.output, /momentum \+4/);
+  assert.doesNotMatch(r.output, /momentum/);
   // a creation-time job is backstory; a real hire afterwards is progress
   g.state.mode = { kind: "creation" };
   await run(g, "job({title:'dishwasher', employer:'Wen', wage:3})");
@@ -524,7 +524,7 @@ test("round 8: arc shapes, first rungs that fit, momentum, backstory jobs, gate 
   assert.equal(g.state.player.renown, renown0 + 2);
   // gatekeepers stacking conditions
   g.state.sim.gateStall = 2;
-  assert.match(directorBrief(g.state), /PAY OUT NOW/);
+  assert.match(directorBrief(g.state), /DECIDE NOW/);
   assert.match(voiceLint("Your roll came up short, so she shakes her head.").join(), /mechanics/);
   assert.match(voiceLint("I'm narrating the fallout.").join(), /"I"/);
 });

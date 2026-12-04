@@ -172,10 +172,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       dc = toNum(dc, "dc", { int: true });
       mod = toNum(mod, "mod", { int: true });
       const d = roll("d20", dice).total;
-      // momentum: after two failures in a row, the next try is easier (learning, desperation, luck)
-      const momentum = (sim.failStreak ?? 0) >= 2 ? 4 : 0;
-      if (momentum) logs.push(`momentum +${momentum} after ${sim.failStreak} failures in a row`);
-      const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod + momentum;
+      // honest dice: no hidden bonus after failures (persistence doesn't buy success; the world gives a real answer instead)
+      const total = d + (hasOwn(p.stats, stat) ? p.stats[stat] : 0) + mod;
       const success = d === 20 || (d !== 1 && total >= dc);
       sim.failStreak = success ? 0 : (sim.failStreak ?? 0) + 1;
       logs.push(`check ${stat} dc${dc}: d20=${d} total=${total} -> ${success ? "SUCCESS" : "FAIL"}`);

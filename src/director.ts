@@ -318,10 +318,10 @@ export function directorBrief(state: GameState, world?: World): string {
     out.push(`GRANTED: they hold "${clip(p.occupation.title, 80)}" at ${clip(p.occupation.employer, 60)} (~${p.occupation.wage}/day). Never re-gate it: nobody treats them as a visitor or applicant for it again unless they're fired on-screen with job(null).`);
   }
   if ((s.gateStall ?? 0) >= 2) {
-    push(1, `PAY OUT NOW: gatekeepers have added ${s.gateStall} conditions in a row without paying out. This turn the player gets what the last test promised (hired, paid, promoted, recorded with job()/grow()/earn()). No new conditions.`);
+    push(1, `DECIDE NOW: gatekeepers have added ${s.gateStall} conditions in a row. No more conditions: this turn they decide on what the player has actually done, yes or no. A yes pays out (job()/grow()/earn()); a no is a real no with a plain reason, and the player can take another route.`);
   }
   if ((s.failStreak ?? 0) >= 2) {
-    push(2, `FAILED ${s.failStreak} CHECKS IN A ROW. Don't make them fail at the same task again: the next attempt at this goal succeeds (perhaps with a cost), or the failure opens a different concrete way forward. A partial success counts as progress. The gatekeeper does NOT close the door this turn (no "come back tomorrow", no "trial's off").`);
+    push(2, `FAILED ${s.failStreak} CHECKS IN A ROW. The failures stand; don't turn the next try into a free win, and don't trap them in a retry loop either: let the world say plainly where this leaves them (what it would really take, or that this way is closed for now) so they can choose a different approach.`);
   }
   try {
     const names = (world?.ls("npcs/") ?? []).map((f) => f.replace(/^npcs\/|\.md$/g, "").replace(/-/g, " ")).filter((n) => n.length > 2);

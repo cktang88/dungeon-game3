@@ -421,7 +421,7 @@ test("director pushes are capped and never contradict TURN SCOPE / STAY PUT", as
   assert.doesNotMatch(b, /END IT THIS TURN|SCENE RUNNING LONG|OFF PATH/);
   const block = /DIRECTOR'S PRIORITIES[^\n]*\n((?:- .*\n?)*)/.exec(b)?.[1] ?? "";
   assert.ok(block.trim().split("\n").length <= 2, block);
-  assert.match(block, /PAY OUT NOW/);
+  assert.match(block, /DECIDE NOW/);
   assert.match(b, /TURN SCOPE and STAY PUT come first/);
   // NEXT / travel / long actions: the cut is allowed (still ranked under paying out)
   s.turnCap = undefined;

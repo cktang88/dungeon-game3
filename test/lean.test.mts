@@ -74,6 +74,7 @@ test("lean <state> carries recorded facts verbatim (codes and log times don't dr
   const dm = new DungeonMaster(g.world, g.state, f.client, async () => null, null, false);
   await dm.turn("I check the gate log.", { onText: () => {} });
   const now = text(f.requests.at(-1).messages.at(-1));
-  assert.match(now, /FACTS ON RECORD[\s\S]*GR-7741-0906[\s\S]*MNT-4-2207 logged in at 23:48/);
+  assert.match(now, /FACTS ON RECORD[\s\S]*MNT-4-2207 logged in at 23:48/);
+  assert.match(now, /FACTS ON RECORD[\s\S]*GR-7741-0906/);
   assert.match(now, /TIME: Day \d+ \(\w+day\)/, "the weekday is given, never worked out");
 });

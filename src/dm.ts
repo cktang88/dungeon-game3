@@ -27,7 +27,7 @@ import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -142,12 +142,15 @@ export class DungeonMaster {
     }
     const tracked = sceneAttrs(this.world, s, 1500);
     // newest recorded facts first, within a budget: the codes and timestamps the story leans on
+    // the facts this action touches first (shared words or digits), then the newest, within a budget
     const facts: string[] = [];
-    let budget = 1200;
-    for (const c of [...(s.sim.canon ?? [])].reverse()) {
+    let budget = 1500;
+    const canon = s.sim.canon ?? [];
+    const touched = new Set(relevantFacts(canon.map((c) => c.fact), this.turnInput));
+    for (const c of [...canon.filter((c) => touched.has(c.fact)), ...[...canon].reverse().filter((c) => !touched.has(c.fact))]) {
       const line = `- ${c.fact.slice(0, 200)}`;
       if ((budget -= line.length) < 0) break;
-      facts.unshift(line);
+      facts.push(line);
     }
     const locRaw = this.world.read(p.location) ?? "";
     const locBody = publicText(locRaw).replace(/^---[\s\S]*?---\s*/, "").split(/\n## /)[0].trim().slice(0, 700);
@@ -261,7 +264,7 @@ export class DungeonMaster {
       conditions: p.conditions,
       lastNarration: s.recent.at(-1)?.dm ?? "",
       sheet: sheetText(s),
-      history: historyText(s),
+      history: historyText(s, playerInput),
       statValues: Object.entries(p.stats ?? {}).map(([k, v]) => `${k} ${v}`).join(", "),
       present: presentNpcs(this.world, p.location, 8).map((x) => x.replace(/ \(npcs\/.*$/, "")),
       exits: exitNames(this.world, loc),
@@ -324,11 +327,14 @@ export class DungeonMaster {
     turn: number;
   } = { turn: 0, pre: null, historyBefore: "", trackedBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
   private lastOoc = false;
+  /** this turn's player input (the lean <state> picks the recorded facts it touches) */
+  private turnInput = "";
   private lastElapsed = 0;
 
   private async runTurn(playerInput: string, hooks: TurnHooks, opts: { system?: boolean }): Promise<string> {
     const creating = this.state.mode.kind === "creation";
     const command: Command = opts.system || creating ? null : parseCommand(playerInput);
+    this.turnInput = opts.system ? "" : playerInput;
     const shownCorrection = this.state.sim.correction ?? null;
     const shownNotice = this.state.sim.moneyNotice;
     this.state.sim.turnSpent = 0;
@@ -336,7 +342,7 @@ export class DungeonMaster {
     this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
     this.turnInfo = {
       pre: null,
-      historyBefore: historyText(this.state),
+      historyBefore: historyText(this.state, playerInput),
       trackedBefore: creating ? "" : sceneAttrs(this.world, this.state, 1500),
       sheetBefore: sheetText(this.state),
       credits: this.state.player.credits,
@@ -371,7 +377,7 @@ export class DungeonMaster {
     // What the action IS comes from Jev (readTurn). No verdict (Jev down, or a command) = no limits: never refuse the player for a classifier outage.
     const asked = !opts.system && !creating && !command;
     const read = asked && verdict ? readTurn(verdict) : null;
-    const notes = asked ? actionNotes(playerInput, this.state, this.world, read ?? readTurn(null)) : [];
+    const notes = asked ? [...misquotes(playerInput, this.state), ...actionNotes(playerInput, this.state, this.world, read ?? readTurn(null))] : [];
     this.turnInfo.noRecord = asked && !!read && unsupportedClaim(playerInput, this.state, this.world, read);
     const ooc = !!read?.ooc;
     const askOnly = !!read?.asksOnly;

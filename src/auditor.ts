@@ -17,6 +17,7 @@ import { tagCanonPerson } from "./people.js";
 import { normKey, sceneAttrs, setAttribute } from "./attrs.js";
 import { COMPASS_AXES, addCanon, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
+import { digitParts, nearMiss } from "./continuity.js";
 
 interface Delta {
   items_gained?: Array<{ name: string; qty?: number; notes?: string }>;
@@ -262,7 +263,18 @@ export async function audit(
   }
   const ambition = state.sim.threads.find((t) => t.kind === "path" && t.status === "active");
   if (ambition && typeof d.ambition_progress === "string" && d.ambition_progress) safely(() => api.beat(ambition.id, short(d.ambition_progress, 300)));
-  for (const c of arr<unknown>(d.chronicle).slice(0, 3)) if (typeof c === "string" && c.trim()) addChronicle(state, short(c, 300));
+  // The ledger is a second-hand transcription: a code the narration read aloud as "oh-nine-oh-six" must
+  // not land in the record as 0609. Near-miss digits are pinned back to the narration's own.
+  const saidDigits = new Set(digitParts(turn.narration));
+  const pin = (t: string) => {
+    let out = t;
+    for (const part of digitParts(t)) {
+      const was = nearMiss(part, saidDigits);
+      if (was) (out = out.split(part).join(was)), logs.push(`ledger misread ${part}; the narration said ${was}`);
+    }
+    return out;
+  };
+  for (const c of arr<unknown>(d.chronicle).slice(0, 3)) if (typeof c === "string" && c.trim()) addChronicle(state, pin(short(c, 300)));
   for (const c of arr<unknown>(d.canon_retire).slice(0, 5)) if (typeof c === "string" && retireCanon(state, c)) logs.push(`no longer true: ${short(c, 80)}`);
   // a fact must be grounded in what the narration (or the DM's code) actually said, not in the player's claim
   const grounded = (f: string) => {
@@ -273,7 +285,7 @@ export async function audit(
   };
   for (const c of [...arr<unknown>(d.canon_add).slice(0, 3), ...arr<unknown>(d.facts).slice(0, 2)]) {
     if (typeof c !== "string") continue;
-    if (grounded(c)) addCanon(state, tagCanonPerson(state, short(c, 300)));
+    if (grounded(c)) addCanon(state, tagCanonPerson(state, pin(short(c, 300))));
     else logs.push(`(ledger) not canon, only claimed: ${short(c, 80)}`);
   }
   // tracked attributes: grounded in the narration's words (an attitude may be read from behaviour)

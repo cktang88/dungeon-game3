@@ -220,7 +220,7 @@ export interface Sim {
 }
 
 export const CHRONICLE_MAX = 160;
-export const CANON_MAX = 50;
+export const CANON_MAX = 150;
 
 export interface GameTime {
   day: number;

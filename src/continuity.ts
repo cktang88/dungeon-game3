@@ -310,11 +310,108 @@ export function sheetText(state: GameState): string {
 }
 
 /** The established record (for the referee): canon, the ledger's chronicle lines, agenda. Never the player's own claims. */
-export function historyText(state: GameState): string {
-  const canon = (state.sim.canon ?? []).slice(-15).map((c) => `- ${c.fact}`);
-  const chron = (state.sim.chronicle ?? []).filter((c) => !/(^|\] )(player: "|\((NEXT|SKIP)\))/.test(c.text)).slice(-12).map((c) => `- T${c.t}: ${c.text}`);
+// ---------------------------------------------------------------------------
+// The record of truth is what the narration actually said, verbatim. Paraphrases
+// (the ledger's chronicle, re-worded canon) drift: a code read aloud as
+// "oh-nine-oh-six" was once chronicled as 0609, and the referee, which only saw
+// the paraphrase, then backed the wrong number.
+// ---------------------------------------------------------------------------
+const DIGIT_WORDS: Record<string, string> = { zero: "0", oh: "0", o: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
+/** "GR, seven-seven-four-one, oh-nine-oh-six" -> "GR, 7741, 0906": spoken digit runs (3+) become digits. */
+export function spokenDigits(text: string): string {
+  const w = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
+  return text.replace(new RegExp(`\\b${w}(?:[- ]${w}){2,}\\b`, "gi"), (m) => m.toLowerCase().split(/[- ]/).map((x) => DIGIT_WORDS[x] ?? "").join(""));
+}
+/** Runs of 3+ digits (times lose their colon: 23:48 -> 2348), the parts that make codes and figures. */
+export function digitParts(text: string): string[] {
+  return [...spokenDigits(text).replace(/(\d{1,2}):(\d{2})/g, "$1$2").matchAll(/\d{3,}/g)].map((m) => m[0]);
+}
+const sameDigits = (a: string, b: string) => a.length === b.length && [...a].sort().join("") === [...b].sort().join("");
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+/** A digit part that isn't in `known` but is a near miss of one there (swapped or one-off digits): the likely original. */
+export function nearMiss(part: string, known: Set<string>): string | null {
+  if (part.length < 4 || known.has(part)) return null;
+  for (const k of known) if (k.length === part.length && (sameDigits(k, part) || editDistance(k, part) === 1)) return k;
+  return null;
+}
+
+const STOPWORDS = new Set("now one get got say see let yes all any can did has had may new off own put too use way also some them that this with from what when where your have they them their there then than into about just like will would could should been were said says tell tells asks the and for you are was not but his her she him its our out who how why".split(" "));
+const stem = (w: string) => w.replace(/'s$/, "").replace(/(ing|ed|es|s)$/, "");
+/** Content words (3+ letters, crudely stemmed, so "shifts" meets "shift" and short names like "Wen" count). */
+const terms = (t: string) => new Set([...spokenDigits(t).toLowerCase().matchAll(/[\p{L}\d][\p{L}\d'-]{2,}/gu)].map((m) => m[0]).filter((w) => !STOPWORDS.has(w)).map(stem).filter((w) => w.length >= 3));
+
+/** The facts (in order) that share a digit part or 2+ terms with `input`. */
+export function relevantFacts(facts: string[], input: string): string[] {
+  const want = terms(input);
+  const digits = new Set(digitParts(input));
+  if (!want.size && !digits.size) return [];
+  return facts.filter((f) => {
+    if (digitParts(f).some((d) => digits.has(d))) return true;
+    let n = 0;
+    for (const w of terms(f)) if (want.has(w)) n++;
+    return n >= 2;
+  });
+}
+
+/** Sentences from the played narration (verbatim, with turn numbers) that share the most terms with `input`. */
+export function relevantPast(state: GameState, input: string, budget = 1500): string[] {
+  const want = terms(input);
+  for (const d of digitParts(input)) want.add(d);
+  if (!want.size) return [];
+  const scored: Array<{ t: number; s: string; score: number }> = [];
+  for (const h of state.history ?? []) {
+    for (const sentence of h.dm.split(/(?<=[.!?”"])\s+/)) {
+      const have = terms(sentence);
+      for (const d of digitParts(sentence)) have.add(d);
+      let score = 0;
+      for (const w of want) if (have.has(w)) score += /\d/.test(w) ? 3 : 1;
+      if (score >= 2) scored.push({ t: h.t, s: sentence.trim(), score });
+    }
+  }
+  const out: string[] = [];
+  for (const x of scored.sort((a, b) => b.score - a.score || b.t - a.t)) {
+    const line = `- T${x.t}: ${x.s.slice(0, 300)}`;
+    if ((budget -= line.length) < 0) break;
+    out.push(line);
+  }
+  return out.sort((a, b) => Number(/^- T(\d+)/.exec(a)![1]) - Number(/^- T(\d+)/.exec(b)![1]));
+}
+
+/**
+ * Codes, figures and log times the player states that are near misses of ones the
+ * story established (0609 for 0906): the player misremembers. The DM must not adopt
+ * the player's version, and must not invent a second record to reconcile them.
+ */
+export function misquotes(input: string, state: GameState): string[] {
+  const known = new Set((state.history ?? []).flatMap((h) => digitParts(h.dm)));
+  for (const c of state.sim.canon ?? []) for (const d of digitParts(c.fact)) known.add(d);
+  const out: string[] = [];
+  for (const part of new Set(digitParts(input))) {
+    const was = nearMiss(part, known);
+    if (was) out.push(`MISQUOTE: the player says ${part}, but the story established ${was}. The player misremembers: anyone who knows the real figure corrects them or notices; don't adopt ${part}, and don't invent a second record to make both true.`);
+  }
+  return out.slice(0, 3);
+}
+
+/** What the referee checks claims against: recorded facts, the narration's own words about what the player mentions, the latest chronicle, the agenda. */
+export function historyText(state: GameState, input = ""): string {
+  const canon = (state.sim.canon ?? []).slice(-12).map((c) => `- ${c.fact}`);
+  const said = input ? relevantPast(state, input) : [];
+  const chron = (state.sim.chronicle ?? []).filter((c) => !/(^|\] )(player: "|\((NEXT|SKIP)\))/.test(c.text)).slice(-8).map((c) => `- T${c.t}: ${c.text}`);
   const ag = (state.sim.agenda ?? []).slice(0, 5).map((a) => `- scheduled: ${a.text}`);
-  return [...canon, ...chron, ...ag].join("\n");
+  return [...canon, ...(said.length ? ["What the story actually said about this (verbatim):", ...said] : []), ...chron, ...ag].join("\n");
 }
 
 /** Deterministic half of the claim check: a retroactive claim with no supporting record. */

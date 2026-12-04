@@ -253,7 +253,7 @@ export async function referee(action: string, scene: RefereeScene): Promise<Refe
     `TRACKED (who holds, wears, owes what; object locations):\n${scene.tracked || "(nothing tracked yet)"}`,
     `TECH (what exists in this 2100):\n${TECH_2100}`,
     `SHEET: ${(scene.sheet ?? "").slice(0, 600) || "(unknown)"}`,
-    `HISTORY (what has actually happened; nothing else has):\n${(scene.history ?? "").slice(-2500) || "(nothing yet)"}`,
+    `HISTORY (what has actually happened; nothing else has):\n${(scene.history ?? "").slice(-4000) || "(nothing yet)"}`,
     `LAST_NARRATION: ${scene.lastNarration.slice(-800) || "(start of game)"}`,
     `PLAYER_ACTION: ${action.slice(0, 1000)}`,
   ].join("\n\n");
@@ -441,7 +441,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
     `SHEET: ${(scene.sheet ?? "").slice(0, 600)}`,
     `INVENTORY: ${scene.inventory.join(", ") || "(nothing)"}`,
     `AUGMENTS: ${scene.augments.join(", ") || "(none)"}`,
-    `HISTORY (before this turn):\n${(scene.history ?? "").slice(-2500) || "(nothing yet)"}`,
+    `HISTORY (before this turn):\n${(scene.history ?? "").slice(-4000) || "(nothing yet)"}`,
     `TRACKED (before this turn: who holds, wears, owes, feels what; where objects are):\n${(scene.tracked ?? "").slice(0, 1500) || "(nothing)"}`,
     `PLAYER_ACTION: ${turn.action.slice(0, 1000)}`,
     `DICE: ${turn.dice.slice(0, 400) || "none"}`,

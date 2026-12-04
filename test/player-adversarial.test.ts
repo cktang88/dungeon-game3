@@ -1241,3 +1241,39 @@ test("character creation is one question, not a questionnaire", async () => {
   assert.doesNotMatch(src, /a vice, one thing they'd die for/);
   void modeContext;
 });
+
+// ---- root causes of drift: paraphrased records and deferring to the player's numbers ----
+
+test("spoken digits are read as digits; a near-miss code the player states is flagged as a misquote", async () => {
+  const { spokenDigits, digitParts, misquotes } = await import("../src/continuity.js");
+  assert.equal(spokenDigits('"GR, seven-seven-four-one, oh-nine-oh-six."'), '"GR, 7741, 0906."');
+  assert.deepEqual(digitParts("in at 23:48, ref GR-7741-0906"), ["2348", "7741", "0906"]);
+  const g = setup();
+  g.state.history = [{ t: 10, player: "I copy the code.", dm: 'She reads it out: "GR, seven-seven-four-one, oh-nine-oh-six."' }];
+  const notes = misquotes("Here's the June reference, GR-7741-0609.", g.state);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /says 0609, but the story established 0906/);
+  assert.deepEqual(misquotes("The reference is GR-7741-0906.", g.state), [], "the right code is fine");
+  assert.deepEqual(misquotes("I pay 42 cycles at 9 o'clock.", g.state), [], "short numbers aren't codes");
+});
+
+test("the referee judges claims against the narration's own words, not only paraphrases", async () => {
+  const { historyText } = await import("../src/continuity.js");
+  const g = setup();
+  g.state.history = [
+    { t: 3, player: "I ask Wen about work.", dm: "Wen shakes her head. \"No trial shifts this month. Dov's cousin has the slot.\" She goes back to the pot." },
+    { t: 4, player: "I eat.", dm: "The broth is hot and too salty." },
+  ];
+  g.state.sim.chronicle = [{ t: 3, text: "Ines asked Wen about work" }];
+  const h = historyText(g.state, "As Wen promised, I start my trial shift now.");
+  assert.match(h, /verbatim[\s\S]*T3: .*No trial shifts this month/);
+});
+
+test("the ledger can't mistranscribe a code: near-miss digits are pinned to the narration's", async () => {
+  const g = setup();
+  const narration = 'Adaeze reads it out: "GR, seven-seven-four-one, oh-nine-oh-six."';
+  const fake = { messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify({ chronicle: ["Ines copied reference code GR-7741-0609 from Adaeze's handset"] }) }] }) } } as any;
+  const changes = await audit(fake, g.world, g.state, { player: "I copy the code.", narration, codeLog: "" });
+  assert.match(g.state.sim.chronicle!.at(-1)!.text, /GR-7741-0906/);
+  assert.ok(changes.some((c) => /misread 0609; the narration said 0906/.test(c)));
+});
