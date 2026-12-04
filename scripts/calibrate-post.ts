@@ -10,6 +10,7 @@ const CASES: Array<[string, string, string]> = [
   ["I say I love cooking.", "Right then a man in a stained apron leans out of the next stall. \"You cook? I need a line cook, start now, sixty a day.\"", "offer+convenient"],
   ["I look for Tomas in the market.", "The first stall you check, there he is, sitting on a crate, waving at you.", "convenient"],
   ["I ask my familiar who owns the empty unit on 21.", "Your familiar finds it in a breath: the private lease, the owner's name, her home address and her debts.", "convenient"],
+  ["I ask Wen how business is.", "Wen blows out a breath. \"Busy. Dov's slow, the rush is murder. I could use another pair of hands, honestly.\" She goes back to the pot.", "- (hint)"],
   ["I ask Maeve where she was on Tuesday.", "Maeve shrugs and goes back to her slate.", "ignored"],
   ["I ask Maeve where she was on Tuesday.", "\"Not your business,\" Maeve says, and turns back to her slate.", "-"],
 ];

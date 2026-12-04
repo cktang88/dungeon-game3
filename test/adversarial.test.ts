@@ -397,12 +397,12 @@ test("first rung completion is a real career step; job() keeps the career positi
   assert.equal(h.state.sim.agenda?.[0]?.text, "Oona pays 60 cyc at dawn");
 });
 
-test("off-path counter: four turns without progress on the goal triggers a steer-back", async () => {
+test("off-path turns never trigger a steer-back (pull, not push)", async () => {
   const g = setup();
   g.state.sim.threads.push({ id: "ambition", title: "Cook", kind: "path", status: "active", stage: 0, next: "x", beats: [], involves: [], known: true, lastTurn: 0 });
   const { afterTurn } = await import("../src/director.js");
   for (let i = 0; i < 6; i++) afterTurn(g.state, 30);
-  assert.match(directorBrief(g.state), /OFF PATH for \d+ turns/);
+  assert.doesNotMatch(directorBrief(g.state), /OFF PATH/);
   await run(g, "beat('ambition', 'got a trial shift')");
   afterTurn(g.state, 30);
   assert.doesNotMatch(directorBrief(g.state), /OFF PATH/);

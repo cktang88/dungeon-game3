@@ -345,7 +345,7 @@ test("careers branch: brief shows open directions; auditor grows them; unlisted 
   const { directorBrief } = await import("../src/director.js");
   const brief = directorBrief(g.state);
   assert.match(brief, /CAREER[\s\S]*\[b1-2\] move food off the books → kitchen smuggler/);
-  assert.match(brief, /suggestions, not rails/);
+  assert.match(brief, /If they look for a way forward/);
   const reply = (o: unknown) => ({ messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify(o) }] }) } }) as unknown as Pick<Anthropic, "messages">;
   await audit(reply({ branch_achieved: "b1-2" }), g.world, g.state, { player: "x", narration: "y", codeLog: "" });
   assert.equal(g.state.sim.career.position.title, "kitchen smuggler");
@@ -358,7 +358,7 @@ test("careers branch: brief shows open directions; auditor grows them; unlisted 
   assert.equal(r.ok, true, r.output);
   assert.equal(g.state.sim.career.position.title, "market boss");
   await run(g, "beat('tideline','a'); beat('low-hum','b'); beat('wren','c')");
-  assert.match(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
+  assert.doesNotMatch(directorBrief(g.state), /SPOTLIGHT BUDGET SPENT/);
 });
 
 test("character arc: choices move a 4-axis compass; villain-to-good and gray are both possible", async () => {
@@ -517,7 +517,7 @@ test("round 8: arc shapes, first rungs that fit, momentum, backstory jobs, gate 
   g.state.mode = { kind: "explore" };
   g.state.turn = 4;
   assert.match(directorBrief(g.state), /BACKSTORY JOB/);
-  assert.match(directorBrief(g.state), /MANIFOLD AMBITION, NEVER DIVED/);
+  assert.doesNotMatch(directorBrief(g.state), /MANIFOLD AMBITION/);
   const renown0 = g.state.player.renown;
   await run(g, "job({title:'stall-dresser', employer:'Builders Row', wage:15})");
   assert.ok(!g.state.player.occupation?.backstory);

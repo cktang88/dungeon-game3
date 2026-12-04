@@ -25,7 +25,7 @@ import type { World } from "./world.js";
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
-import { FLAG_AT, OFFER_WINDOW, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
+import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
@@ -129,7 +129,7 @@ export class DungeonMaster {
   private leanContext(): string {
     const s = this.state;
     const p = s.player;
-    const keep = /^(DIRECTOR'S PRIORITIES|NO NEW OFFERS|AGENDA DUE NOW|AGENDA COMING UP|WORLD EVENTS|LAST NARRATION BROKE|STOP REPEATING|OVERUSED MOTIFS|MONEY LANDED|MISSING:|MYSTERY: (lightly|pulled))/;
+    const keep = /^(DIRECTOR'S PRIORITIES|AGENDA DUE NOW|AGENDA COMING UP|WORLD EVENTS|LAST NARRATION BROKE|STOP REPEATING|OVERUSED MOTIFS|MONEY LANDED|MISSING:|MYSTERY: (lightly|pulled))/;
     const brief: string[] = [];
     let on = false;
     for (const l of directorBrief(s, this.world).split("\n")) {
@@ -608,10 +608,7 @@ export class DungeonMaster {
         if (!post) return;
         const p = this.state.player;
         const gained = p.credits > info.credits || p.inventory.some((i) => i.qty > (info.inventory.find((j) => j.name === i.name)?.qty ?? 0));
-        const sim = this.state.sim;
-        const offeredRecently = (sim.offers ?? []).some((t) => t < info.turn && info.turn - t <= OFFER_WINDOW);
-        if ((post.newOffer ?? 0) >= 0.8) sim.offers = [...(sim.offers ?? []), info.turn].slice(-8);
-        const { notes, revertGains } = postFindings(post, { pre: info.pre, noRecord: info.noRecord, rolled: dice.length > 0, delegated: info.delegated, command: info.command, gained, offeredRecently });
+        const { notes, revertGains } = postFindings(post, { pre: info.pre, noRecord: info.noRecord, rolled: dice.length > 0, delegated: info.delegated, command: info.command, gained });
         if (revertGains) {
           const back: string[] = [];
           if (p.credits > info.credits) (back.push(`${p.credits - info.credits} cyc`), (p.credits = info.credits));

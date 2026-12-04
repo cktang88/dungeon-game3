@@ -1184,30 +1184,25 @@ test("travelling to a place that isn't here is not 'NOT HERE' (no 'there's no pa
 
 // ---- GitHub issue #1 (world-engine playtest): job dispenser, scripted NPCs, skipped answers, weekdays, "I" narration ----
 
-test("job dispenser: an open offer blocks new ones; a stalled ambition with a job deepens it instead of offering more", () => {
+test("pull, not push: the director never asks the DM to bring jobs, steps or choices to the player", async () => {
   const g = setup();
+  const { afterTurn } = await import("../src/director.js");
   g.state.turn = 20;
-  g.state.sim.threads.push({ id: "ambition", title: "Cook", kind: "path", status: "active", stage: 0, next: "x", beats: [], involves: [], known: true, lastTurn: 10 });
-  assert.match(directorBrief(g.state), /AMBITION STALLED[\s\S]*Put ONE concrete step/);
-  g.state.player.occupation = { title: "line cook", employer: "Wen's", wage: 40 } as any;
-  const withJob = directorBrief(g.state);
-  assert.match(withJob, /Don't offer a new job: move the one they have \(line cook\)/);
-  g.state.sim.offers = [18];
-  const open = directorBrief(g.state);
-  assert.match(open, /NO NEW OFFERS: someone offered the player work 2 turn/);
-  assert.doesNotMatch(open, /AMBITION STALLED/);
-  g.state.turn = 30; // the window has passed
-  assert.doesNotMatch(directorBrief(g.state), /NO NEW OFFERS/);
+  g.state.player.flags.ambition = "build worlds in the Manifold";
+  g.state.sim.threads.push({ id: "ambition", title: "Build worlds", kind: "path", status: "active", stage: 0, next: "a starter plot", beats: [], involves: [], known: true, lastTurn: 0 });
+  for (let i = 0; i < 8; i++) afterTurn(g.state, 30);
+  const brief = directorBrief(g.state);
+  assert.match(brief, /THE PLAYER'S OWN GOALS \(reference only[\s\S]*Never push it at them/);
+  assert.doesNotMatch(brief, /AMBITION STALLED|OFF PATH|CAREER NOT YET|MANIFOLD AMBITION|FIRST RUNG|NO DEFINING CHOICE|MISSING: no 'path'/);
 });
 
-test("post-check: repeat offers, ignored questions and convenient wins become next-turn corrections", () => {
+test("post-check: unasked offers, ignored questions and convenient wins become next-turn corrections", () => {
   const base = { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: false };
   const post = parsePost({ new_offer: { type: "noul", noul: 0.95 }, ignores_question: { type: "noul", noul: 0.9 }, too_convenient: { type: "noul", noul: 0.9 } } as any, 1);
-  const first = postFindings(post, base).notes.join(" ");
-  assert.doesNotMatch(first, /yet another job/, "a first offer is fine");
-  assert.match(first, /that person answers it/);
-  assert.match(first, /too conveniently/);
-  assert.match(postFindings(post, { ...base, offeredRecently: true }).notes.join(" "), /yet another job/);
+  const notes = postFindings(post, base).notes.join(" ");
+  assert.match(notes, /never asked for/);
+  assert.match(notes, /that person answers it/);
+  assert.match(notes, /too conveniently/);
 });
 
 test("scripted NPC: the referee read becomes a hint that the other character answers in their own words", () => {

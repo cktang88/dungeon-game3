@@ -247,8 +247,8 @@ test("director: world keeps moving in long scenes; scene-length + ambition + rep
   assert.ok(state.sim.offscreen.length > 0);
   const brief = directorBrief(state);
   assert.match(brief, /SCENE RUNNING LONG|SCENE HAS RUN \d+ TURNS/);
-  assert.match(brief, /MISSING: no 'path' thread/);
+  assert.doesNotMatch(brief, /MISSING: no 'path' thread/);
   state.sim.threads.push({ id: "ambition", title: "Run my own kitchen", kind: "path", status: "active", stage: 0, next: "trial shift at Wen's", beats: [], involves: [], known: true, lastTurn: 0 });
-  assert.match(directorBrief(state), /SPOTLIGHT[\s\S]*Run my own kitchen/);
+  assert.match(directorBrief(state), /THE PLAYER'S OWN GOALS[\s\S]*Run my own kitchen/);
   assert.deepEqual(repeatedPhrases(["the familiar has gone flat grey again", "and still the familiar has gone flat grey"]).includes("familiar has gone flat"), true);
 });

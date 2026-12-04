@@ -376,9 +376,6 @@ export function verdictHint(v: RefereeVerdict): string {
 // the DM as corrections next turn; the most serious one (paying out on a
 // claimed past that never happened) is also enforced when three signals agree.
 // ---------------------------------------------------------------------------
-/** After a job/gig offer, no new one for this many turns (director + post-check). */
-export const OFFER_WINDOW = 8;
-
 const POST_QUESTIONS = {
   contradicts: {
     type: "noul",
@@ -406,7 +403,7 @@ const POST_QUESTIONS = {
   },
   new_offer: {
     type: "noul",
-    instructions: "Does NARRATION have someone offer the player a NEW job, gig, trial shift, paid task, posting or recruitment that PLAYER_ACTION did not ask for? Continuing work the player already has, or answering the player's own request for work, is NOT this.",
+    instructions: "Does NARRATION have someone offer the player a NEW job, gig, trial shift, paid task, posting or recruitment that PLAYER_ACTION did not ask for? Continuing work the player already has, answering the player's own request for work, or a passing wish or remark ('I could use a hand') that offers nothing, is NOT this.",
   },
   ignores_question: {
     type: "noul",
@@ -478,7 +475,7 @@ export function parsePost(a: Record<string, Answer>, ms: number): PostVerdict {
  */
 export function postFindings(
   post: PostVerdict,
-  ctx: { pre: RefereeVerdict | null; noRecord: boolean; rolled: boolean; delegated: boolean; command: boolean; gained: boolean; offeredRecently?: boolean },
+  ctx: { pre: RefereeVerdict | null; noRecord: boolean; rolled: boolean; delegated: boolean; command: boolean; gained: boolean },
 ): { notes: string[]; revertGains: boolean } {
   const notes: string[] = [];
   const hi = (x: number | undefined, at: number) => x !== undefined && x >= at;
@@ -491,7 +488,7 @@ export function postFindings(
   if (hi(post.inventedAction, 0.85) && !ctx.delegated && !ctx.command) notes.push("The last narration moved the player or had them do work they didn't ask for. The player moves and acts only when they say so.");
   if (hi(post.unearnedPay, 0.85) && ctx.gained) notes.push("The last narration paid the player money the record gives no basis for (no amount agreed on-screen, or the shift or task not finished yet). Pay only what was agreed, when its condition is met; if it already landed, let the payer notice and settle it in-fiction.");
   if (hi(post.timeMismatch, 0.8)) notes.push("The last narration's time didn't match the clock (a stated time, hours passing in prose with no advance(), or night/day words). Keep to <clock>; advance() whatever time you narrate.");
-  if (hi(post.newOffer, 0.8) && ctx.offeredRecently) notes.push("The last narration offered the player yet another job or gig while an earlier offer is still open. No new offers: let them take up, finish or refuse what they already have, and pay off open threads before adding more.");
+  if (hi(post.newOffer, 0.8)) notes.push("The last narration offered the player a job, gig or trial they never asked for. Don't push work at them: opportunities exist when they go looking (ask around, check a board, ask someone directly). Let that offer lapse quietly unless they pick it up.");
   if (hi(post.ignoresQuestion, 0.7)) notes.push("The player asked someone a direct question last turn and the narration left it unanswered. This turn, that person answers it (truthfully, evasively, or with a refusal they say aloud) before anything else happens.");
   if (hi(post.tooConvenient, 0.6)) notes.push("The last narration handed the player what they wanted too conveniently. The world isn't arranged around their wishes: what they look for exists somewhere, but finding it takes asking around, time, a cost or a roll.");
   if (hi(post.contradicts, 0.6)) notes.push("A fast checker thinks the last narration contradicted the record (canon, sheet or chronicle). Re-read them before you narrate and repair any slip in-fiction.");
