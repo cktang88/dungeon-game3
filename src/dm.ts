@@ -141,6 +141,14 @@ export class DungeonMaster {
       if (on) brief.push(l);
     }
     const tracked = sceneAttrs(this.world, s, 1500);
+    // newest recorded facts first, within a budget: the codes and timestamps the story leans on
+    const facts: string[] = [];
+    let budget = 1200;
+    for (const c of [...(s.sim.canon ?? [])].reverse()) {
+      const line = `- ${c.fact.slice(0, 200)}`;
+      if ((budget -= line.length) < 0) break;
+      facts.unshift(line);
+    }
     const locRaw = this.world.read(p.location) ?? "";
     const locBody = publicText(locRaw).replace(/^---[\s\S]*?---\s*/, "").split(/\n## /)[0].trim().slice(0, 700);
     const older = (s.history?.[0]?.t ?? 1) > 1 ? memoryBlocks(s, 0, s.history?.[0]?.t) : []; // only what has scrolled out of the conversation
@@ -158,6 +166,7 @@ export class DungeonMaster {
       whereLine(s, this.world),
       locBody ? `THIS PLACE: ${locBody}` : "",
       tracked ? `TRACKED HERE:\n${tracked}` : "",
+      facts.length ? `FACTS ON RECORD (exact; reuse these codes, times, names and amounts verbatim):\n${facts.join("\n")}` : "",
       s.sim.correction ? `FIX THIS (a continuity error in your last narration): ${s.sim.correction}` : "",
       brief.join("\n"),
       `</state>`,
