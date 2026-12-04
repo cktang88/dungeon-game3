@@ -46,12 +46,19 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** How the narrator may refer to someone whose name the player hasn't heard. */
 export function descriptorOf(raw: string): string {
-  const d = fm(raw, "descriptor");
-  if (d) return d.slice(0, 60);
+  // front matter, or a bare "descriptor:" line in a document written without front matter
+  const d = fm(raw, "descriptor") || /^descriptor:\s*(.+)$/im.exec(raw)?.[1]?.trim() || "";
+  if (d) {
+    const first = d.split(/(?<=[.;])\s/)[0].replace(/[.;]$/, ""); // "a woman in a knit cap. Name not yet given." -> the first sentence
+    if (first.length <= 60) return first;
+    // "a woman in a faded knit cap sweeping resin dust off..." -> "a woman in a faded knit cap"
+    const m = /^(\S+(?:\s+\S+){2,}?)\s+(?:who|that|which|\p{L}+ing)\b/u.exec(first);
+    return (m && m[1].length <= 60 ? m[1] : first.slice(0, 60).replace(/\s+\S*$/, "")).replace(/,$/, "");
+  }
   const role = fm(raw, "role") || fm(raw, "occupation");
   if (role) return `the ${role.toLowerCase().replace(/^(the|a|an)\s+/, "").slice(0, 40)}`;
   // first clause of the description, if it's a short noun phrase ("Pawnbroker.", "Clinic director.")
-  const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/^#.*$/m, "").trim();
+  const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/^#.*$/m, "").replace(/^\w[\w ]{0,20}:.*$/gm, "").trim(); // skip "key: value" lines
   const clause = /^([^.,;:\n]{2,40})[.,;:]/.exec(body)?.[1]?.trim() ?? "";
   const words = clause.split(/\s+/);
   if (clause && words.length <= 4 && !/\b(is|was|has|owns|runs|keeps|works|lives|sells)\b/i.test(clause)) return `the ${clause.toLowerCase()}`;
@@ -70,7 +77,8 @@ export function nameForms(name: string): string[] {
   return [...forms].filter((f) => f.trim()).sort((a, b) => b.length - a.length);
 }
 
-const namePattern = (forms: string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(${forms.map(esc).join("|")})(?![\\p{L}\\p{N}])`, "gu");
+// not inside a code or compound ("NINE-FOUR", "unit-NINE"): a hyphen joined to more letters/digits means it isn't the name
+const namePattern = (forms: string[]) => new RegExp(`(?<![\\p{L}\\p{N}]|[\\p{L}\\p{N}]-)(${forms.map(esc).join("|")})(?![\\p{L}\\p{N}]|-[\\p{L}\\p{N}])`, "gu");
 
 /** Has the player heard this name: in someone's quoted speech in narration, or in their own words? */
 function heard(state: GameState, name: string): boolean {

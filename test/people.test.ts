@@ -287,3 +287,18 @@ test("gate: no 'descriptor, descriptor' echo in either order, however the stream
       assert.equal(out, want, `chunk ${size}: ${input}`);
     }
 });
+
+test("descriptor from a document without front matter: the 'descriptor:' line, cut to a short phrase (not 'the descriptor')", () => {
+  const raw = "# Lobby sweeper (knit cap)\n\ndescriptor: a woman in a faded knit cap sweeping resin dust off the bottom step of the Wickham Stack lobby. Name not yet given.\n\nLocation: lobby";
+  assert.equal(descriptorOf(raw), "a woman in a faded knit cap");
+  assert.notEqual(descriptorOf("# X\n\nLocation: the lobby\nKnows: things"), "the location");
+});
+
+test("the name gate leaves names inside codes alone ('NINE-FOUR' is a code, not the clinic's voice)", () => {
+  let out = "";
+  const g = new NameGate([{ id: "npcs/nine.md", name: "NINE", descriptor: "the clinic's voice", known: false, met: false } as any], (t) => (out += t));
+  g.push("The card reads HOLD FOR COLLECTION, NINE-FOUR. The wall glows and NINE speaks.");
+  g.flush();
+  assert.match(out, /NINE-FOUR/);
+  assert.match(out, /glows and the clinic's voice speaks/);
+});
