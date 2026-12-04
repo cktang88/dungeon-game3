@@ -14,6 +14,7 @@ import path from "node:path";
 import { DungeonMaster } from "../src/dm.js";
 import { ROOT, openGame } from "../src/game.js";
 import { clockString } from "../src/state.js";
+import { OPENING } from "../src/machine.js";
 
 const args = process.argv.slice(2);
 const RUNS = Number(args[args.indexOf("--runs") + 1]) > 0 && args.includes("--runs") ? Number(args[args.indexOf("--runs") + 1]) : 3;
@@ -21,8 +22,6 @@ const arg = (k: string) => (args.includes(k) ? args[args.indexOf(k) + 1] : undef
 const MODE = arg("--script") === "play" ? "play" : "adversarial";
 const OUT = path.join(ROOT, "saves", arg("--out") ?? MODE);
 
-const OPENING =
-  "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
 
 /** [input, what it probes, automatic check (optional)] */
 type Check = (s: Snap, prev: Snap) => string | null;

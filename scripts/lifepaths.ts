@@ -19,6 +19,7 @@ import { makeClient } from "../src/config.js";
 import { DungeonMaster } from "../src/dm.js";
 import { ROOT, openGame } from "../src/game.js";
 import { arcShape, tierOf } from "../src/state.js";
+import { OPENING } from "../src/machine.js";
 
 const PATHS: Record<string, string> = {
   gangster: "become a feared crime boss with your own crew and territory",
@@ -176,7 +177,7 @@ async function runPath(id: string): Promise<Verdict> {
   const transcript: Array<{ p: string; d: string; code: number; errors: number; secs: number }> = [];
   const log = (s: string) => console.log(`[${id}] ${s}`);
 
-  const opening = "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character, ask who the player is.]";
+  const opening = OPENING;
   let action = opening;
   for (let turn = 0; turn <= TURNS; turn++) {
     const t0 = Date.now();

@@ -14,6 +14,7 @@ import { ROOT, openGame, peekSave } from "./game.js";
 import { mockClient } from "./mock.js";
 import { publicText } from "./public.js";
 import { clockString, tierOf } from "./state.js";
+import { OPENING } from "./machine.js";
 const args = process.argv.slice(2);
 const eqSave = args.find((a) => a.startsWith("--save="))?.slice("--save=".length);
 const saveArg = eqSave ?? (args.includes("--save") ? args[args.indexOf("--save") + 1] : undefined);
@@ -162,7 +163,7 @@ async function main() {
 
   if (state.turn === 0) {
     await play(
-      "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.",
+      OPENING,
       true,
     );
   }
@@ -174,9 +175,8 @@ async function main() {
     if (state.mode.kind === "creation" && !creationBannerShown) {
       creationBannerShown = true;
       console.log(c.magenta("┌ CHARACTER CREATION ─────────────────────────────────────────────"));
-      console.log(c.magenta("│ ") + "Tell the clinic who you are: your name (and pronouns), what you did before");
-      console.log(c.magenta("│ ") + "the missing days, a vice, someone you'd die for, and what you want to become.");
-      console.log(c.magenta("│ ") + c.dim("Anything you leave out, the city fills in. Your life can go anywhere from here."));
+      console.log(c.magenta("│ ") + "Tell the clinic who you are: a name is enough. Say more if you like");
+      console.log(c.magenta("│ ") + "(pronouns, what you did before, what you want); the rest comes out in play.");
       console.log(c.magenta("└─────────────────────────────────────────────────────────────────"));
     }
     let raw = await ask(prompt);

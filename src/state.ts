@@ -192,6 +192,8 @@ export interface Sim {
   /** career turns in a row where a gatekeeper added a condition instead of paying out */
   gateStall?: number;
   spotlight?: Array<"path" | "other">; // which kind of thread each recent beat advanced
+  /** turns on which the narration offered the player a new job, gig, trial or paid task (post-turn referee) */
+  offers?: number[];
   /**
    * Long memory the DM sees every turn, beyond the last few exchanges: one or
    * more short lines per turn (what the player actually said and did, where,
@@ -383,6 +385,16 @@ export const FACTIONS = [
 ] as const;
 
 /** What the city is doing at this hour (keeps narration consistent with the clock). */
+/** Day 1 (the night the game opens) is a Monday; the weekday is derived, never invented. */
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+export function weekday(day: number): string {
+  return WEEKDAYS[(((Math.floor(day) - 1) % 7) + 7) % 7];
+}
+/** "Day 2 (Tuesday), 17:00": what the DM sees, so it never has to work out the weekday. */
+export function clockLong(c: GameTime): string {
+  return clockString(c).replace(/^Day (\d+)/, (m, d) => `${m} (${weekday(Number(d))})`);
+}
+
 export function dayPhase(c: GameTime): string {
   const h = Math.floor(c.minute / 60);
   if (h < 5) return "deep night: kitchens closed, streets near-empty, night shifts only";
@@ -634,6 +646,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.dice = isObj(s.dice) ? { seed: Math.round(fin(s.dice.seed, 1)) >>> 0, n: Math.max(0, Math.round(fin(s.dice.n, 0))) } : undefined;
   if (!s.dice) delete s.dice;
   s.spotlight = Array.isArray(s.spotlight) ? s.spotlight.filter((x) => x === "path" || x === "other").slice(-8) : [];
+  s.offers = Array.isArray(s.offers) ? s.offers.filter((x) => typeof x === "number" && Number.isFinite(x)).slice(-8) : [];
   state.sim = s;
   if (!Array.isArray(state.recent)) state.recent = [];
   if (state.history !== undefined && !Array.isArray(state.history)) delete state.history;

@@ -38,7 +38,7 @@ import { addEvent, passTime } from "./director.js";
 import { sameAs, tagCanonPerson } from "./people.js";
 import { resolveEntity, setAttribute } from "./attrs.js";
 import { transition, type GameEvent } from "./machine.js";
-import { COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
+import { WEEKDAYS, weekday, COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve, writeCareerDoc } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
@@ -721,14 +721,21 @@ export function dueAt(when: number | string, clock: { day: number; minute: numbe
     if (hm[3] === "pm" && h < 12) h += 12;
     if (hm[3] === "am" && h === 12) h = 0;
     const mod = h * 60 + mm;
-    const day = /day\s*(\d+)/.exec(t);
+    const day = /\bday\s*(\d+)/.exec(t);
     if (day) return Number(day[1]) * 1440 + mod;
     if (/tomorrow/.test(t)) return (clock.day + 1) * 1440 + mod;
+    // "Thursday 09:00": the next Thursday at 09:00 (today if that time hasn't passed)
+    const wd = WEEKDAYS.findIndex((w) => new RegExp(`\\b(${w.toLowerCase()}|${w.slice(0, 3).toLowerCase()})\\b`).test(t));
+    if (wd >= 0) {
+      let d = clock.day + ((wd - WEEKDAYS.indexOf(weekday(clock.day) as (typeof WEEKDAYS)[number]) + 7) % 7);
+      if (d * 1440 + mod <= now) d += 7;
+      return d * 1440 + mod;
+    }
     let due = clock.day * 1440 + mod;
     if (due <= now) due += 1440;
     return due;
   }
-  throw new Error(`agenda: can't read "${String(when).slice(0, 40)}" as a time. Use a clock time ("17:00", "5am", "tomorrow 05:00", "Day 3 05:00") or minutes from now (90, "2h").`);
+  throw new Error(`agenda: can't read "${String(when).slice(0, 40)}" as a time. Use a clock time ("17:00", "5am", "tomorrow 05:00", "Thursday 09:00", "Day 3 05:00") or minutes from now (90, "2h").`);
 }
 
 export async function runCode(code: string, world: World, state: GameState, timeoutMs = 3000): Promise<RunResult> {

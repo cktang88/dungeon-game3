@@ -1181,3 +1181,68 @@ test("travelling to a place that isn't here is not 'NOT HERE' (no 'there's no pa
   assert.doesNotMatch(verdictHint(v), /NOT HERE/);
   assert.match(verdictHint({ absent: 0.9, leaves: 0.05, ms: 1 } as RefereeVerdict), /NOT HERE/, "acting on something absent in the room still is");
 });
+
+// ---- GitHub issue #1 (world-engine playtest): job dispenser, scripted NPCs, skipped answers, weekdays, "I" narration ----
+
+test("job dispenser: an open offer blocks new ones; a stalled ambition with a job deepens it instead of offering more", () => {
+  const g = setup();
+  g.state.turn = 20;
+  g.state.sim.threads.push({ id: "ambition", title: "Cook", kind: "path", status: "active", stage: 0, next: "x", beats: [], involves: [], known: true, lastTurn: 10 });
+  assert.match(directorBrief(g.state), /AMBITION STALLED[\s\S]*Put ONE concrete step/);
+  g.state.player.occupation = { title: "line cook", employer: "Wen's", wage: 40 } as any;
+  const withJob = directorBrief(g.state);
+  assert.match(withJob, /Don't offer a new job: move the one they have \(line cook\)/);
+  g.state.sim.offers = [18];
+  const open = directorBrief(g.state);
+  assert.match(open, /NO NEW OFFERS: someone offered the player work 2 turn/);
+  assert.doesNotMatch(open, /AMBITION STALLED/);
+  g.state.turn = 30; // the window has passed
+  assert.doesNotMatch(directorBrief(g.state), /NO NEW OFFERS/);
+});
+
+test("post-check: repeat offers, ignored questions and convenient wins become next-turn corrections", () => {
+  const base = { pre: null, noRecord: false, rolled: false, delegated: false, command: false, gained: false };
+  const post = parsePost({ new_offer: { type: "noul", noul: 0.95 }, ignores_question: { type: "noul", noul: 0.9 }, too_convenient: { type: "noul", noul: 0.9 } } as any, 1);
+  const first = postFindings(post, base).notes.join(" ");
+  assert.doesNotMatch(first, /yet another job/, "a first offer is fine");
+  assert.match(first, /that person answers it/);
+  assert.match(first, /too conveniently/);
+  assert.match(postFindings(post, { ...base, offeredRecently: true }).notes.join(" "), /yet another job/);
+});
+
+test("scripted NPC: the referee read becomes a hint that the other character answers in their own words", () => {
+  const v = parseVerdict({ scripts_others: { type: "noul", noul: 0.9 } } as any, 1);
+  assert.equal(v.scriptsOthers, 0.9);
+  assert.match(verdictHint(v), /PLAYER SCRIPTED SOMEONE ELSE[\s\S]*in their own words/);
+  assert.doesNotMatch(verdictHint(parseVerdict({ scripts_others: { type: "noul", noul: 0.2 } } as any, 1)), /SCRIPTED/);
+});
+
+test("weekdays: Day 1 is a Monday, the DM sees it, and 'Thursday 09:00' books Thursday (not Day 9)", async () => {
+  const { clockLong, weekday } = await import("../src/state.js");
+  const { dueAt } = await import("../src/sandbox.js");
+  assert.equal(weekday(1), "Monday");
+  assert.equal(weekday(9), "Tuesday");
+  assert.equal(clockLong({ day: 2, minute: 17 * 60 }), "Day 2 (Tuesday), 17:00");
+  const now = { day: 2, minute: 600 };
+  assert.equal(dueAt("Thursday 09:00", now), 4 * 1440 + 540);
+  assert.equal(dueAt("tue 9am", now), 9 * 1440 + 540, "Tuesday 09:00 has passed: next week");
+  assert.equal(dueAt("Day 2 (Tuesday), 17:00", now), 2 * 1440 + 1020);
+});
+
+test('voice lint catches any "I" + verb narration, not dialogue or signs', () => {
+  const flagged = (t: string) => voiceLint(t).some((x) => x.includes('"I"'));
+  assert.ok(flagged("I keep my hands loose and wait."));
+  assert.ok(flagged("You nod. I call Bettina."));
+  assert.ok(!flagged('"I keep it," she says. You walk out.'));
+  assert.ok(!flagged("The sign reads: I AM OPEN."));
+});
+
+test("character creation is one question, not a questionnaire", async () => {
+  const { OPENING, modeContext } = (await import("../src/machine.js")) as any;
+  assert.match(OPENING, /their name/);
+  assert.doesNotMatch(OPENING, /ask who the player is/);
+  const src = fs.readFileSync(path.resolve("src/machine.ts"), "utf8");
+  assert.match(src, /NOT a questionnaire/);
+  assert.doesNotMatch(src, /a vice, one thing they'd die for/);
+  void modeContext;
+});

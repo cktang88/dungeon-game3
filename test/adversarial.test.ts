@@ -374,7 +374,7 @@ test("agenda: promises come due in the brief; waiting jumps to them; done() clea
   const g = setup();
   const r = await run(g, "return agenda('Mags runs the nine o\\'clock rush with you', 9 * 60)");
   assert.equal(r.ok, true, r.output);
-  assert.match(directorBrief(g.state), /AGENDA COMING UP[\s\S]*at Day \d+, \d\d:\d\d \(in 9h\): Mags/);
+  assert.match(directorBrief(g.state), /AGENDA COMING UP[\s\S]*at Day \d+ \(\w+day\), \d\d:\d\d \(in 9h\): Mags/);
   await run(g, "advance(9 * 60)");
   assert.match(directorBrief(g.state), /AGENDA DUE NOW[\s\S]*Mags/);
   await run(g, "done('ag1')");

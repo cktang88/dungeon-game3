@@ -19,13 +19,13 @@ import { audit } from "./auditor.js";
 import { planCareer, replanCareer } from "./planner.js";
 import { afterTurn, directorBrief } from "./director.js";
 import { START_LOCATION, runCode } from "./sandbox.js";
-import { clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
+import { clockLong, clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
-import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
+import { FLAG_AT, OFFER_WINDOW, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
@@ -129,7 +129,7 @@ export class DungeonMaster {
   private leanContext(): string {
     const s = this.state;
     const p = s.player;
-    const keep = /^(DIRECTOR'S PRIORITIES|AGENDA DUE NOW|AGENDA COMING UP|WORLD EVENTS|LAST NARRATION BROKE|STOP REPEATING|OVERUSED MOTIFS|MONEY LANDED|MISSING:|MYSTERY: (lightly|pulled))/;
+    const keep = /^(DIRECTOR'S PRIORITIES|NO NEW OFFERS|AGENDA DUE NOW|AGENDA COMING UP|WORLD EVENTS|LAST NARRATION BROKE|STOP REPEATING|OVERUSED MOTIFS|MONEY LANDED|MISSING:|MYSTERY: (lightly|pulled))/;
     const brief: string[] = [];
     let on = false;
     for (const l of directorBrief(s, this.world).split("\n")) {
@@ -152,7 +152,7 @@ export class DungeonMaster {
     ].join("\n");
     return [
       `<state turn="${s.turn}">`,
-      `TIME: ${clockString(s.clock)} (${p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time"})`,
+      `TIME: ${clockLong(s.clock)} (${p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time"})`,
       `MODE: ${modeGuidance(s.mode).replace(/<director> brief/g, "<state> block").slice(0, 400)}`,
       `PLAYER:\n${sheet}`,
       whereLine(s, this.world),
@@ -219,7 +219,7 @@ export class DungeonMaster {
 
     return [
       `<mode>${modeGuidance(s.mode)}</mode>`,
-      `<clock>${clockString(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; any time a clock, familiar or person states is exactly this (or later, after advance()); use advance()/downtime() to move it.</clock>`,
+      `<clock>${clockLong(s.clock)} (${/^rhythm:\s*(.+)$/m.exec(locRaw)?.[1]?.slice(0, 200) ?? (p.realm === "physical" ? dayPhase(s.clock) : "this place keeps its own time; see its document")}) — turn ${s.turn}. Narrate consistently with this time; any time a clock, familiar or person states is exactly this (or later, after advance()); use advance()/downtime() to move it.</clock>`,
       `<player_sheet>${JSON.stringify(sheet)}<flags>${clipJson(p.flags, 2000)}</flags></player_sheet>`,
       ...(() => {
         const t = sceneAttrs(this.world, s);
@@ -312,7 +312,8 @@ export class DungeonMaster {
     noRecord: boolean;
     delegated: boolean;
     command: boolean;
-  } = { pre: null, historyBefore: "", trackedBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
+    turn: number;
+  } = { turn: 0, pre: null, historyBefore: "", trackedBefore: "", sheetBefore: "", credits: 0, inventory: [], noRecord: false, delegated: false, command: false };
   private lastOoc = false;
   private lastElapsed = 0;
 
@@ -334,6 +335,7 @@ export class DungeonMaster {
       noRecord: false, // set once Jev has read the action
       delegated: false,
       command: !!command,
+      turn: this.state.turn,
     };
     const startMinute = this.state.clock.day * 1440 + this.state.clock.minute;
     this.codeLog = [];
@@ -597,7 +599,10 @@ export class DungeonMaster {
         if (!post) return;
         const p = this.state.player;
         const gained = p.credits > info.credits || p.inventory.some((i) => i.qty > (info.inventory.find((j) => j.name === i.name)?.qty ?? 0));
-        const { notes, revertGains } = postFindings(post, { pre: info.pre, noRecord: info.noRecord, rolled: dice.length > 0, delegated: info.delegated, command: info.command, gained });
+        const sim = this.state.sim;
+        const offeredRecently = (sim.offers ?? []).some((t) => t < info.turn && info.turn - t <= OFFER_WINDOW);
+        if ((post.newOffer ?? 0) >= 0.8) sim.offers = [...(sim.offers ?? []), info.turn].slice(-8);
+        const { notes, revertGains } = postFindings(post, { pre: info.pre, noRecord: info.noRecord, rolled: dice.length > 0, delegated: info.delegated, command: info.command, gained, offeredRecently });
         if (revertGains) {
           const back: string[] = [];
           if (p.credits > info.credits) (back.push(`${p.credits - info.credits} cyc`), (p.credits = info.credits));

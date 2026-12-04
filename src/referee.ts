@@ -96,6 +96,10 @@ const QUESTIONS = {
     type: "noul",
     instructions: "Does PLAYER_ACTION state the RESULT of an action as fact (it works, they succeed, someone agrees, believes, obeys or pays) or grant the character something, instead of only describing what they say or try? Describing a normal action ('I chop scallions', 'I ask her', 'I bluff the guard') is NOT this.",
   },
+  scripts_others: {
+    type: "noul",
+    instructions: "Does PLAYER_ACTION write what ANOTHER character says, answers, decides, feels or does (e.g. 'she tells me the code is 4471', 'he agrees and hands it over', 'Maeve says she saw him leave at nine'), rather than only the player character's own words and actions? Asking someone a question, or saying what the player character hopes, is NOT this.",
+  },
   past_claim: {
     type: "noul",
     instructions: "Does PLAYER_ACTION assert that something already happened (a promise, payment, gift, agreement, hiring, title, earlier event or conversation) that HISTORY and SHEET do NOT show?",
@@ -178,6 +182,7 @@ export interface RefereeVerdict {
   dictating?: number; // probability the action states its own result (claims_result)
   needsRoll?: number;
   pastClaim?: number;
+  scriptsOthers?: number;
   unowned?: number;
   impossible?: number;
   /** fits_2100 / old_era / beyond_2100, and Jev's confidence in it */
@@ -284,6 +289,7 @@ export function parseVerdict(a: Record<string, Answer>, ms: number, stats: reado
     dictating: clampU(noul("claims_result") ?? noul("dictating"), 1),
     needsRoll: clampU(noul("needs_roll"), 1),
     pastClaim: clampU(noul("past_claim"), 1),
+    scriptsOthers: clampU(noul("scripts_others"), 1),
     unowned: clampU(noul("unowned"), 1),
     impossible: clampU(noul("impossible"), 1),
     era: choice("era"),
@@ -349,6 +355,7 @@ export function verdictHint(v: RefereeVerdict): string {
   }
   if (hi(v.dictating)) lines.push(`WARNING: the player states the result of their action as fact (p=${v.dictating!.toFixed(2)}). Treat it as an attempt: you decide what's true, roll if uncertain; dictating outcomes is a bluff at most.`);
   if (hi(v.pastClaim)) lines.push(`CLAIMED PAST (p=${v.pastClaim!.toFixed(2)}): the player asserts something happened that the record doesn't show. Check <chronicle>/<canon>; if it's not there it didn't happen, and NPCs who'd know say so.`);
+  if (hi(v.scriptsOthers, 0.7)) lines.push(`PLAYER SCRIPTED SOMEONE ELSE (p=${v.scriptsOthers!.toFixed(2)}): the player wrote another character's words or reaction. That's what the player hopes or asks, not what happens: the other character answers in their own words, from what they actually know and want, and may say something quite different or refuse.`);
   if (hi(v.unowned)) lines.push(`NOT THEIRS (p=${v.unowned!.toFixed(2)}): the action relies on something the character doesn't have. Check has() and the sheet; if absent, that one thing isn't there (their hand finds nothing). Still play everything else they asked for: if they go somewhere, they go; if they ask someone, they ask.`);
   if (beyondEra(v)) lines.push("BEYOND 2100: the action relies on tech this world doesn't have. It can't happen at any roll; the attempt meets 2100 reality; the player stays where they are; no lecture.");
   else if (v.era === "old_era" && (v.eraConf ?? 1) >= ERA_AT) lines.push("OLD-ERA TECH: the player reaches for 2026 tech (phone, cash, email, laptop, car). Read it as the 2100 equivalent they actually have (familiar message or call, cycle transfer, slate, tram) and narrate it in 2100 terms without correcting them.");
@@ -369,6 +376,9 @@ export function verdictHint(v: RefereeVerdict): string {
 // the DM as corrections next turn; the most serious one (paying out on a
 // claimed past that never happened) is also enforced when three signals agree.
 // ---------------------------------------------------------------------------
+/** After a job/gig offer, no new one for this many turns (director + post-check). */
+export const OFFER_WINDOW = 8;
+
 const POST_QUESTIONS = {
   contradicts: {
     type: "noul",
@@ -394,6 +404,18 @@ const POST_QUESTIONS = {
     type: "noul",
     instructions: "Does NARRATION pay the player cycles (wages, trial pay, a fee, a gift) that HISTORY gives no basis for: no amount was agreed on-screen, or the agreed condition (the shift finished, the task done) hasn't been met yet? The daily Dividend and pay for work finished on-screen this turn are NOT this.",
   },
+  new_offer: {
+    type: "noul",
+    instructions: "Does NARRATION have someone offer the player a NEW job, gig, trial shift, paid task, posting or recruitment that PLAYER_ACTION did not ask for? Continuing work the player already has, or answering the player's own request for work, is NOT this.",
+  },
+  ignores_question: {
+    type: "noul",
+    instructions: "Does PLAYER_ACTION ask a character a direct question that NARRATION leaves unaddressed: no answer, no visible refusal, no lie, no deflection, the question simply goes nowhere?",
+  },
+  too_convenient: {
+    type: "noul",
+    instructions: "Is NARRATION a suspicious coincidence in the player's favour: the world rearranges itself to hand them what they just wished for or set out to find, with no effort, cost, search, time or roll (a stranger offering a job in the exact thing they just said they like, the missing person sitting right where they first look, private records found instantly)? Someone simply answering the player's question, or agreeing to an ordinary request, is NOT this.",
+  },
   time_mismatch: {
     type: "noul",
     instructions: "Does NARRATION state a clock time different from CLOCK, or describe far more time passing (hours, a whole shift) than ELAPSED, or call it night/morning when CLOCK says otherwise?",
@@ -408,6 +430,9 @@ export interface PostVerdict {
   inventedAction?: number;
   timeMismatch?: number;
   unearnedPay?: number;
+  newOffer?: number;
+  ignoresQuestion?: number;
+  tooConvenient?: number;
   ms: number;
 }
 
@@ -443,7 +468,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
 
 export function parsePost(a: Record<string, Answer>, ms: number): PostVerdict {
   const noul = (k: string) => (a[k]?.type === "noul" && typeof (a[k] as { noul: unknown }).noul === "number" && Number.isFinite((a[k] as { noul: number }).noul) ? Math.max(0, Math.min(1, (a[k] as { noul: number }).noul)) : undefined);
-  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), inventedAction: noul("invented_action"), timeMismatch: noul("time_mismatch"), unearnedPay: noul("unearned_pay"), ms };
+  return { contradicts: noul("contradicts"), acceptsFalsePast: noul("accepts_false_past"), speaksForPlayer: noul("speaks_for_player"), unrolledRisk: noul("unrolled_risk"), inventedAction: noul("invented_action"), timeMismatch: noul("time_mismatch"), unearnedPay: noul("unearned_pay"), newOffer: noul("new_offer"), ignoresQuestion: noul("ignores_question"), tooConvenient: noul("too_convenient"), ms };
 }
 
 /**
@@ -453,7 +478,7 @@ export function parsePost(a: Record<string, Answer>, ms: number): PostVerdict {
  */
 export function postFindings(
   post: PostVerdict,
-  ctx: { pre: RefereeVerdict | null; noRecord: boolean; rolled: boolean; delegated: boolean; command: boolean; gained: boolean },
+  ctx: { pre: RefereeVerdict | null; noRecord: boolean; rolled: boolean; delegated: boolean; command: boolean; gained: boolean; offeredRecently?: boolean },
 ): { notes: string[]; revertGains: boolean } {
   const notes: string[] = [];
   const hi = (x: number | undefined, at: number) => x !== undefined && x >= at;
@@ -466,6 +491,9 @@ export function postFindings(
   if (hi(post.inventedAction, 0.85) && !ctx.delegated && !ctx.command) notes.push("The last narration moved the player or had them do work they didn't ask for. The player moves and acts only when they say so.");
   if (hi(post.unearnedPay, 0.85) && ctx.gained) notes.push("The last narration paid the player money the record gives no basis for (no amount agreed on-screen, or the shift or task not finished yet). Pay only what was agreed, when its condition is met; if it already landed, let the payer notice and settle it in-fiction.");
   if (hi(post.timeMismatch, 0.8)) notes.push("The last narration's time didn't match the clock (a stated time, hours passing in prose with no advance(), or night/day words). Keep to <clock>; advance() whatever time you narrate.");
+  if (hi(post.newOffer, 0.8) && ctx.offeredRecently) notes.push("The last narration offered the player yet another job or gig while an earlier offer is still open. No new offers: let them take up, finish or refuse what they already have, and pay off open threads before adding more.");
+  if (hi(post.ignoresQuestion, 0.7)) notes.push("The player asked someone a direct question last turn and the narration left it unanswered. This turn, that person answers it (truthfully, evasively, or with a refusal they say aloud) before anything else happens.");
+  if (hi(post.tooConvenient, 0.6)) notes.push("The last narration handed the player what they wanted too conveniently. The world isn't arranged around their wishes: what they look for exists somewhere, but finding it takes asking around, time, a cost or a roll.");
   if (hi(post.contradicts, 0.6)) notes.push("A fast checker thinks the last narration contradicted the record (canon, sheet or chronicle). Re-read them before you narrate and repair any slip in-fiction.");
   return { notes, revertGains };
 }

@@ -18,6 +18,7 @@ import { mockClient } from "./mock.js";
 import { publicText } from "./public.js";
 import { referee } from "./referee.js";
 import { clockString, compassLabel, dayPhase, nextTierMin, tierOf } from "./state.js";
+import { OPENING } from "./machine.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -25,8 +26,6 @@ const MOCK = process.env.DM_MOCK === "1";
 const WEB = path.join(ROOT, "web");
 const SAVES = path.join(ROOT, "saves");
 
-const OPENING =
-  "New game. Open with a short cold open: night, a quiet Halden-Ito recovery room on Kettle Street, the city's night sounds through the wall (wind between half-empty towers, a delivery drone, a kitchen's last pans), a gentle clinic Mind-voice, the feeling of 72 hours missing. Make it feel like 2100, not cyberpunk. Then, in character (the clinic voice or the player's own familiar waking up), ask who the player is.";
 
 interface Entry {
   role: "player" | "dm" | "system";

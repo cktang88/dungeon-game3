@@ -15,7 +15,8 @@
  * makes sure the world never stands still and never forgets.
  */
 import type { World } from "./world.js";
-import { arcShape, MONEY_CAP, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
+import { OFFER_WINDOW } from "./referee.js";
+import { arcShape, MONEY_CAP, clockLong, clockString, compassLabel, tierOf, type GameState, type WorldEvent } from "./state.js";
 
 export const DIVIDEND_PER_DAY = 20;
 
@@ -214,7 +215,8 @@ export function voiceLint(narration: string, playerName = ""): string[] {
   // the player is "you", never "Ines lifts her hands" / "Ines's arm"
   const first = playerName.trim().split(/\s+/)[0];
   if (first && first.length > 1 && new RegExp(`(?<![\\p{L}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}('s|’s)?\\s+(\\p{Ll}+s|hands?|arms?|eyes?|face|voice)\\b`, "u").test(prose)) out.push(`the player written in the third person ("${first} ..."): always "you"`);
-  if (/(^|[.!?]\s+)(I'm|I'll|I've|I\s+(put|walked|went|took|told|gave|saw|said|think|am|was|have|had|will|narrate))\b/m.test(prose)) out.push('narrated as "I" (the narrator is never I; second person only)');
+  // any sentence that opens with "I" + a verb outside dialogue ("I keep my hands loose", "I call Bettina")
+  if (/(^|[.!?]\s+|[—:]\s*)(I'm|I'll|I've|I'd|I\s+(?!\p{Lu})\p{Ll}+)/mu.test(prose)) out.push('narrated as "I" (the narrator is never I: the player writes "I", you write "you")');
   const past = (prose.match(/\byou\s+(\w+ed|walked|climbed|knocked|said|took|went|looked|turned|saw|felt|stood|sat|ran|gave|slid|slept|woke|came|didn't|were|had)\b/gi) ?? []).filter((m) => !/\byou\s+(need|seed|feed|bleed|speed|exceed|proceed|succeed)\b/i.test(m)).length;
   const present = (prose.match(/\byou\s+(walk|climb|knock|say|take|go|look|turn|see|feel|stand|sit|run|put|give|are|have|do|don't|can|hear|keep|find|get|notice|know)\b/gi) ?? []).length;
   if (/\b(your roll|the roll|roll(ed)? (came|comes)|the check|DC\s*\d+|(passed|failed) (the|a|your) check|I'm narrating)\b/i.test(prose)) out.push("game mechanics in the prose (rolls/checks are shown separately)");
@@ -257,7 +259,7 @@ export function directorBrief(state: GameState, world?: World): string {
   if (state.mode.kind !== "creation") {
     const C = s.career;
     if (ambition.length || C) {
-      out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play; every scene should offer a concrete, attemptable step toward it; the mystery simmers in the background unless they pursue it):");
+      out.push("SPOTLIGHT: THE PLAYER'S OWN GOALS (this is what they came to play: keep a concrete, attemptable step toward it in reach, one at a time; the mystery simmers in the background unless they pursue it):");
     }
     if (C) {
       out.push(`- CAREER (careers/current.md): now "${clip(C.position.title, 80)}" (${clip(C.position.employer, 60)}). It grows in whatever direction they play. Open directions:`);
@@ -271,12 +273,17 @@ export function directorBrief(state: GameState, world?: World): string {
         out.push("- SPOTLIGHT BUDGET SPENT: the last beats all went to background threads. This turn belongs to the player's own path; tie any mystery content to their work, don't detour them.");
       }
       let stalledShown = false;
+      const offerOpen = (s.offers ?? []).some((t) => state.turn - t <= OFFER_WINDOW);
+      const hasJob = !!p.occupation?.title && !p.occupation.backstory;
+      if (offerOpen) out.push(`NO NEW OFFERS: someone offered the player work ${state.turn - Math.max(...s.offers!)} turn(s) ago. No new jobs, gigs, trials or postings until they take it up, finish it or turn it down; pay off what's open before adding more. Most people aren't hiring.`);
       for (const t of ambition.slice(0, 2)) {
         out.push(`- ${t.id} "${clip(t.title, 80)}" stage ${t.stage} next: ${clip(t.next, 200)}`);
         const idle = state.turn - t.lastTurn;
-        if (idle >= 4 && !stalledShown) {
+        if (idle >= 4 && !stalledShown && !offerOpen) {
           stalledShown = true;
-          push(4, `AMBITION STALLED (${idle} turns without progress). This turn, put a concrete step in reach: a trial, a test task, a first job, a paid gig, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
+          // a job the player already has is the step: deepen it instead of handing out another one
+          if (hasJob) push(4, `AMBITION STALLED (${idle} turns without progress). Don't offer a new job: move the one they have (${clip(p.occupation!.title, 60)}) forward: a hard shift that tests them, a payday, a chance at promotion, a coworker who wants something. When they complete a step, beat("${t.id}", ...) and pay or promote them.`);
+          else push(4, `AMBITION STALLED (${idle} turns without progress). Put ONE concrete step in reach: a trial, a test task, a first job, a class, a sandbox to build in. If a gatekeeper refuses, they name exactly what would earn a yes, and it's doable now. When the player completes a step, beat("${t.id}", ...) and pay or promote them.`);
         }
       }
       if (ambition.length > 2) out.push(`  (+${ambition.length - 2} more personal goals in sim.threads)`);
@@ -315,7 +322,7 @@ export function directorBrief(state: GameState, world?: World): string {
     for (const a of due.slice(0, 5)) out.push(`- ${a.id}: ${clip(a.text, 200)}`);
   }
   if (soon.length) {
-    out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} at ${clockString({ day: Math.floor(a.due / 1440), minute: a.due % 1440 })} (in ${fmtGap(a.due - now)}): ${clip(a.text, 120)}`).join("; ")}`);
+    out.push(`AGENDA COMING UP (if the player waits, rests or sleeps, advance() straight to the next one): ${soon.map((a) => `${a.id} at ${clockLong({ day: Math.floor(a.due / 1440), minute: a.due % 1440 })} (in ${fmtGap(a.due - now)}): ${clip(a.text, 120)}`).join("; ")}`);
   }
   if (state.mode.kind !== "creation" && (s.offPath ?? 0) >= 4) {
     push(5, `OFF PATH for ${s.offPath} turns: nothing has moved on the player's own goal. Wrap up the side plot THIS turn and steer the next scene to their career (the first rung or an open direction). Add no new mystery hooks until they're back on it.`, true);
