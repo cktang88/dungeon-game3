@@ -12,7 +12,7 @@
  * Fail-open: any error or timeout -> no hints, and the game carries on.
  */
 import { TECH_2100 } from "./tech.js";
-import { OPENROUTER_KEY, REFEREE_ENABLED, REFEREE_MODEL } from "./config.js";
+import { OPENROUTER_KEY, REFEREE_ENABLED, REFEREE_MODEL, REFEREE_POST_MODEL } from "./config.js";
 import { STATS } from "./state.js";
 
 const ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
@@ -452,7 +452,7 @@ export async function postCheck(turn: { action: string; narration: string; dice:
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { Authorization: `Bearer ${OPENROUTER_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: REFEREE_MODEL, state, questions: POST_QUESTIONS }),
+      body: JSON.stringify({ model: REFEREE_POST_MODEL, state, questions: POST_QUESTIONS }),
       signal: AbortSignal.timeout(TIMEOUT_MS * 2),
     });
     if (!res.ok) return null;

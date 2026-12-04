@@ -91,7 +91,8 @@ player text ─► Jev 1.14 referee (~200ms, OpenRouter Decisions API)
 | `DM_PROVIDER` | `openrouter` if `OPENROUTER_API_KEY` is set, otherwise `anthropic` | Where the DM model runs |
 | `DM_MODEL` | `anthropic/claude-haiku-5.5` or `claude-haiku-5-5` | The DM model |
 | `DM_EFFORT` | `medium` | `low`, `medium` or `high`. `none` leaves the setting out of the request |
-| `REFEREE` / `REFEREE_MODEL` | on / `typesafe/jev-1.14` | Turn the referee off, or change its model |
+| `REFEREE` / `REFEREE_MODEL` | on / `liquid/d1.2-ultra` | Turn the referee off, or change its pre-turn model |
+| `REFEREE_POST_MODEL` | `typesafe/jev-1.14` | Model for the background post-turn checks |
 
 ## Tests
 - **`npm test`** runs offline (64 tests, including regression tests for every bug an adversarial review found: transactional code runs and turns, save-corruption resistance, CSRF, XSS, economy overflow, search performance, and more). It covers the state machine, the SQLite store (search ranking, link graph, persistence), code mode, careers and the economy, the Director (clocks firing, events, reveals, threads), death and restore, referee parsing, and a full DM turn against a scripted fake client.

@@ -22,7 +22,11 @@ const rawEffort = (process.env.DM_EFFORT ?? "").trim().toLowerCase();
 if (rawEffort && !(EFFORTS as readonly string[]).includes(rawEffort)) console.error(`[config] DM_EFFORT="${process.env.DM_EFFORT}" is not one of ${EFFORTS.join("/")}; using medium`);
 export const EFFORT = ((EFFORTS as readonly string[]).includes(rawEffort) ? rawEffort : "medium") as (typeof EFFORTS)[number];
 
-export const REFEREE_MODEL = process.env.REFEREE_MODEL ?? "typesafe/jev-1.14";
+// Benchmarked with scripts/compare-referee.ts (2 runs each, game thresholds):
+// pre-turn  liquid/d1.2-ultra 60/60 vs jev-1.14 56/60 (Jev: false "claimed past" alarms, missed old-era tech), p50 ~285ms vs ~157ms
+// post-turn jev-1.14 71/72 vs d1.2-ultra 70/72; it runs in the background, so latency doesn't matter there
+export const REFEREE_MODEL = process.env.REFEREE_MODEL ?? "liquid/d1.2-ultra";
+export const REFEREE_POST_MODEL = process.env.REFEREE_POST_MODEL ?? "typesafe/jev-1.14";
 export const REFEREE_ENABLED = Boolean(OPENROUTER_KEY) && process.env.REFEREE !== "off";
 
 export function makeClient(): Anthropic {
