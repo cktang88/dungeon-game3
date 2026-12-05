@@ -32,7 +32,6 @@ The game is strong at **not breaking**: honest dice, no player dictation, codes 
 
 ## Next levers (not built yet)
 
-- **NPC off-screen agendas.** Each important NPC's wants could advance on a slow clock (Bettina's ward vote, Wen's rival), so the world changes because of them, not only because of factions. Show it only when the player crosses paths with it (pull, not push).
 - **Relationship arcs.** `attitude_to_player` is tracked as free text. A small trust scale per NPC, moved by the ledger, would let the DM gate what people share ("knows ... if treated kindly") consistently.
 - **Web UI.** A people panel and a "previously" card, matching the CLI.
 
@@ -55,5 +54,21 @@ What the judges saw in the new build: the carer acts from fear (rosary, "alright
 What they flagged:
 - Repeated character tics. Fixed: CAST now says a habit shows at most once every few turns.
 - People reacting to what only the player heard through the familiar. Fixed: CAST marks the familiar's channel as private.
-- Timeline slips in invented timestamps. These are partly caught by FACTS ON RECORD; still open.
-- A wish for NPC agendas on a timeline. This is the top next lever above.
+- Timeline slips in invented timestamps. Fixed in round 2 (below).
+- A wish for NPC agendas on a timeline. Built in round 2 (below).
+
+## Round 2: people's own schedules, and one timeline
+
+**NPC schedules** (`src/schedule.ts`):
+- **Who gets a plan:** people who matter now (met, at the player's location, or who have heard of the player). The plan covers the next 6–30 game hours and is written in the background from their document: wants, fears, secrets, memory. At most 2 plans per turn. A person is re-planned when their plan runs out or they've gained 2 or more memories since it was made.
+- **Plans are their own business.** Most steps are mundane: shifts, sleep, errands. One step may move something they want forward. They can react to what they heard about the player, in their own interest. They never come looking for the player with offers.
+- **When a step comes due, it happens off-screen.** The person's document moves to the new place, they remember it ("(did) ..."), and the timeline records it, hidden from the player.
+- **If it happens where the player is,** a MEANWHILE note tells the narrator to show it in passing.
+- **If they're mid-conversation with the player,** they don't vanish. The narrator is told they have somewhere to be. They go when the moment allows, at most 90 minutes late, unless the player gives them a reason to stay.
+- **CAST shows each present person's next plan,** so the narrator can let it show: glancing at the time, wrapping up.
+
+**Timeline** (`src/timeline.ts`):
+- **Booking.** Every event the narration puts a time on is booked by the ledger as an absolute game minute, in order. That covers clock times, dates, "three nights ago", and times on records. A clock time is only booked if the narration actually said those digits.
+- **What the narrator sees.** A TIMELINE block of the relevant entries plus the most recent, in chronological order, with NOW marked. The rule: every stated time must fit it, and "before" and "after" follow its order.
+- **Slips.** Re-timing an event the story already fixed is a TIMELINE SLIP, corrected next turn: "keep the first time; if a character misremembers, let someone or the record correct it".
+- **Backstory.** The player's own backstory times are fixed when a game starts or a save loads. The 72 removed hours run from Day -5 03:10 to the unconscious arrival at 03:10 on Day -2, three days before waking. Without them, the narrator invented conflicting ones (an intake placed both "three nights" and "eleven days" ago).

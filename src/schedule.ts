@@ -66,6 +66,7 @@ const SYSTEM = `You plan the next day or so of ONE character's life in a text RP
 - Ordinary life counts: most steps are mundane. One step may move something they care about forward.
 - "where": one of the listed location paths if they go somewhere for it, else null (they stay put or it doesn't matter).
 - Never contradict their document or memory. Never invent facts about the player.
+- 2100 words: familiars and lenses, not phones or screens; messages, not texts or emails; cycles on an account, never cash or paper money.
 Output ONLY JSON: {"goal": "what they're after in the next day, a few words", "steps": [{"when": "Day 2 07:00", "what": "one short sentence, third person, with their name", "where": "locations/...md" or null}]}`;
 
 export async function planSchedule(client: Pick<Anthropic, "messages">, world: World, state: GameState, p: Person): Promise<Schedule | null> {
