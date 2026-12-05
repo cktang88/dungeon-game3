@@ -1332,3 +1332,16 @@ test("coming back to a place after hours: the DM is told the world moved on", as
   const r2 = await run(g, `move("${here}"); return "ok"`);
   assert.match(r2.output, /last here 5 hours ago[\s\S]*ONE small change/);
 });
+
+test("the familiar is a companion with a voice and a memory, in every scene's CAST", async () => {
+  const { castBlock, addMemory } = await import("../src/people.js");
+  const g = setup();
+  assert.ok(g.world.exists("familiar.md"), "seeded");
+  addMemory(g.world, "familiar.md", "[Day 1, 23:50] They asked me to keep the clinic's discharge note.");
+  const cast = castBlock(g.state, g.world, "locations/nowhere.md", "hello");
+  assert.match(cast, /YOUR FAMILIAR \[familiar\.md; always with the player/);
+  assert.match(cast, /voice: Dry, brief and exact/);
+  assert.match(cast, /remembers: \[Day 1, 23:50\] They asked me to keep/);
+  await audit(auditReply({ memories: [{ who: "your familiar", line: "They asked me whether the satchel was ever theirs." }] }), g.world, g.state, { player: "I ask my familiar whether the satchel was ever mine.", narration: '"Not on any record I hold," your familiar says.', codeLog: "" });
+  assert.match(g.world.read("familiar.md")!, /whether the satchel was ever theirs/);
+});

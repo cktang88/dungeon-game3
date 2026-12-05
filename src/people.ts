@@ -531,9 +531,26 @@ export function castBlock(state: GameState, world: World, location: string, inpu
   const named = reg.filter((p) => p.location !== location && p.known && said(p, input));
   const score = (p: Person) => (said(p, input) ? 2 : 0) + (said(p, lastNarration) ? 1 : 0);
   const cast = [...here.sort((a, b) => score(b) - score(a)), ...named].slice(0, 6);
-  if (!cast.length) return "";
   const out: string[] = [];
   let budget = maxChars;
+  // the familiar is always with the player: a companion with a voice and a memory, not a search engine
+  const fam = world.read("familiar.md");
+  if (fam) {
+    const { parts } = docParts(fam);
+    const name = fm(fam, "name");
+    const mem = (parts.memory ?? "").split("\n").map((l) => l.trim().replace(/^[-*]\s*/, "")).filter(Boolean);
+    const text = [
+      `- YOUR FAMILIAR${name && !/^the player's familiar$/i.test(name) ? ` "${name}"` : ""} [familiar.md; always with the player, speaks in their ear]`,
+      parts.voice ? `  voice: ${oneLine(parts.voice, 260)}` : "",
+      parts.wants ? `  wants: ${oneLine(parts.wants, 200)}` : "",
+      parts.knows ? `  knows: ${oneLine(parts.knows, 160)}` : "",
+      parts.secrets ? `  hides (even from itself): ${oneLine(parts.secrets, 200)}` : "",
+      mem.length ? `  remembers: ${mem.slice(-3).join(" | ").slice(0, 360)}` : "",
+    ].filter(Boolean).join("\n");
+    budget -= text.length;
+    out.push(text);
+  }
+  if (!cast.length && !out.length) return "";
   for (const p of cast) {
     const raw = world.read(p.id) ?? "";
     const { intro, parts } = docParts(raw);
