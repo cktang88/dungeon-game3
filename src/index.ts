@@ -47,7 +47,7 @@ ${c.dim(`  DM: ${MODEL} via ${PROVIDER}   referee: ${REFEREE_ENABLED ? REFEREE_M
 
 const HELP = `${c.yellow("Type anything.")} Be anyone. Work, scheme, build, love, steal, dive into the Manifold, descend into the sealed old city below.
 Moves: /next (let the moment play out)  /skip (skip routine time to the next thing that matters)
-Commands: /status  /sheet  /inv  /clues  /codex  /threads  /journal  /where  /save  /export  /debug  /help  /quit`;
+Commands: /status  /sheet  /inv  /people  /clues  /codex  /threads  /journal  /where  /save  /export  /debug  /help  /quit`;
 
 async function main() {
   console.log(BANNER);
@@ -168,6 +168,14 @@ async function main() {
     );
   }
 
+  else if (state.recent.length) {
+    // coming back to a save: where we left off, so the player is back in the scene at once
+    const last = state.recent.at(-1)!;
+    console.log(c.dim(`── previously (${clockString(state.clock)}) ──`));
+    if (last.player && !last.player.startsWith("(")) console.log(c.yellow(`› ${last.player}`));
+    console.log(c.cyan(last.dm) + "\n");
+  }
+
   let creationBannerShown = false;
   while (true) {
     const p = state.player;
@@ -223,6 +231,11 @@ async function main() {
         console.log(c.dim(JSON.stringify(sheet, null, 2)));
       }
       else if (cmd === "inv") console.log(p.inventory.length ? p.inventory.map((i) => `  ${i.qty}× ${i.name}${i.notes ? c.dim(" — " + i.notes) : ""}`).join("\n") : c.dim("  pockets empty"));
+      else if (cmd === "people") {
+        // only who the player has actually met, as the player knows them (no hidden names, no secrets)
+        const met = Object.values(state.sim.people ?? {}).filter((x) => x.met || x.knowsPlayer);
+        console.log(met.length ? met.map((x) => `  ${c.magenta(x.known ? x.name : x.descriptor)}${x.dead ? c.dim(" (dead)") : ""}${x.location ? c.dim(` — last seen at ${(world.read(x.location) ?? "").match(/^name:\s*(.+)$/m)?.[1] ?? x.location.replace(/^.*\/|\.md$/g, "")}`) : ""}${x.knowsPlayer ? c.dim(` — ${x.knowsPlayer}`) : ""}`).join("\n") : c.dim("  nobody yet"));
+      }
       else if (cmd === "clues") console.log(Object.entries(p.clues).map(([k, v]) => `  ${c.magenta(k)}: ${v}`).join("\n") || c.dim("  nothing yet"));
       else if (cmd === "journal") console.log(c.dim((world.read("journal.md") ?? "").split("\n").slice(-20).join("\n")));
       else if (cmd === "where") console.log(c.dim(publicText(world.read(p.location)) || p.location));

@@ -201,7 +201,7 @@ export function fmField(raw: string, key: string): string {
   return (m?.[1] ?? "").replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "").trim();
 }
 
-const locName = (world: World, path: string) => {
+export const locName = (world: World, path: string) => {
   const raw = path ? world.read(path) : null;
   if (!raw) return path || "(nowhere)";
   return String(frontmatter(raw).name ?? "").trim() || /^#\s+(.+)$/m.exec(raw)?.[1]?.trim() || path;

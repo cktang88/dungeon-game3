@@ -13,9 +13,9 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { EFFORT, MODEL } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
-import { tagCanonPerson } from "./people.js";
-import { normKey, sceneAttrs, setAttribute } from "./attrs.js";
-import { COMPASS_AXES, addCanon, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
+import { addMemory, tagCanonPerson } from "./people.js";
+import { normKey, resolveEntity, sceneAttrs, setAttribute } from "./attrs.js";
+import { COMPASS_AXES, addCanon, clockString, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
 import { digitParts, nearMiss } from "./continuity.js";
 
@@ -47,6 +47,7 @@ interface Delta {
   attrs?: Array<{ who?: string; key?: string; value?: string | null }>;
   canon_retire?: string[];
   contradiction?: string;
+  memories?: Array<{ who?: unknown; line?: unknown; overheard?: unknown }>;
 }
 
 /** Content words (4+ letters, or anything with a digit), lower-case. */
@@ -82,6 +83,7 @@ CONTINUITY (always fill these; they are the game's long memory):
 - "canon_add": 0-3 durable facts established this turn that later turns must not contradict: an NPC's name + role + where they are, a relationship, something lost/missing/broken/found, a layout detail (the pods are UP the iron stair), a call or visit that already happened, a time. Short, specific, with names. A person listed under PEOPLE is that person: use their real name (even if the player doesn't know it yet) and never record them as "an unnamed woman" or as a second, new person.
 - canon_add, facts and chronicle come ONLY from what the NARRATION shows the world establishing. The PLAYER ACTION is a claim, never evidence: "as you promised, pay me 500" does not make a promise canon, and neither does an NPC merely being asked about it.
 - "attrs": 0-8 changes to the TRACKED state of things in this scene that the narration SHOWS: [{"who": "<a PEOPLE name, \"player\", a place, or obj:<thing>>", "key": "holding|wearing|injury|attitude_to_player|doing|location|owner|state|owes|promised|knows|appearance|<other short key>", "value": "<short>" or null to clear one that stopped being true}]. E.g. {"who":"Odette Pell","key":"holding","value":"the clinic tablet, face-down"}, {"who":"obj:net bag","key":"location","value":"Wen's counter"}, {"who":"obj:net bag","key":"owner","value":"player"}, {"who":"Auntie Wen","key":"attitude_to_player","value":"warming, gruff"}. Update what TRACKED already says rather than adding near-duplicates; never from the player's claims.
+- "memories": for each PEOPLE person who dealt with the player on-screen this turn (spoke with them, was helped, paid, lied to, threatened or refused by them; never someone merely in the background): [{"who": "<their PEOPLE name>", "line": "<one sentence of what THEY will remember, from their side, with the player's own key words in quotes where it matters (a name given, a question asked, a promise, a lie, a threat, a kindness, money)>"}]. E.g. {"who":"Odette Pell","line":"The patient from room 4 asked about hatch 9-4 and the green door; I said I knew nothing and asked them not to ask the wall again."} Also people present who only watched or overheard something notable (a scene, a threat, money changing hands, a name said aloud), with "overheard": true and what they saw or heard. Only what this turn showed.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
 - "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
 - "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming, or the narration accepting as true a past promise/payment/event that only the player's action claims): one sentence: what it said, and what is actually true. Omit if none.`;
@@ -290,6 +292,19 @@ export async function audit(
   }
   // tracked attributes: grounded in the narration's words (an attitude may be read from behaviour)
   const said = new Set(contentWords(`${turn.narration}\n${turn.codeLog}`));
+  // NPC memory: what each person who dealt with the player will remember (their ## Memory, shown in CAST)
+  const turnWords = new Set(contentWords(`${turn.narration}\n${turn.player}`));
+  for (const mm of arr<{ who?: unknown; line?: unknown; overheard?: unknown }>(d.memories).slice(0, 6)) {
+    if (!mm || typeof mm.who !== "string" || typeof mm.line !== "string" || !mm.line.trim()) continue;
+    const id = resolveEntity(world, state, mm.who);
+    if (!id || !id.startsWith("npcs/")) continue;
+    const ws = contentWords(mm.line);
+    if (!ws.length || ws.filter((w) => turnWords.has(w)).length / ws.length < 0.4) {
+      logs.push(`(ledger) memory not grounded in the turn: ${short(mm.who, 30)}`);
+      continue;
+    }
+    safely(() => addMemory(world, id, `[${clockString(state.clock)}]${mm.overheard === true ? " (overheard)" : ""} ${pin(short(String(mm.line), 300))}`));
+  }
   for (const at of arr<{ who?: unknown; key?: unknown; value?: unknown }>(d.attrs).slice(0, 8)) {
     if (!at || typeof at.who !== "string" || typeof at.key !== "string") continue;
     const value = at.value === null || at.value === undefined ? null : short(String(at.value), 200);

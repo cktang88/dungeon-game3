@@ -133,7 +133,7 @@ export function syncPeople(state: GameState, world: World): Record<string, Perso
     p.name = name;
     p.descriptor = descriptorOf(raw);
     p.knowsPlayer = knowsPlayer;
-    p.location = world.canon(fm(raw, "location") || "") || undefined;
+    p.location = world.canon(fm(raw, "location") || /^location:\s*([\w./-]+\.md)/im.exec(raw)?.[1] || "") || undefined; // bare "Location: x.md (lobby)" too
     p.dead = /^(dead|deceased|gone|destroyed)\b/i.test(fm(raw, "status"));
     if (knowsPlayer) {
       p.known = true; // they're in the player's own life: the player knows their name
@@ -475,4 +475,103 @@ export function inventedNames(narration: string, state: GameState, world: World)
     if (out.size >= 3) break;
   }
   return [...out];
+}
+
+/** An NPC document as its parts: the intro and each "## Heading" (or bare "Key: value" line), lower-cased keys. */
+export function docParts(raw: string): { intro: string; parts: Record<string, string> } {
+  const body = raw.replace(/^---\n[\s\S]*?\n---\s*/, "");
+  const parts: Record<string, string> = {};
+  const chunks = body.split(/^##\s+/m);
+  const intro = (chunks.shift() ?? "")
+    .split("\n")
+    .filter((l) => {
+      const kv = /^(wants|fears|secrets?|knows|memory|voice|state|descriptor|location|disposition)\s*:\s*(.+)$/i.exec(l.trim());
+      if (kv) {
+        const k = kv[1].toLowerCase().replace(/s$/, "") === "secret" ? "secrets" : kv[1].toLowerCase();
+        if (!["descriptor", "location"].includes(k)) parts[k] = [parts[k], kv[2].trim()].filter(Boolean).join("\n");
+        return false;
+      }
+      return !/^#\s/.test(l);
+    })
+    .join("\n")
+    .trim();
+  for (const c of chunks) {
+    const nl = c.indexOf("\n");
+    const head = (nl < 0 ? c : c.slice(0, nl)).trim().toLowerCase();
+    const text = (nl < 0 ? "" : c.slice(nl + 1)).trim();
+    const key = /^wants/.test(head) ? "wants" : /^fears?/.test(head) ? "fears" : /^secrets?/.test(head) ? "secrets" : /^knows/.test(head) ? "knows" : /^memor/.test(head) ? "memory" : /^(voice|how they talk|speech)/.test(head) ? "voice" : head;
+    if (text) parts[key] = [parts[key], text].filter(Boolean).join("\n");
+  }
+  return { intro, parts };
+}
+
+const DESC_STOP = new Set(["with", "from", "that", "this", "their", "faded", "young", "older", "small", "tall", "short", "worn", "grey", "gray", "dark", "pale", "long", "heavy", "thin", "broad", "quiet", "loud", "woman", "man's", "person", "someone"]);
+const oneLine = (t: string, n: number) => {
+  const s = t.replace(/^\s*[-*]\s*/gm, "").replace(/\s*\n\s*/g, "; ").replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s;
+};
+
+/**
+ * The CAST block: the inner life of the people in this scene (and anyone the
+ * player names), straight from their documents, so the narrator plays each one
+ * from what they want, fear, hide, know and remember, not from a descriptor.
+ */
+export function castBlock(state: GameState, world: World, location: string, input: string, lastNarration = "", maxChars = 2600): string {
+  const reg = Object.values(state.sim.people ?? {}).filter((p) => !p.dead);
+  const said = (p: Person, t: string) => {
+    if (!t) return false;
+    const re = namePattern(nameForms(p.name));
+    const byName = re.test(t);
+    // "the carer" finds "the night carer": any telling word of the descriptor counts
+    const low = t.toLowerCase();
+    const words = (p.descriptor.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !DESC_STOP.has(w));
+    return byName || words.some((w) => new RegExp(`\\b${w}`, "u").test(low));
+  };
+  const here = reg.filter((p) => p.location === location);
+  const named = reg.filter((p) => p.location !== location && p.known && said(p, input));
+  const score = (p: Person) => (said(p, input) ? 2 : 0) + (said(p, lastNarration) ? 1 : 0);
+  const cast = [...here.sort((a, b) => score(b) - score(a)), ...named].slice(0, 6);
+  if (!cast.length) return "";
+  const out: string[] = [];
+  let budget = maxChars;
+  for (const p of cast) {
+    const raw = world.read(p.id) ?? "";
+    const { intro, parts } = docParts(raw);
+    const disp = fm(raw, "disposition");
+    const who = p.known ? p.name : `${p.descriptor} (real name ${p.name}; the player hasn't heard it)`;
+    const rel = p.knowsPlayer ? `knows the player: ${p.knowsPlayer}` : p.met ? `met the player on turn ${p.metTurn ?? "?"}` : "a stranger to the player";
+    const where = p.location === location ? "" : ` NOT HERE (at ${p.location ?? "unknown"}): only what the player says about them`;
+    const big = score(p) > 0 || cast.indexOf(p) < 2; // the people in the exchange (or the first two) get the full page
+    const mem = (parts.memory ?? "").split("\n").map((l) => l.trim()).filter((l) => /\S/.test(l));
+    const lines = [
+      `- ${who} [${p.id}; ${rel}${disp ? `; mood toward the world: ${disp}` : ""}]${where}`,
+      intro ? `  who: ${oneLine(intro, big ? 220 : 110)}` : "",
+      parts.voice ? `  voice: ${oneLine(parts.voice, 120)}` : "",
+      parts.wants ? `  wants: ${oneLine(parts.wants, big ? 200 : 100)}` : "",
+      big && parts.fears ? `  fears: ${oneLine(parts.fears, 140)}` : "",
+      big && parts.secrets ? `  hides: ${oneLine(parts.secrets, 220)}` : "",
+      big && parts.knows ? `  knows: ${oneLine(parts.knows, 220)}` : "",
+      mem.length ? `  remembers: ${mem.slice(big ? -5 : -2).map((l) => l.replace(/^[-*]\s*/, "")).join(" | ").slice(0, big ? 600 : 220)}` : "",
+    ].filter(Boolean);
+    const text = lines.join("\n");
+    if (budget - text.length < 0 && out.length) break;
+    budget -= text.length;
+    out.push(text);
+  }
+  return `CAST (play each person from this, not from a stock type: they act on what they want and fear, in their own voice; what they hide shows only in behaviour, slips or when earned; they share what they know when it suits them or the price is right; they remember exactly what is listed and nothing more):\n${out.join("\n")}`;
+}
+
+/** Append a line to an NPC's ## Memory (created if missing). Keeps the newest 30. */
+export function addMemory(world: World, id: string, line: string): void {
+  const raw = world.read(id);
+  if (raw === null) return;
+  const entry = `- ${line.replace(/\s+/g, " ").trim()}`;
+  const m = /^##\s+Memory[^\n]*\n/im.exec(raw);
+  if (!m) return void world.write(id, `${raw.trimEnd()}\n\n## Memory\n${entry}\n`);
+  const start = m.index + m[0].length;
+  const rest = raw.slice(start);
+  const next = /^##?\s/m.exec(rest);
+  const sec = (next ? rest.slice(0, next.index) : rest).split("\n").filter((l) => l.trim());
+  const lines = [...sec, entry].slice(-30);
+  world.write(id, `${raw.slice(0, start)}${lines.join("\n")}\n${next ? `\n${rest.slice(next.index)}` : ""}`);
 }

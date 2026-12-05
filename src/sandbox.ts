@@ -144,7 +144,20 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
         const dup = sameAs(state, world, key, String(markdown ?? ""));
         if (dup) throw new Error(`write: ${key} looks like ${dup.id} (${dup.name}, "${dup.descriptor}"), who already has a document. Patch that one instead. If this really is someone else, give them their own name and add "distinct_from: ${dup.id}" to the frontmatter.`);
       }
-      return world.write(path, markdown);
+      const written = world.write(path, markdown);
+      // a person is more than a descriptor: the CAST block plays them from these every turn
+      if (written.startsWith("npcs/")) {
+        const md = String(markdown ?? "");
+        const missing = [
+          !/^descriptor:/im.test(md) && "descriptor: (front matter)",
+          !/^(##\s*wants|wants:)/im.test(md) && "## Wants (what they're after today, and deeper)",
+          !/^(##\s*fears|fears:)/im.test(md) && "## Fears",
+          !/^(##\s*(knows|secrets?)|knows:|secrets?:)/im.test(md) && "## Knows / ## Secrets",
+          !/^(##\s*voice|voice:)/im.test(md) && "voice: (how they talk, one line)",
+        ].filter(Boolean);
+        if (missing.length >= 2) logs.push(`(note: ${written} is thin. Give this person an inner life now with patch()/append(): ${missing.join(", ")}. Keep it consistent with what you've already shown of them.)`);
+      }
+      return written;
     },
     append: (path: string, text: string) => world.append(path, text),
     patch: (path: string, find: string, replace: string) => world.patch(path, find, replace),
@@ -320,6 +333,16 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       if (key !== p.location) {
         state.sim.prevLoc = p.location;
         state.sim.locSince = state.turn + 1; // the turn in progress
+        // the world went on without them: coming back after hours, something here has moved on
+        const now = state.clock.day * 1440 + state.clock.minute;
+        const visits = (state.sim.visits ??= {});
+        if (p.location) visits[p.location] = now;
+        const last = visits[key];
+        if (last !== undefined && now - last >= 180) {
+          const gap = now - last;
+          const ago = gap >= 2880 ? `${Math.round(gap / 1440)} days` : gap >= 1440 ? "a day" : `${Math.round(gap / 60)} hours`;
+          logs.push(`(the player was last here ${ago} ago, ${clockString({ day: Math.floor(last / 1440), minute: last % 1440 })}. The world went on without them: show ONE small change since then that fits the people here, their business and the hour (someone new on shift, a job finished, a notice gone, a mood shifted). Keep everything established still true.)`);
+        }
       }
       p.location = key;
       if (!regGet(state, "realms", realm)) {

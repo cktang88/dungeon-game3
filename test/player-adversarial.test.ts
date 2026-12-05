@@ -1277,3 +1277,58 @@ test("the ledger can't mistranscribe a code: near-miss digits are pinned to the 
   assert.match(g.state.sim.chronicle!.at(-1)!.text, /GR-7741-0906/);
   assert.ok(changes.some((c) => /misread 0609; the narration said 0906/.test(c)));
 });
+
+test("CAST: the people here are played from their wants, fears, secrets, knowledge and memory", async () => {
+  const { castBlock, syncPeople, addMemory, docParts } = await import("../src/people.js");
+  const g = setup();
+  g.world.write("npcs/odette-pell.md", `---\ntype: npc\nname: Odette Pell\nlocation: ${g.state.player.location}\ndisposition: wary\ndescriptor: the night carer\n---\n# Odette Pell\nNight carer, fifties.\n## Wants\n- To keep her job.\n## Fears\n- Quiet Division.\n## Secrets\n- She was on shift when QD brought the player in.\n## Knows\n- The 03:10 intake.\n## Memory\n`);
+  syncPeople(g.state, g.world);
+  addMemory(g.world, "npcs/odette-pell.md", "[Day 1, 00:40] The patient asked about hatch 9-4.");
+  const cast = castBlock(g.state, g.world, g.state.player.location, "I ask the carer about the hatch");
+  assert.match(cast, /the night carer \(real name Odette Pell; the player hasn't heard it\)/);
+  assert.match(cast, /wants: To keep her job/);
+  assert.match(cast, /hides: She was on shift/);
+  assert.match(cast, /knows: The 03:10 intake/);
+  assert.match(cast, /remembers: \[Day 1, 00:40\] The patient asked about hatch 9-4/);
+  // a document written without sections: bare "Knows:" lines still count
+  assert.equal(docParts("# Sweeper\ndescriptor: a woman in a knit cap\nKnows: the runners' board.\n").parts.knows, "the runners' board.");
+  // memory stays in its section, before later sections
+  g.world.write("npcs/x.md", "# X\n## Memory\n- one\n## Notes\n- keep\n");
+  addMemory(g.world, "npcs/x.md", "two");
+  assert.match(g.world.read("npcs/x.md")!, /## Memory\n- one\n- two\n\n## Notes\n- keep/);
+});
+
+test("the ledger writes what each person will remember into their ## Memory, only if the turn showed it", async () => {
+  const g = setup();
+  g.world.write("npcs/odette-pell.md", `---\ntype: npc\nname: Odette Pell\nlocation: ${g.state.player.location}\ndescriptor: the night carer\n---\n# Odette Pell\n`);
+  const { syncPeople } = await import("../src/people.js");
+  syncPeople(g.state, g.world);
+  await audit(auditReply({ memories: [
+    { who: "Odette Pell", line: "The patient asked about hatch nine-four and the green door; I said I knew nothing." },
+    { who: "Odette Pell", line: "The patient gave me a diamond ring and confessed to murder." },
+  ] }), g.world, g.state, { player: "I ask the carer about hatch nine-four and the green door.", narration: '"I know nothing about that," the night carer says.', codeLog: "" });
+  const doc = g.world.read("npcs/odette-pell.md")!;
+  assert.match(doc, /## Memory\n- \[Day \d+, \d\d:\d\d\] The patient asked about hatch nine-four/);
+  assert.doesNotMatch(doc, /diamond ring/);
+});
+
+test("time of day: greetings and light must fit the clock", async () => {
+  const { timeLint } = await import("../src/director.js");
+  assert.match(timeLint('"Good morning," she says.', 40, 45).join(), /Good morning" said at 00:45/);
+  assert.equal(timeLint('"Good morning," she says.', 8 * 60, 8 * 60 + 5).length, 0);
+  assert.match(timeLint("Dawn light slants across the counter.", 15 * 60, 15 * 60 + 10).join(), /dawn light/);
+  // a long skip that passes through dawn is fine
+  assert.equal(timeLint("First light finds you on the steps.", 3 * 60, 6 * 60).length, 0);
+  assert.equal(timeLint('"Good evening."', 23 * 60, 23 * 60 + 30).length, 0);
+});
+
+test("coming back to a place after hours: the DM is told the world moved on", async () => {
+  const g = setup();
+  const here = g.state.player.location;
+  const r1 = await run(g, `move("locations/saltgrave/auntie-wen-kitchen.md"); return "ok"`);
+  assert.ok(r1.ok, r1.output);
+  g.state.sim.moveLock = undefined;
+  g.state.clock.minute += 300;
+  const r2 = await run(g, `move("${here}"); return "ok"`);
+  assert.match(r2.output, /last here 5 hours ago[\s\S]*ONE small change/);
+});

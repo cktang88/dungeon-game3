@@ -17,17 +17,17 @@ import { SYSTEM_PROMPT } from "./prompt.js";
 import { SYSTEM_PROMPT_LEAN } from "./prompt-lean.js";
 import { audit } from "./auditor.js";
 import { planCareer, replanCareer } from "./planner.js";
-import { afterTurn, directorBrief } from "./director.js";
+import { afterTurn, directorBrief, timeLint } from "./director.js";
 import { START_LOCATION, runCode } from "./sandbox.js";
 import { clockLong, clockString, dayPhase, repairState, tierOf, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
-import { NameGate, afterNarration, inventedNames, syncPeople } from "./people.js";
+import { NameGate, afterNarration, castBlock, inventedNames, syncPeople } from "./people.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -146,7 +146,9 @@ export class DungeonMaster {
     const facts: string[] = [];
     let budget = 1500;
     const canon = s.sim.canon ?? [];
-    const touched = new Set(relevantFacts(canon.map((c) => c.fact), this.turnInput));
+    // what this action, the people here and this place touch: older facts about them resurface (callbacks)
+    const hereNames = Object.values(s.sim.people ?? {}).filter((x) => x.location === p.location && !x.dead).map((x) => x.name).join(" ");
+    const touched = new Set([...relevantFacts(canon.map((c) => c.fact), this.turnInput), ...relevantFacts(canon.map((c) => c.fact), `${hereNames} ${locName(this.world, p.location)}`)]);
     for (const c of [...canon.filter((c) => touched.has(c.fact)), ...[...canon].reverse().filter((c) => !touched.has(c.fact))]) {
       const line = `- ${c.fact.slice(0, 200)}`;
       if ((budget -= line.length) < 0) break;
@@ -167,6 +169,7 @@ export class DungeonMaster {
       `MODE: ${modeGuidance(s.mode).replace(/<director> brief/g, "<state> block").slice(0, 400)}`,
       `PLAYER:\n${sheet}`,
       whereLine(s, this.world),
+      castBlock(s, this.world, p.location, this.turnInput, s.recent.at(-1)?.dm ?? ""),
       locBody ? `THIS PLACE: ${locBody}` : "",
       tracked ? `TRACKED HERE:\n${tracked}` : "",
       facts.length ? `FACTS ON RECORD (exact; reuse these codes, times, names and amounts verbatim):\n${facts.join("\n")}` : "",
@@ -547,6 +550,9 @@ export class DungeonMaster {
     const locked = this.state.sim.moveLock === true;
     this.state.sim.moveLock = undefined;
     if (!creating) {
+      const endMinute = this.state.clock.day * 1440 + this.state.clock.minute;
+      const tod = this.state.player.realm === "physical" && !this.lastOoc ? timeLint(finalText, startMinute % 1440, (startMinute % 1440) + (endMinute - startMinute)) : [];
+      if (tod.length) this.state.sim.correction = [this.state.sim.correction, ...tod].filter(Boolean).join(" ").slice(0, 1200);
       afterNarration(this.state, finalText, gate.learned, command ? "" : playerInput);
       const named = opts.system ? [] : inventedNames(finalText, this.state, this.world);
       if (named.length) this.state.sim.correction = [this.state.sim.correction, `The narration named ${named.map((n) => `"${n}"`).join(", ")} outside dialogue though nobody had introduced them. Strangers stay descriptions ("a broad man in a linesman's jacket") until they give a name aloud; if this person matters, write their npcs/ document with a descriptor: field.`].filter(Boolean).join(" ").slice(0, 1200);

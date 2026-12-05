@@ -225,6 +225,36 @@ export function voiceLint(narration: string, playerName = ""): string[] {
   if (/\b(flooded|flooding|drowning|drowned (square|street|market|city)|rivers?|harbou?rs?|tides?|tidal|fishing boats?|fishmongers?|the sea\b|wet (floor|tiles|light|pavement|street|stone|root)s?|rain-(slick|soaked)|wet[- ](stone|ash|paving|cobbles|dark)|(trees?|eaves|gutters?) drip\w*|drip\w* from|gutters?|puddles?)\b/i.test(prose.replace(/[^.!?]*\b(2061|the flood)\b[^.!?]*/gi, " "))) out.push("water texture in the present day (flooded/drowning/river/harbour/tide/fishing/wet floors): the city is dry now; the 2061 flood is history only");
   return out;
 }
+/**
+ * Time-of-day words that don't fit the clock ("Good morning" at 00:40, dawn light
+ * at 15:00). `from`/`to` are the turn's start and end in minutes of the day;
+ * a word fits if any hour the turn covered fits it.
+ */
+export function timeLint(narration: string, from: number, to: number): string[] {
+  const hours = new Set<number>();
+  for (let m = from; m <= Math.max(from, to) && hours.size < 24; m += 30) hours.add(Math.floor(m / 60) % 24);
+  hours.add(Math.floor(to / 60) % 24);
+  const fits = (lo: number, hi: number) => [...hours].some((h) => (lo <= hi ? h >= lo && h < hi : h >= lo || h < hi));
+  const prose = narration.replace(/["“][^"”]*["”]/g, " ");
+  const now = `${String(Math.floor(to / 60) % 24).padStart(2, "0")}:${String(to % 60).padStart(2, "0")}`;
+  const rules: Array<[RegExp, string, number, number]> = [
+    [/\bgood morning\b/i, "Good morning", 4, 12],
+    [/\bgood afternoon\b/i, "Good afternoon", 12, 18],
+    [/\bgood evening\b/i, "Good evening", 16, 2],
+  ];
+  const proseRules: Array<[RegExp, string, number, number]> = [
+    [/\b(dawn|daybreak|sunrise|first light)\b/i, "dawn light", 4, 9],
+    [/\b(sunset|dusk|twilight)\b/i, "dusk", 16, 22],
+    [/\b(midday|noon) (sun|light|heat)\b/i, "midday sun", 10, 16],
+    [/\b(moonlight|moonlit|starlight)\b/i, "moonlight", 18, 7],
+    [/\bmorning (light|sun)\b/i, "morning light", 5, 12],
+    [/\b(afternoon (light|sun))\b/i, "afternoon light", 12, 19],
+  ];
+  const out: string[] = [];
+  for (const [re, what, lo, hi] of rules) if (re.test(narration) && !fits(lo, hi)) out.push(`"${what}" said at ${now}`);
+  for (const [re, what, lo, hi] of proseRules) if (re.test(prose) && !fits(lo, hi)) out.push(`${what} described at ${now}`);
+  return out.length ? [`time of day doesn't match the clock: ${out.join("; ")}. Light, greetings and what's open follow the clock in <state>.`] : [];
+}
 const MIND_RE = /\b(Minds?|familiar|CANTOR|NINE|civic voice|the voice|Manifold|lenses|shard|drone|ledger-voice|the system|avatar|fork)\b/i;
 
 /** The per-turn brief injected into the DM's context. */

@@ -23,7 +23,7 @@ npm run cli -- --save run2 --debug  # another slot; show the DM's code
 
 The web UI and the CLI share save slots. Options: `PORT=8080`; and if you reach it through anything but localhost (a forwarded port, a remote box), set `ALLOW_HOST=host:port` or the same-origin check refuses your actions.
 
-In-game: `/status /sheet /inv /clues /codex /threads /journal /where /export /debug /help /quit`. Everything else is free text.
+In-game: `/status /sheet /inv /people /clues /codex /threads /journal /where /export /debug /help /quit`. Everything else is free text.
 
 ## What you can do
 - **Live any life, starting from nobody.** `lore/lifepaths.md` covers 20 paths: cook, cop, crime boss, scientist, student, official, politician, thief, smuggler, revolutionary, journalist, artist, priest, doctor, explorer, Manifold worldbuilder, Mind-envoy, laborer, fork-dynasty founder and more. Each path has a way in from nobody, a 0–5 ladder with wages and milestones, the factions involved, and the risks. Careers, businesses, holdings, crews, delegations, heat and renown are all real game state. Time-skips such as "I work the line for two weeks" run the economy and the world forward.
