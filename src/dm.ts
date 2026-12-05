@@ -24,7 +24,7 @@ import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
-import { NameGate, afterNarration, castBlock, inventedNames, syncPeople } from "./people.js";
+import { NameGate, afterNarration, castBlock, inventedNames, spreadRumors, syncPeople } from "./people.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
@@ -560,7 +560,14 @@ export class DungeonMaster {
     chronicleTurn(this.state, this.world, playerInput, command, clockString(this.state.clock));
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     this.lastElapsed = elapsed;
-    if (!ooc && !askOnly) afterTurn(this.state, elapsed); // talking to the game, or asking what you know, isn't time passing in the world
+    if (!ooc && !askOnly) afterTurn(this.state, elapsed);
+    if (!creating && elapsed > 0) {
+      try {
+        spreadRumors(this.state, this.world);
+      } catch {
+        /* gossip is texture; never break a turn */
+      }
+    } // talking to the game, or asking what you know, isn't time passing in the world
     if (locked && this.state.player.location !== startLoc) {
       // backstop: move() refuses unrequested moves, but code can still assign player.location directly
       this.state.sim.correction = [this.state.sim.correction, `Last turn moved the player from ${startLoc} to ${this.state.player.location} although they didn't ask to go anywhere. Don't move them unasked; if it already happened in the prose, let them notice where they are and choose.`].filter(Boolean).join(" ").slice(0, 1200);

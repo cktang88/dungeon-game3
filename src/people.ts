@@ -592,3 +592,34 @@ export function addMemory(world: World, id: string, line: string): void {
   const lines = [...sec, entry].slice(-30);
   world.write(id, `${raw.slice(0, start)}${lines.join("\n")}\n${next ? `\n${rest.slice(next.index)}` : ""}`);
 }
+
+const RUMOR_DELAY = 6 * 60; // game minutes before word gets around
+const RUMOR_REACH = 3; // people per rumour
+
+/**
+ * Word gets around, with provenance: a notable thing someone saw reaches the
+ * people tied to them (same faction or same place) a few hours later, as a
+ * "heard from" memory. Knowledge travels only along these lines, never by magic.
+ */
+export function spreadRumors(state: GameState, world: World): string[] {
+  const now = state.clock.day * 1440 + state.clock.minute;
+  const reg = state.sim.people ?? {};
+  const out: string[] = [];
+  const factionOf = (id: string) => fm(world.read(id) ?? "", "faction");
+  for (const r of state.sim.rumors ?? []) {
+    if (now - r.at < RUMOR_DELAY || r.reached.length >= RUMOR_REACH) continue;
+    const src = reg[r.from];
+    if (!src) continue;
+    const fac = factionOf(r.from);
+    const ties = Object.values(reg).filter((p) => p.id !== r.from && !p.dead && !r.reached.includes(p.id) && ((fac && factionOf(p.id) === fac) || (src.location && p.location === src.location)));
+    for (const p of ties.slice(0, RUMOR_REACH - r.reached.length)) {
+      addMemory(world, p.id, `[${clockOf(now)}] (heard from ${src.name}) ${r.text}`);
+      r.reached.push(p.id);
+      out.push(`${p.name} heard from ${src.name}`);
+    }
+    if (!ties.length) r.reached.push("(nobody)"); // no one to tell: let it go after this
+  }
+  if (state.sim.rumors) state.sim.rumors = state.sim.rumors.filter((r) => r.reached.length < RUMOR_REACH && now - r.at < 7 * 1440);
+  return out;
+}
+const clockOf = (m: number) => `Day ${Math.floor(m / 1440)}, ${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

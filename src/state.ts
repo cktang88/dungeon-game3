@@ -213,6 +213,8 @@ export interface Sim {
   turnCap?: number;
   /** Every documented NPC and what the player knows of them (src/people.ts). */
   people?: Record<string, import("./people.js").Person>;
+  /** notable things people saw, spreading to those connected to them (src/people.ts spreadRumors) */
+  rumors?: Array<{ text: string; from: string; at: number; reached: string[] }>;
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
   moveLock?: boolean;
   /** The last midnight economy tick, shown to the DM once (director brief). */
@@ -627,6 +629,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.correction = typeof s.correction === "string" && s.correction.trim() ? s.correction.slice(0, 600) : null;
   s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
+  s.rumors = (Array.isArray(s.rumors) ? s.rumors : []).filter((r) => isObj(r) && typeof r.text === "string" && typeof r.from === "string" && Number.isFinite(r.at)).map((r) => ({ text: String(r.text).slice(0, 300), from: String(r.from), at: Number(r.at), reached: Array.isArray(r.reached) ? r.reached.filter((x: unknown): x is string => typeof x === "string") : [] })).slice(-30);
   s.visits = isObj(s.visits) ? Object.fromEntries(Object.entries(s.visits).filter(([k, v]) => typeof k === "string" && Number.isFinite(v)).slice(-200)) as Record<string, number> : {};
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
   if (typeof s.moveLock !== "boolean") delete s.moveLock;

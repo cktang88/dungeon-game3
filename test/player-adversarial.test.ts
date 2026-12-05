@@ -1345,3 +1345,19 @@ test("the familiar is a companion with a voice and a memory, in every scene's CA
   await audit(auditReply({ memories: [{ who: "your familiar", line: "They asked me whether the satchel was ever theirs." }] }), g.world, g.state, { player: "I ask my familiar whether the satchel was ever mine.", narration: '"Not on any record I hold," your familiar says.', codeLog: "" });
   assert.match(g.world.read("familiar.md")!, /whether the satchel was ever theirs/);
 });
+
+test("word gets around along real ties, with its source, hours later", async () => {
+  const { syncPeople, spreadRumors } = await import("../src/people.js");
+  const g = setup();
+  const K = "locations/saltgrave/auntie-wen-kitchen.md";
+  g.world.write("npcs/dov.md", `---\ntype: npc\nname: Dov\nfaction: slow-kitchens\nlocation: ${K}\ndescriptor: the line cook\n---\n# Dov\n`);
+  syncPeople(g.state, g.world);
+  await audit(auditReply({ memories: [{ who: "Dov", line: "A stranger from the clinic offered me forty cycles for Wen's supplier list.", spreads: true }] }), g.world, g.state, { player: "I offer the cook forty cycles for Wen's supplier list.", narration: "The line cook stares at the stranger from the clinic.", codeLog: "" });
+  assert.equal(g.state.sim.rumors!.length, 1);
+  assert.deepEqual(spreadRumors(g.state, g.world), [], "not yet: word takes hours");
+  g.state.clock.minute += 7 * 60;
+  const heard = spreadRumors(g.state, g.world);
+  assert.ok(heard.some((h) => /Auntie Wen heard from Dov/.test(h)), heard.join());
+  assert.match(g.world.read("npcs/auntie-wen.md")!, /\(heard from Dov\) A stranger from the clinic offered me forty cycles/);
+  assert.doesNotMatch(g.world.read("npcs/maeve-hollis.md")!, /heard from Dov/, "no tie, no rumour");
+});
