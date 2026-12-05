@@ -18,6 +18,7 @@ import { normKey, resolveEntity, sceneAttrs, setAttribute } from "./attrs.js";
 import { COMPASS_AXES, addCanon, clockString, addChronicle, normId, regGet, retireCanon, type GameState } from "./state.js";
 import type { World } from "./world.js";
 import { digitParts, nearMiss } from "./continuity.js";
+import { addTimeline, parseWhen, whenLong } from "./timeline.js";
 
 interface Delta {
   items_gained?: Array<{ name: string; qty?: number; notes?: string }>;
@@ -47,6 +48,7 @@ interface Delta {
   attrs?: Array<{ who?: string; key?: string; value?: string | null }>;
   canon_retire?: string[];
   contradiction?: string;
+  timeline?: Array<{ when?: unknown; what?: unknown }>;
   memories?: Array<{ who?: unknown; line?: unknown; overheard?: unknown; spreads?: unknown }>;
 }
 
@@ -86,7 +88,8 @@ CONTINUITY (always fill these; they are the game's long memory):
 - "memories": for each PEOPLE person who dealt with the player on-screen this turn (spoke with them, was helped, paid, lied to, threatened or refused by them; never someone merely in the background), and "familiar" for the player's own familiar when the player confided in it or asked it something that matters: [{"who": "<their PEOPLE name, or familiar>", "line": "<one sentence of what THEY will remember, from their side, with the player's own key words in quotes where it matters (a name given, a question asked, a promise, a lie, a threat, a kindness, money)>"}]. E.g. {"who":"Odette Pell","line":"The patient from room 4 asked about hatch 9-4 and the green door; I said I knew nothing and asked them not to ask the wall again."} Add "spreads": true when it's the kind of thing people talk about (a fight, a threat, a scene in public, a big payment or bribe, a scandal, a striking stranger asking questions); then "line" says it plainly, as gossip would. Also people present who only watched or overheard something notable (a scene, a threat, money changing hands, a name said aloud), with "overheard": true and what they saw or heard. Only what this turn showed.
 - "canon_retire": canon facts (copy their wording) that the narration showed stopped being true (the familiar was found; Tobi already called).
 - "augments_lost" / "augments_gained": body mods, implants or the familiar the narration shows being lost, disabled, removed, found or installed (names as in STATE augments).
-- "contradiction": ONLY if the narration contradicts CANON, STATE or the CHRONICLE below (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming, or the narration accepting as true a past promise/payment/event that only the player's action claims): one sentence: what it said, and what is actually true. Omit if none.`;
+- "timeline": every event this narration put a TIME on (a clock time, a date, "N days ago", "three nights back"), including logged times on records and times people state: [{"when": "<as said, made absolute where you can: 'Day 2 00:19', 'Day -2 03:10', '00:19', '3 days ago'>", "what": "<the event, short, with names>"}]. Only times the narration actually states; never the player's claims.
+- "contradiction": ONLY if the narration contradicts CANON, STATE, the TIMELINE or the CHRONICLE below (including a time or an order of events that doesn't fit the TIMELINE) (a missing thing present, a dead or absent person present, a name changed, the player somewhere they left, an NPC recalling words the player never said, an event that already happened described as upcoming, or the narration accepting as true a past promise/payment/event that only the player's action claims): one sentence: what it said, and what is actually true. Omit if none.`;
 
 export async function audit(
   client: Pick<Anthropic, "messages">,
@@ -120,7 +123,7 @@ export async function audit(
     messages: [
       {
         role: "user",
-        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nTRACKED (current attributes in this scene):\n${sceneAttrs(world, state, 2000) || "(nothing yet)"}\n\nPEOPLE (documented NPCs: real name, how the player sees them):\n${Object.values(state.sim.people ?? {}).filter((p) => !p.dead).slice(0, 30).map((p) => `- ${p.name}: "${p.descriptor}"${p.location ? ` at ${p.location}` : ""}${p.known ? "" : " (name not yet known to the player)"}`).join("\n") || "(none)"}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
+        content: `PLAYER ACTION: ${turn.player}\n\nNARRATION:\n${turn.narration}\n\nCODE THE NARRATOR RAN (and its logs):\n${turn.codeLog.slice(-6000) || "(none)"}\n\nSTATE NOW: ${JSON.stringify(sheet)}\n\nTRACKED (current attributes in this scene):\n${sceneAttrs(world, state, 2000) || "(nothing yet)"}\n\nPEOPLE (documented NPCs: real name, how the player sees them):\n${Object.values(state.sim.people ?? {}).filter((p) => !p.dead).slice(0, 30).map((p) => `- ${p.name}: "${p.descriptor}"${p.location ? ` at ${p.location}` : ""}${p.known ? "" : " (name not yet known to the player)"}`).join("\n") || "(none)"}\n\nTIMELINE (in order):\n${(state.sim.timeline ?? []).slice(-40).map((e) => `- ${whenLong(e.at)}: ${e.what}`).join("\n") || "(none)"}\nNOW: ${whenLong(state.clock.day * 1440 + state.clock.minute)}\n\nCANON:\n${canon}\n\nCHRONICLE (earlier turns):\n${chron}`,
       },
     ],
   }, { timeout: 30_000, maxRetries: 1 });
@@ -323,6 +326,25 @@ export async function audit(
       if (r.changed) logs.push(`${r.entity}.${r.key}=${value ?? "(cleared)"}`);
     } catch {
       logs.push(`(ledger) couldn't place "${short(at.who, 30)}"`);
+    }
+  }
+  // timed events: booked in order; a re-timed event is a slip to correct next turn
+  const nowAt = state.clock.day * 1440 + state.clock.minute;
+  const narrDigits = new Set(digitParts(turn.narration));
+  for (const e of arr<{ when?: unknown; what?: unknown }>(d.timeline).slice(0, 6)) {
+    if (!e || typeof e.what !== "string" || typeof e.when !== "string") continue;
+    const at = parseWhen(e.when, nowAt);
+    if (at === null) continue;
+    // grounded: a clock time must be one the narration said (digits or words); "N days ago" passes on the event words
+    const hm = /\b(\d{1,2})[:.](\d{2})\b/.exec(e.when);
+    if (hm && !narrDigits.has(`${hm[1].padStart(2, "0")}${hm[2]}`) && !narrDigits.has(`${Number(hm[1])}${hm[2]}`) && !turn.narration.includes(`${hm[1]}:${hm[2]}`)) {
+      const ws = contentWords(e.what);
+      if (!ws.length || ws.filter((w) => turnWords.has(w)).length / ws.length < 0.5) continue;
+    }
+    const slip = addTimeline(state, at, short(e.what, 240));
+    if (slip) {
+      state.sim.correction = [state.sim.correction, slip].filter(Boolean).join(" ").slice(0, 1200);
+      logs.push(`timeline slip: ${short(e.what, 60)}`);
     }
   }
   if (typeof d.contradiction === "string" && d.contradiction.trim().length > 8) {

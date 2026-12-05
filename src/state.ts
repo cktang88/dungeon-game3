@@ -215,6 +215,12 @@ export interface Sim {
   people?: Record<string, import("./people.js").Person>;
   /** notable things people saw, spreading to those connected to them (src/people.ts spreadRumors) */
   rumors?: Array<{ text: string; from: string; at: number; reached: string[] }>;
+  /** every timed event the story established, in order (src/timeline.ts) */
+  timeline?: import("./timeline.js").TimelineEntry[];
+  /** each tracked person's plan for the next day or so (src/schedule.ts) */
+  schedules?: Record<string, import("./schedule.js").Schedule>;
+  /** off-screen happenings for the narrator's next turn (shown once) */
+  worldNotes?: string[];
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
   moveLock?: boolean;
   /** The last midnight economy tick, shown to the DM once (director brief). */
@@ -630,6 +636,13 @@ export function repairState(state: GameState, defaults: { location: string }): v
   s.prevLoc = typeof s.prevLoc === "string" ? s.prevLoc : "";
   s.locSince = Math.max(0, Math.round(fin(s.locSince, 0)));
   s.rumors = (Array.isArray(s.rumors) ? s.rumors : []).filter((r) => isObj(r) && typeof r.text === "string" && typeof r.from === "string" && Number.isFinite(r.at)).map((r) => ({ text: String(r.text).slice(0, 300), from: String(r.from), at: Number(r.at), reached: Array.isArray(r.reached) ? r.reached.filter((x: unknown): x is string => typeof x === "string") : [] })).slice(-30);
+  s.timeline = (Array.isArray(s.timeline) ? s.timeline : []).filter((e) => isObj(e) && Number.isFinite(e.at) && typeof e.what === "string").map((e) => ({ at: Math.round(Number(e.at)), what: String(e.what).slice(0, 240), ...(e.hidden === true ? { hidden: true } : {}), t: Math.max(0, Math.round(fin(e.t, 0))) })).sort((a, b) => a.at - b.at).slice(-150);
+  s.schedules = isObj(s.schedules) ? Object.fromEntries(Object.entries(s.schedules as Record<string, unknown>).filter(([, v]) => isObj(v) && Array.isArray((v as { steps?: unknown }).steps)).map(([k, v]) => {
+    const o = v as { goal?: unknown; steps: unknown[]; planned?: unknown; mem?: unknown };
+    const steps = o.steps.filter((x): x is { at: number; what: string; where?: unknown; done?: unknown; warned?: unknown } => isObj(x) && Number.isFinite((x as { at?: unknown }).at) && typeof (x as { what?: unknown }).what === "string").map((x) => ({ at: Number(x.at), what: String(x.what).slice(0, 200), ...(typeof x.where === "string" ? { where: x.where } : {}), ...(x.done === true ? { done: true } : {}), ...(x.warned === true ? { warned: true } : {}) })).slice(0, 8);
+    return [k, { goal: String(o.goal ?? "").slice(0, 120), steps, planned: Math.round(fin(o.planned, 0)), mem: Math.round(fin(o.mem, 0)) }];
+  })) : {};
+  s.worldNotes = (Array.isArray(s.worldNotes) ? s.worldNotes : []).filter((x): x is string => typeof x === "string").slice(-6);
   s.visits = isObj(s.visits) ? Object.fromEntries(Object.entries(s.visits).filter(([k, v]) => typeof k === "string" && Number.isFinite(v)).slice(-200)) as Record<string, number> : {};
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));
   if (typeof s.moveLock !== "boolean") delete s.moveLock;

@@ -18,6 +18,7 @@
  */
 import type { GameState } from "./state.js";
 import type { World } from "./world.js";
+import { whenLong } from "./timeline.js";
 
 export interface Person {
   /** the NPC document, e.g. npcs/odette-pell.md */
@@ -520,15 +521,7 @@ const oneLine = (t: string, n: number) => {
  */
 export function castBlock(state: GameState, world: World, location: string, input: string, lastNarration = "", maxChars = 2600): string {
   const reg = Object.values(state.sim.people ?? {}).filter((p) => !p.dead);
-  const said = (p: Person, t: string) => {
-    if (!t) return false;
-    const re = namePattern(nameForms(p.name));
-    const byName = re.test(t);
-    // "the carer" finds "the night carer": any telling word of the descriptor counts
-    const low = t.toLowerCase();
-    const words = (p.descriptor.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !DESC_STOP.has(w));
-    return byName || words.some((w) => new RegExp(`\\b${w}`, "u").test(low));
-  };
+  const said = onPage;
   const here = reg.filter((p) => p.location === location);
   const named = reg.filter((p) => p.location !== location && p.known && said(p, input));
   const score = (p: Person) => (said(p, input) ? 2 : 0) + (said(p, lastNarration) ? 1 : 0);
@@ -570,6 +563,7 @@ export function castBlock(state: GameState, world: World, location: string, inpu
       big && parts.fears ? `  fears: ${oneLine(parts.fears, 140)}` : "",
       big && parts.secrets ? `  hides: ${oneLine(parts.secrets, 220)}` : "",
       big && parts.knows ? `  knows: ${oneLine(parts.knows, 220)}` : "",
+      planLine(state, p.id),
       mem.length ? `  remembers: ${mem.slice(big ? -5 : -2).map((l) => l.replace(/^[-*]\s*/, "")).join(" | ").slice(0, big ? 600 : 220)}` : "",
     ].filter(Boolean);
     const text = lines.join("\n");
@@ -625,3 +619,20 @@ export function spreadRumors(state: GameState, world: World): string[] {
   return out;
 }
 const clockOf = (m: number) => `Day ${Math.floor(m / 1440)}, ${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Is this person in the text, by name or by a telling word of their descriptor ("the carer" for "the night carer")? */
+export function onPage(p: Person, t: string): boolean {
+  if (!t) return false;
+  const re = namePattern(nameForms(p.name));
+  const low = t.toLowerCase();
+  const words = (p.descriptor.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !DESC_STOP.has(w));
+  return re.test(t) || words.some((w) => new RegExp(`\\b${w}`, "u").test(low));
+}
+
+/** For CAST: what this person means to do next, from their own plan (src/schedule.ts). */
+function planLine(state: GameState, id: string): string {
+  const s = state.sim.schedules?.[id];
+  const step = s?.steps.find((x) => !x.done);
+  if (!s || !step) return "";
+  return `  own plans: ${s.goal ? `${s.goal}; ` : ""}next, ${step.what} (${whenLong(step.at)})`;
+}

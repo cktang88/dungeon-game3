@@ -24,7 +24,9 @@ import type { World } from "./world.js";
 
 import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
-import { NameGate, afterNarration, castBlock, inventedNames, spreadRumors, syncPeople } from "./people.js";
+import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumors, syncPeople } from "./people.js";
+import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
+import { timelineBlock } from "./timeline.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
@@ -79,6 +81,7 @@ export interface TurnHooks {
 
 const AUDIT_ENABLED = process.env.AUDIT !== "off";
 const PLANNER_ENABLED = process.env.PLANNER !== "off";
+const SCHEDULES_ENABLED = process.env.SCHEDULES !== "off";
 /** Background work (ledger audit, career planning) may delay the next turn by at most this long. */
 const FLUSH_TIMEOUT_MS = Number(process.env.FLUSH_TIMEOUT_MS) > 0 ? Number(process.env.FLUSH_TIMEOUT_MS) : 20_000;
 
@@ -170,6 +173,8 @@ export class DungeonMaster {
       `PLAYER:\n${sheet}`,
       whereLine(s, this.world),
       castBlock(s, this.world, p.location, this.turnInput, s.recent.at(-1)?.dm ?? ""),
+      s.sim.worldNotes?.length ? `MEANWHILE (people's own business, from their plans; show what happens here in passing, never aimed at the player):\n${s.sim.worldNotes.map((n) => `- ${n}`).join("\n")}` : "",
+      timelineBlock(s, `${this.turnInput} ${hereNames} ${locName(this.world, p.location)}`),
       locBody ? `THIS PLACE: ${locBody}` : "",
       tracked ? `TRACKED HERE:\n${tracked}` : "",
       facts.length ? `FACTS ON RECORD (exact; reuse these codes, times, names and amounts verbatim):\n${facts.join("\n")}` : "",
@@ -240,7 +245,7 @@ export class DungeonMaster {
         const t = sceneAttrs(this.world, s);
         return t ? [`<tracked note="what the ledger and your code have recorded about everything in this scene (attrs table). Honour it: who holds, wears, owes, feels what. Change it only by showing the change; record changes with attr().">\n${t}\n</tracked>`] : [];
       })(),
-      `<director>\n${[whereLine(s, this.world), s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
+      `<director>\n${[whereLine(s, this.world), timelineBlock(s, this.turnInput), s.sim.worldNotes?.length ? `MEANWHILE: ${s.sim.worldNotes.join(" ")}` : "", s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
       ...(LONG_CONTEXT ? memoryBlocks(s, 0, s.history?.[0]?.t ?? s.turn + 1) : memoryBlocks(s, RECENT_TURNS)),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
@@ -340,6 +345,7 @@ export class DungeonMaster {
     this.turnInput = opts.system ? "" : playerInput;
     const shownCorrection = this.state.sim.correction ?? null;
     const shownNotice = this.state.sim.moneyNotice;
+    const shownNotes = [...(this.state.sim.worldNotes ?? [])];
     this.state.sim.turnSpent = 0;
     if (!creating) syncPeople(this.state, this.world);
     this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
@@ -561,11 +567,18 @@ export class DungeonMaster {
     const elapsed = this.state.clock.day * 1440 + this.state.clock.minute - startMinute;
     this.lastElapsed = elapsed;
     if (!ooc && !askOnly) afterTurn(this.state, elapsed);
-    if (!creating && elapsed > 0) {
+    if (!creating) {
+      // MEANWHILE notes are shown once
+      if (shownNotes.length) this.state.sim.worldNotes = (this.state.sim.worldNotes ?? []).filter((n) => !shownNotes.includes(n));
       try {
-        spreadRumors(this.state, this.world);
+        if (elapsed > 0) spreadRumors(this.state, this.world);
+        // people's own plans: whatever came due happens now (off-screen, or here)
+        const reg = this.state.sim.people ?? {};
+        const inScene = new Set(Object.values(reg).filter((x) => x.location === this.state.player.location && onPage(x, finalText)).map((x) => x.id));
+        const notes = tickSchedules(this.state, this.world, inScene);
+        if (notes.length) this.state.sim.worldNotes = [...(this.state.sim.worldNotes ?? []), ...notes].slice(-6);
       } catch {
-        /* gossip is texture; never break a turn */
+        /* the world's own life is texture; never break a turn */
       }
     } // talking to the game, or asking what you know, isn't time passing in the world
     if (locked && this.state.player.location !== startLoc) {
@@ -640,6 +653,18 @@ export class DungeonMaster {
           hooks.onAudit?.([`reversed: ${back.join(", ")} (paid on a claim that never happened)`]);
         }
         if (notes.length) this.state.sim.correction = [this.state.sim.correction, ...notes].filter(Boolean).join(" ").slice(0, 1200);
+      });
+    }
+    if (SCHEDULES_ENABLED && this.post && inPlay && typeof this.client.messages.create === "function") {
+      chain = chain.then(async () => {
+        for (const person of needsPlan(this.state, this.world)) {
+          try {
+            const plan = await planSchedule(this.client, this.world, this.state, person);
+            if (plan) (this.state.sim.schedules ??= {})[person.id] = plan;
+          } catch {
+            /* try again on a later turn */
+          }
+        }
       });
     }
     if (this.planning && !creating && typeof this.client.messages.create === "function") {

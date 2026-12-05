@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { newGame } from "./seed.js";
 import { START_LOCATION } from "./sandbox.js";
 import { repairState, type GameState } from "./state.js";
+import { seedTimeline } from "./timeline.js";
 import { createRequire } from "node:module";
 import { CorruptValueError, World } from "./world.js";
 
@@ -94,6 +95,7 @@ export function openGame(saveDir: string, fresh = false): Game {
   }
   const s = state;
   repairState(s, { location: START_LOCATION }); // older or damaged saves load clean
+  seedTimeline(s); // the player's own backstory times, fixed before anyone can invent others (no-op once set)
   // saves from before the familiar had a page get one (it only adds a document; nothing in play changes)
   if (!world.exists("familiar.md") && fs.existsSync(path.join(SEED_DIR, "familiar.md"))) world.write("familiar.md", fs.readFileSync(path.join(SEED_DIR, "familiar.md"), "utf8"));
   return {
