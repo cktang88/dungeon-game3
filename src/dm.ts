@@ -425,6 +425,7 @@ export class DungeonMaster {
     let budgetNoted = false;
     let nudged = false;
     let rollNudged = false;
+    let thinNudged = false;
     const violent = notes.some((n) => n.startsWith("VIOLENCE"));
 
     for (let step = 0; step <= MAX_STEPS; step++) {
@@ -504,6 +505,20 @@ export class DungeonMaster {
           nudged = true;
           if (message.content.length) messages.push({ role: "assistant", content: message.content });
           const ask: Anthropic.TextBlockParam = { type: "text", text: "Write the narration for the player now." };
+          const last = messages[messages.length - 1];
+          if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
+          else messages.push({ role: "user", content: [ask] });
+          continue;
+        }
+        // a real action answered with a bookkeeping line ("The fibre is logged, and it's 02:47."): one redo
+        const thin = narration.trim().split(/\s+/).filter(Boolean).length < 25;
+        if (thin && this.post && !thinNudged && !lastStep && !creating && !command && !opts.system && !ooc && !askOnly) {
+          thinNudged = true;
+          hooks.onReset?.();
+          gate.reset();
+          narration = "";
+          if (message.content.length) messages.push({ role: "assistant", content: message.content });
+          const ask: Anthropic.TextBlockParam = { type: "text", text: "That narration is too thin: it reports bookkeeping instead of showing what happened. Write the full narration of the player's action now (60-150 words, second person, present tense): what they do, what they find or what answers them, ending on something live. The text above is discarded." };
           const last = messages[messages.length - 1];
           if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
           else messages.push({ role: "user", content: [ask] });

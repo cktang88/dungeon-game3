@@ -161,3 +161,22 @@ test("'this morning' treated as past in the small hours is flagged", async () =>
   assert.match(timeLint('"Your review was booked for 09:00 this morning, and you missed it," your familiar says.', 85, 90).join(), /this morning hasn't happened yet/);
   assert.equal(timeLint('"Your review is at 09:00 this morning," your familiar says.', 85, 90).length, 0);
 });
+
+test("a real action answered with one bookkeeping line is redone once, fully narrated", async () => {
+  const { DungeonMaster } = await import("../src/dm.js");
+  const g = setup();
+  const replies = ["The fibre is logged in your jacket pocket, and it's 02:47.", "You lift the grey fibre off the latch with a fold of paper and slide it into your pocket. The prints run up the lane, a heavy boot dragging its heel beside a narrower step, and you follow them with the torch held low. At the lane mouth the concrete gives way to cracked tar and the marks thin out, but a smear of grease on the bollard at the corner catches the light, still tacky. Up on Kettle Street a shutter rattles, and somewhere past the noodle carts a door closes softly."];
+  const requests: any[] = [];
+  const client = { messages: { stream(req: any) {
+    requests.push(JSON.parse(JSON.stringify(req)));
+    const text = replies[Math.min(requests.length - 1, replies.length - 1)];
+    const handlers: Array<(t: string) => void> = [];
+    return { on(ev: string, h: (t: string) => void) { if (ev === "text") handlers.push(h); return this; }, async finalMessage() { handlers.forEach((h) => h(text)); return { content: [{ type: "text", text }], stop_reason: "end_turn" }; } };
+  } } } as any;
+  const verdict = async () => ({ ms: 1, intent: "explore" }) as any;
+  const dm = new DungeonMaster(g.world, g.state, client, verdict, null, false, async () => null);
+  const out = await dm.turn("I bag the fibre and follow the prints up toward Kettle Street.", { onText: () => {} });
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[1].messages.at(-1)), /too thin/);
+  assert.match(out, /follow them with the torch held low/);
+});

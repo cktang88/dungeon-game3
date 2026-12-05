@@ -72,3 +72,34 @@ What they flagged:
 - **What the narrator sees.** A TIMELINE block of the relevant entries plus the most recent, in chronological order, with NOW marked. The rule: every stated time must fit it, and "before" and "after" follow its order.
 - **Slips.** Re-timing an event the story already fixed is a TIMELINE SLIP, corrected next turn: "keep the first time; if a character misremembers, let someone or the record correct it".
 - **Backstory.** The player's own backstory times are fixed when a game starts or a save loads. The 72 removed hours run from Day -5 03:10 to the unconscious arrival at 03:10 on Day -2, three days before waking. Without them, the narrator invented conflicting ones (an intake placed both "three nights" and "eleven days" ago).
+
+### Round 2 validation (blind A/B, goal persona, 24 turns)
+
+**First pass: the schedules alone.**
+
+| | Old build | New build |
+|---|---|---|
+| Judge 1 overall | 6 | 5 |
+| Judge 2 overall | 6 | 6.5 |
+| World moves on its own | 5, 5 | **7, 8** |
+| Time consistency | **7, 8** | 4, 4 |
+
+The world clearly moved: a six o'clock deadline, people coming and going, an alarm raised. But times got worse. Causes:
+- Day-only times were shown with an invented noon.
+- Future events weren't marked, so a 09:00 review was "missed" at 01:30.
+- Passing details were booked as timed events.
+
+All three are fixed, and timeLint now flags "this morning" treated as past in the small hours.
+
+**Second pass, after the fixes.**
+
+| | Old build | New build |
+|---|---|---|
+| Judge 1 overall | 4.5 | **6.5** |
+| Judge 2 overall | 5.5 | **7** |
+| Time consistency | 6, 6 | **7**, 6 |
+| World moves on its own | 3, 5 | **6, 7** |
+| Characters | 5, 6 | **7, 8** |
+| Pull | 4, 5 | **7, 7** |
+
+The new build's last turn collapsed into one bookkeeping line ("The fibre is logged in your jacket pocket, and it's 02:47."). A real action narrated in under 25 words now gets one redo.
