@@ -251,6 +251,9 @@ export function timeLint(narration: string, from: number, to: number): string[] 
     [/\b(afternoon (light|sun))\b/i, "afternoon light", 12, 19],
   ];
   const out: string[] = [];
+  // "this morning" in the small hours is still ahead: "a review at 09:00 this morning, which you missed" at 01:30 is impossible
+  const endH = Math.floor(to / 60) % 24;
+  if (endH < 5 && /\bthis morning\b/i.test(narration) && /\b(missed|already|earlier|was (booked|held|due)|came and went|you slept through)\b[^.!?]*\bthis morning\b|\bthis morning\b[^.!?]*\b(missed|already|came and went|slept through)\b/i.test(narration)) out.push(`"this morning" treated as past at ${now}: this morning hasn't happened yet`);
   for (const [re, what, lo, hi] of rules) if (re.test(narration) && !fits(lo, hi)) out.push(`"${what}" said at ${now}`);
   for (const [re, what, lo, hi] of proseRules) if (re.test(prose) && !fits(lo, hi)) out.push(`${what} described at ${now}`);
   return out.length ? [`time of day doesn't match the clock: ${out.join("; ")}. Light, greetings and what's open follow the clock in <state>.`] : [];

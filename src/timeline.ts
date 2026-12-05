@@ -18,10 +18,17 @@ export interface TimelineEntry {
   hidden?: boolean;
   /** turn it was booked */
   t: number;
+  /** only the day is known (no clock time was stated): never show an invented hour */
+  approx?: boolean;
 }
 
 export const TIMELINE_MAX = 150;
 const now = (s: GameState) => s.clock.day * 1440 + s.clock.minute;
+
+/** "Day -2 (Friday)" for an entry whose hour was never stated. */
+export function whenEntry(e: { at: number; approx?: boolean }): string {
+  return e.approx ? `${whenLong(e.at).replace(/, \d\d:\d\d$/, "")} (hour not stated)` : whenLong(e.at);
+}
 
 /** "Day -1 (Sunday), 03:10" — negative days are before the night the game opens. */
 export function whenLong(at: number): string {
@@ -41,6 +48,18 @@ const DAY_WORDS = Object.keys(NUM).join("|");
  * "40 minutes ago", "2 hours ago". Returns an absolute minute, or null.
  */
 export function parseWhen(text: string, nowAt: number): number | null {
+  return parseWhenX(text, nowAt)?.at ?? null;
+}
+
+/** parseWhen, plus whether only the day (not the hour) was stated. */
+export function parseWhenX(text: string, nowAt: number): { at: number; approx: boolean } | null {
+  const r = parseWhenRaw(text, nowAt);
+  if (r === null) return null;
+  const hasClock = /\b\d{1,2}[:.]\d{2}\b/.test(text) || /\b(minutes?|mins?|hours?)\s+(ago|back|earlier|before)\b/i.test(text);
+  return { at: r, approx: !hasClock };
+}
+
+function parseWhenRaw(text: string, nowAt: number): number | null {
   const t = String(text ?? "").toLowerCase().trim();
   if (!t) return null;
   const hm = /\b(\d{1,2})[:.](\d{2})\b/.exec(t);
@@ -83,16 +102,21 @@ const overlap = (a: string, b: string) => {
  * Book a timed event. Returns a correction when the story already put the same
  * event at a clearly different time (the newer telling slipped).
  */
-export function addTimeline(state: GameState, at: number, what: string, opts: { hidden?: boolean } = {}): string | null {
+export function addTimeline(state: GameState, at: number, what: string, opts: { hidden?: boolean; approx?: boolean } = {}): string | null {
   const tl = (state.sim.timeline ??= []);
   const text = what.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!text || !Number.isFinite(at)) return null;
   const same = tl.find((e) => overlap(e.what, text) >= 0.7);
   if (same) {
     if (Math.abs(same.at - at) <= 20) return null; // the same event, the same time: already booked
+    // a day-only telling ("three days ago") agrees with any time that day; a clock time sharpens a day-only entry
+    if ((same.approx || opts.approx) && Math.floor(same.at / 1440) === Math.floor(at / 1440)) {
+      if (same.approx && !opts.approx) Object.assign(same, { at: Math.round(at), approx: undefined });
+      return null;
+    }
     return `TIMELINE SLIP: "${text}" was put at ${whenLong(at)}, but the story already fixed it at ${whenLong(same.at)} ("${same.what}"). Keep the first time; if a character misremembers, let someone or the record correct it.`;
   }
-  tl.push({ at: Math.round(at), what: text, ...(opts.hidden ? { hidden: true } : {}), t: state.turn });
+  tl.push({ at: Math.round(at), what: text, ...(opts.hidden ? { hidden: true } : {}), ...(opts.approx ? { approx: true } : {}), t: state.turn });
   tl.sort((a, b) => a.at - b.at);
   if (tl.length > TIMELINE_MAX) tl.splice(0, tl.length - TIMELINE_MAX);
   return null;
@@ -107,7 +131,10 @@ export function timelineBlock(state: GameState, focus: string, maxChars = 1400):
   const tl = state.sim.timeline ?? [];
   if (!tl.length) return "";
   const f = focus;
-  const scored = tl.map((e, i) => ({ e, i, rel: overlap(e.what, f) }));
+  const n0 = now(state);
+  // what the player just saw on-screen is in the conversation already: the block is for older, hidden and upcoming things
+  const shown = (e: TimelineEntry) => e.hidden || e.at > n0 || e.t < state.turn - 4 || e.t === 0;
+  const scored = tl.map((e, i) => ({ e, i, rel: shown(e) ? overlap(e.what, f) : -1 }));
   const pick = new Set<number>();
   let budget = maxChars;
   const take = (i: number) => {
@@ -118,7 +145,7 @@ export function timelineBlock(state: GameState, focus: string, maxChars = 1400):
     pick.add(i);
   };
   for (const s of [...scored].filter((s) => s.rel > 0).sort((a, b) => b.rel - a.rel)) take(s.i);
-  for (let i = tl.length - 1; i >= 0; i--) take(i);
+  for (let i = tl.length - 1; i >= 0; i--) if (shown(tl[i])) take(i);
   const n = now(state);
   const lines: string[] = [];
   let marked = false;
@@ -128,10 +155,12 @@ export function timelineBlock(state: GameState, focus: string, maxChars = 1400):
       lines.push(`- NOW: ${whenLong(n)}`);
       marked = true;
     }
-    lines.push(`- ${whenLong(e.at)}: ${e.what}${e.hidden ? " (the player doesn't know this)" : ""}`);
+    const ahead = e.at - n;
+    const until = ahead > 0 ? `UPCOMING, in ${ahead >= 1440 ? `${Math.round(ahead / 144) / 10} days` : ahead >= 60 ? `${Math.round(ahead / 6) / 10} hours` : `${ahead} minutes`}: ` : "";
+    lines.push(`- ${until}${whenEntry(e)}: ${e.what}${e.hidden ? " (the player doesn't know this)" : ""}`);
   }
   if (!marked) lines.push(`- NOW: ${whenLong(n)}`);
-  return `TIMELINE (what happened when, in order; Day 1 is the night the player woke. Every time, date or "N days ago" anyone states must fit this; things already past are past, and "before"/"after" follow this order):\n${lines.join("\n")}`;
+  return `TIMELINE (what happened when, in order; Day 1 is the night the player woke. Every time, date or "N days ago" anyone states must fit this. UPCOMING things haven't happened yet: nobody has missed them or done them. Never give an hour that isn't listed; "before"/"after" follow this order. Only put a time on something when it matters):\n${lines.join("\n")}`;
 }
 
 /** The player's own backstory times, fixed at the start so nobody invents conflicting ones. */

@@ -12,7 +12,7 @@ import { audit } from "../src/auditor.js";
 import { openGame } from "../src/game.js";
 import { castBlock, syncPeople } from "../src/people.js";
 import { parseSchedule, setLocation, tickSchedules } from "../src/schedule.js";
-import { addTimeline, parseWhen, timelineBlock, whenLong } from "../src/timeline.js";
+import { addTimeline, parseWhen, parseWhenX, timelineBlock, whenLong } from "../src/timeline.js";
 
 const CLINIC = "locations/saltgrave/ninefold-clinic.md";
 const KITCHEN = "locations/saltgrave/auntie-wen-kitchen.md";
@@ -128,4 +128,36 @@ test("setLocation works with and without front matter", () => {
   g.world.write("npcs/b.md", "# B\nLocation: locations/x.md (lobby)\n");
   setLocation(g.world, "npcs/b.md", KITCHEN);
   assert.match(g.world.read("npcs/b.md")!, new RegExp(`Location: ${KITCHEN}`));
+});
+
+test("a day-only time never gets an invented hour, and agrees with any clock time that day", () => {
+  const g = setup();
+  g.state.clock = { day: 2, minute: 90 } as typeof g.state.clock;
+  const n = 2 * 1440 + 90;
+  const pw = parseWhenX("three days ago", n)!;
+  assert.equal(pw.approx, true);
+  assert.equal(addTimeline(g.state, pw.at, "the clinic filed a Recall charge under the player's account", { approx: true }), null);
+  const block = timelineBlock(g.state, "Recall charge");
+  assert.match(block, /Day -1 \(Saturday\) \(hour not stated\): the clinic filed a Recall charge/);
+  assert.doesNotMatch(block, /Day -1 \(Saturday\), 12:00/);
+  // a later telling with a clock time on the same day sharpens it, not a slip
+  assert.equal(addTimeline(g.state, -1 * 1440 + 21 * 60, "the clinic filed the Recall charge under the player's account"), null);
+  assert.match(timelineBlock(g.state, "Recall charge"), /Day -1 \(Saturday\), 21:00: the clinic filed a Recall charge/);
+});
+
+test("upcoming events are marked as not yet happened; just-seen events stay out of the block", () => {
+  const g = setup();
+  g.state.clock = { day: 2, minute: 90 } as typeof g.state.clock;
+  g.state.turn = 20;
+  addTimeline(g.state, 2 * 1440 + 9 * 60, "the player's post-Recall review in Room 9B");
+  addTimeline(g.state, 2 * 1440 + 80, "a lamp went out under the shed door");
+  const block = timelineBlock(g.state, "review");
+  assert.match(block, /UPCOMING, in 7\.5 hours: Day 2 \(Tuesday\), 09:00: the player's post-Recall review/);
+  assert.doesNotMatch(block, /lamp went out/, "seen this turn: it's in the conversation");
+});
+
+test("'this morning' treated as past in the small hours is flagged", async () => {
+  const { timeLint } = await import("../src/director.js");
+  assert.match(timeLint('"Your review was booked for 09:00 this morning, and you missed it," your familiar says.', 85, 90).join(), /this morning hasn't happened yet/);
+  assert.equal(timeLint('"Your review is at 09:00 this morning," your familiar says.', 85, 90).length, 0);
 });
