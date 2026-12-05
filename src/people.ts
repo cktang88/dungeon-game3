@@ -542,7 +542,7 @@ export function castBlock(state: GameState, world: World, location: string, inpu
     const name = fm(fam, "name");
     const mem = (parts.memory ?? "").split("\n").map((l) => l.trim().replace(/^[-*]\s*/, "")).filter(Boolean);
     const text = [
-      `- YOUR FAMILIAR${name && !/^the player's familiar$/i.test(name) ? ` "${name}"` : ""} [familiar.md; always with the player, speaks in their ear]`,
+      `- YOUR FAMILIAR${name && !/^the player's familiar$/i.test(name) ? ` "${name}"` : ""} [familiar.md; always with the player, speaks privately in their ear: nobody else hears it or what it shows the player, only what the player says aloud]`,
       parts.voice ? `  voice: ${oneLine(parts.voice, 260)}` : "",
       parts.wants ? `  wants: ${oneLine(parts.wants, 200)}` : "",
       parts.knows ? `  knows: ${oneLine(parts.knows, 160)}` : "",
@@ -577,7 +577,7 @@ export function castBlock(state: GameState, world: World, location: string, inpu
     budget -= text.length;
     out.push(text);
   }
-  return `CAST (play each person from this, not from a stock type: they act on what they want and fear, in their own voice; what they hide shows only in behaviour, slips or when earned; they share what they know when it suits them or the price is right; they remember exactly what is listed and nothing more):\n${out.join("\n")}`;
+  return `CAST (play each person from this, not from a stock type: they act on what they want and fear, in their own voice; what they hide shows only in behaviour, slips or when earned; they share what they know when it suits them or the price is right; they remember exactly what is listed and nothing more; they know only what they saw, heard aloud or were told. A habit or prop (a rosary, a tic, a catchphrase) shows at most once every few turns: vary how they show themselves):\n${out.join("\n")}`;
 }
 
 /** Append a line to an NPC's ## Memory (created if missing). Keeps the newest 30. */

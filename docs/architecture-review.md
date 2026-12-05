@@ -35,3 +35,25 @@ The game is strong at **not breaking**: honest dice, no player dictation, codes 
 - **NPC off-screen agendas.** Each important NPC's wants could advance on a slow clock (Bettina's ward vote, Wen's rival), so the world changes because of them, not only because of factions. Show it only when the player crosses paths with it (pull, not push).
 - **Relationship arcs.** `attitude_to_player` is tracked as free text. A small trust scale per NPC, moved by the ledger, would let the DM gate what people share ("knows ... if treated kindly") consistently.
 - **Web UI.** A people panel and a "previously" card, matching the CLI.
+
+## Validation (blind A/B, social persona, 24 turns, same seed world)
+
+Two judges, blind to which build was which:
+
+| | Old build | New build |
+|---|---|---|
+| Judge 1 overall | 4 | **7** |
+| Judge 1 NPC depth | 5 | **8** |
+| Judge 1 living world | 3 | **7** |
+| Judge 1 pull | 4 | **8** |
+| Judge 2 overall | 5 | **7** |
+| Judge 2 characters | 5 | **7** |
+| Judge 2 pull | 4 | **7** |
+
+What the judges saw in the new build: the carer acts from fear (rosary, "alright?", refuses to pull logs with the wall listening), the clinic Mind is quietly menacing ("Night queues are logged, Odette. I'm sure it was nothing."), and off-screen actors move (a log pull requested and cancelled, a vault query, a man on the back lift). The old build stalled in an eight-turn guess-the-name loop with a passive, nameless carer.
+
+What they flagged:
+- Repeated character tics. Fixed: CAST now says a habit shows at most once every few turns.
+- People reacting to what only the player heard through the familiar. Fixed: CAST marks the familiar's channel as private.
+- Timeline slips in invented timestamps. These are partly caught by FACTS ON RECORD; still open.
+- A wish for NPC agendas on a timeline. This is the top next lever above.
