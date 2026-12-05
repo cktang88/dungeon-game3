@@ -343,7 +343,8 @@ export class NameGate {
           this.learned.add(h.p.id);
           return m;
         }
-        const prior = (this.tail + before + whole.slice(0, offset)).replace(/\s+$/, "");
+        const rawPrior = this.tail + before + whole.slice(0, offset);
+        const prior = rawPrior.replace(/\s+$/, "");
         // "someone named Odette", "a woman called Odette": the name is spoken in the scene, so it's heard
         if (/\b(named|called)$/i.test(prior)) {
           this.learned.add(h.p.id);
@@ -351,7 +352,8 @@ export class NameGate {
         }
         // a lone first name or surname that is part of another proper noun ("Hollis Yard", "Kettle Hollis") isn't this person
         if (!/\s/.test(m) && (/^\s+\p{Lu}/u.test(whole.slice(offset + m.length)) || /\p{Lu}[\p{L}'-]*$/u.test(prior) && !/[.!?:\n—]$/.test(prior))) return m;
-        const start = !prior || /[.!?:\n—]$/.test(prior);
+        // a sentence or paragraph start, including after closing speech: '..." \n\nOdette' -> 'The night carer'
+        const start = !prior || /\n\s*$/.test(rawPrior) || /[.!?:\n—]["”’')\]]*$/.test(prior);
         const d = h.p.descriptor || "the stranger";
         return start ? d.charAt(0).toUpperCase() + d.slice(1) : d;
       });

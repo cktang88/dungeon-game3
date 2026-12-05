@@ -302,3 +302,16 @@ test("the name gate leaves names inside codes alone ('NINE-FOUR' is a code, not 
   assert.match(out, /NINE-FOUR/);
   assert.match(out, /glows and the clinic's voice speaks/);
 });
+
+test("a hidden name at a sentence start after closing speech is capitalised", () => {
+  const g = setup();
+  g.world.write("npcs/odette-pell.md", `---\ntype: npc\nname: Odette Pell\nlocation: ${CLINIC}\ndescriptor: the night carer\n---\n# Odette Pell\n`);
+  const people = Object.values(syncPeople(g.state, g.world));
+  let shown = "";
+  const gate = new NameGate(people, (o) => (shown += o));
+  gate.beginStep();
+  gate.push('"That isn\'t in what I can read," NINE says.\n\nOdette doesn\'t turn around. "Fine." Odette sighs.');
+  gate.flush();
+  assert.match(shown, /\n\nThe night carer doesn't turn around/);
+  assert.match(shown, /"Fine\." The night carer sighs/);
+});
