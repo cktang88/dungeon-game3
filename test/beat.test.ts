@@ -156,3 +156,9 @@ test("reading something off a record in front of them is its own source", () => 
   const g = setup();
   assert.deepEqual(checkBeat(parseBeat("outcome: x\nreveals: night clerk: the Friday 03:04 override has no badge and no name on the slate\nchanges: y"), g.state, ctx), []);
 });
+
+test("one shared word doesn't make two events the same", () => {
+  const g = setup();
+  addTimeline(g.state, at(2, 0, 41), "ticket query filed from Recovery Room 4");
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\ntimes: 01:15 = this query\nchanges: y"), g.state, ctx), []);
+});

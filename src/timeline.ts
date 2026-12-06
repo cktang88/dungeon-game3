@@ -98,6 +98,14 @@ function parseWhenRaw(text: string, nowAt: number): number | null {
 
 const words = (t: string) => new Set((t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 && !STOP.has(w)));
 const STOP = new Set(["that", "this", "with", "from", "into", "they", "their", "them", "were", "have", "been", "when", "then", "than", "what", "player", "player's", "your", "about", "after", "before", "said", "says"]);
+/** The same event: most of the shorter telling's words, and at least two of them ("this query" alone isn't the 00:41 ticket query). */
+export const sameEvent = (a: string, b: string, at = 0.7) => overlap(a, b) >= at && shared(a, b) >= 2;
+const shared = (a: string, b: string) => {
+  const B = words(b);
+  let n = 0;
+  for (const w of words(a)) if (B.has(w)) n++;
+  return n;
+};
 const overlap = (a: string, b: string) => {
   const A = words(a);
   const B = words(b);
@@ -114,7 +122,7 @@ const overlap = (a: string, b: string) => {
 /** The established entry this telling contradicts (the same event at a clearly different time), if any. */
 export function timelineConflict(state: GameState, at: number, what: string, approx = false): TimelineEntry | null {
   const text = what.replace(/\s+/g, " ").trim();
-  const same = (state.sim.timeline ?? []).find((e) => overlap(e.what, text) >= 0.7);
+  const same = (state.sim.timeline ?? []).find((e) => sameEvent(e.what, text));
   if (!same || Math.abs(same.at - at) <= 20) return null;
   if ((same.approx || approx) && Math.floor(same.at / 1440) === Math.floor(at / 1440)) return null;
   return same;
@@ -124,7 +132,7 @@ export function addTimeline(state: GameState, at: number, what: string, opts: { 
   const tl = (state.sim.timeline ??= []);
   const text = what.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!text || !Number.isFinite(at)) return null;
-  const same = tl.find((e) => overlap(e.what, text) >= 0.7);
+  const same = tl.find((e) => sameEvent(e.what, text));
   if (same) {
     if (Math.abs(same.at - at) <= 20) return null; // the same event, the same time: already booked
     // a day-only telling ("three days ago") agrees with any time that day; a clock time sharpens a day-only entry

@@ -18,7 +18,7 @@
  *   </beat>
  */
 import { addCanon, type GameState } from "./state.js";
-import { addTimeline, parseWhenX, timelineConflict, whenEntry } from "./timeline.js";
+import { addTimeline, parseWhenX, sameEvent, timelineConflict, whenEntry } from "./timeline.js";
 
 export interface Beat {
   raw: string;
@@ -87,7 +87,7 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     // this turn's own events may run ahead of the clock it started at (the narration advances it)
     else if (pw.at > nowAt + Math.max(60, state.sim.turnCap ?? 0) && PAST.test(t.what) && !/\b(will|due|scheduled|booked for|expected|planned)\b/i.test(t.what)) errs.push(`times: "${t.when} = ${t.what}" is told as past, but ${whenEntry({ at: pw.at, approx: pw.approx })} is still ahead (it's ${whenEntry({ at: nowAt })}).`);
     else {
-      const upcoming = (state.sim.timeline ?? []).find((e) => e.at > nowAt && overlap(e.what, t.what) >= 0.6);
+      const upcoming = (state.sim.timeline ?? []).find((e) => e.at > nowAt && sameEvent(e.what, t.what, 0.6));
       if (upcoming && pw.at <= nowAt && PAST.test(t.what)) errs.push(`times: "${t.what}" is UPCOMING (${whenEntry(upcoming)}); it hasn't happened yet.`);
     }
   }
