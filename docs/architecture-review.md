@@ -189,3 +189,25 @@ Blind A/B, goal persona, 24 turns. The baseline is the round 4 pre-beat transcri
 - Code hands the resulting place and balance back for the prose to use.
 - Unshowable prose (markup, first person outside dialogue, a doubled article) gets one unseen redo.
 - NameGate holds "the + name" until the next word, so the result reads "the laundry owner's laundry".
+
+### Round 6: with place and money committed
+
+| | Pre-beat build | decide() + state |
+|---|---|---|
+| Judge 1 overall | 5 | **5.5** |
+| Judge 2 overall | 5 | **6** |
+| Momentum | 3, 4 | **5, 7** |
+| Pull | 4, 4 | **6, 7** |
+| Continuity | **7, 6** | 4, 4 |
+
+The place and money slips were gone, and there was no leaked markup or doubled articles. Both judges named the same two remaining faults, and each was another piece of truth with no owner.
+
+1. **The clock.**
+   - The player waited, and code advanced the clock 01:25 → 07:10.
+   - The prose never showed the hours pass: dawn simply appeared.
+   - The 07:10 filing the scene was built around never happened. A booked UPCOMING event had nothing to make it land.
+   - **Fix:** the accepted `decide()` result now carries the clock and how far it moved ("show that time passing"). It also lists every booked event that came due on the way ("show whether it happened"). Anything that comes due later in the turn goes to the next turn's MEANWHILE.
+2. **A gatekeeper relay.**
+   - Kray, Odette, Tomas and the clerk each said "needs a signer".
+   - The stall check compared the wording of `changes`, and each refusal was worded differently.
+   - **Fix:** `decide()` now states `progress`, meaning what the player gained. Refusals and redirections count as none. A third action turn running with nothing gained is rejected.
