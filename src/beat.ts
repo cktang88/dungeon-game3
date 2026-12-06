@@ -98,7 +98,8 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     if (fact && overlap(fact.fact, `${n.thing} ${n.detail}`) < 0.5 && overlap(fact.fact, n.detail) === 0) errs.push(`new: "${n.thing} = ${n.detail}" — the record already says: "${fact.fact}". Keep what's established, or show it change on-screen.`);
   }
   for (const r of b.reveals) {
-    if (!r.who || /^(the )?(player|you)$/i.test(r.who)) continue;
+    // only a "who: what" reveal can be held to a source; a stray gesture or note isn't one
+    if (!r.who || !r.what || r.who.split(/\s+/).length > 5 || /^(the )?(player|you)$/i.test(r.who)) continue;
     if (none(r.source)) errs.push(`reveals: ${r.who} reveals "${r.what}" but how do they know it? Give the source (saw it, was told by whom, their job, a record), or they don't know it.`);
     else if (!/familiar/i.test(r.who) && /\b(the player's|your|their) (familiar|earpiece|lens(es)?)\b|\boverheard (the|your) familiar\b/i.test(r.source)) errs.push(`reveals: ${r.who} can't know "${r.what}" from the player's familiar: it speaks privately in the player's ear.`);
   }

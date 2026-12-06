@@ -135,3 +135,8 @@ test("live turn: the beat is hidden, a bad beat is redone unseen, and the good o
   assert.ok(g.state.sim.canon!.some((c) => /cancelled line: struck through/.test(c.fact)));
   assert.equal(g.state.history!.at(-1)!.dm, prose, "the remembered narration has no beat in it");
 });
+
+test("a reveals line that isn't a 'who: what' reveal is not held to a source", () => {
+  const g = setup();
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\nreveals: she turns the screen away after a glance at a line she doesn't read aloud\nchanges: y"), g.state, ctx), []);
+});
