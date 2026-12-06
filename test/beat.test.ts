@@ -1,0 +1,137 @@
+/**
+ * Decide first, then write: the hidden beat is checked against the record
+ * before any prose reaches the player.
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { checkBeat, commitBeat, parseBeat, unvettedTimes } from "../src/beat.js";
+import { DungeonMaster } from "../src/dm.js";
+import { openGame } from "../src/game.js";
+import { syncPeople } from "../src/people.js";
+import { addCanon } from "../src/state.js";
+import { addTimeline } from "../src/timeline.js";
+
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saltgrave-beat-"));
+  const g = openGame(dir, true);
+  g.state.mode = { kind: "explore" };
+  g.state.player.name = "Ines Vale";
+  g.state.clock = { day: 2, minute: 90 } as typeof g.state.clock; // Day 2 01:30
+  syncPeople(g.state, g.world);
+  return g;
+}
+const ctx = { action: true, recentChanges: [] as string[] };
+const at = (day: number, h: number, m = 0) => day * 1440 + h * 60 + m;
+
+test("a beat parses into its decisions", () => {
+  const b = parseBeat(`
+outcome: the carer checks the queue and finds the cancelled request
+new: request reference = RQ-4471; the queue slate = face down on her knee
+times: 00:19 = a records request for the Room 4 intake log came from upstairs; three days ago = the player arrived
+reveals: the night carer: the request was cancelled <- she can see the night desk queue
+changes: the player learns someone upstairs pulled and cancelled their intake log
+`);
+  assert.deepEqual(b.news, [{ thing: "request reference", detail: "RQ-4471" }, { thing: "the queue slate", detail: "face down on her knee" }]);
+  assert.equal(b.times.length, 2);
+  assert.deepEqual(b.reveals[0], { who: "the night carer", what: "the request was cancelled", source: "she can see the night desk queue" });
+  assert.match(b.changes, /cancelled their intake log/);
+  assert.deepEqual(parseBeat("new: none\ntimes: none\nreveals: none\nchanges: x").news, []);
+});
+
+test("times that contradict the timeline, or tell the future as past, are rejected", () => {
+  const g = setup();
+  addTimeline(g.state, at(2, 0, 19), "a records request for the Room 4 intake log came from upstairs");
+  addTimeline(g.state, at(2, 9, 0), "the player's post-Recall review in Room 9B");
+  const errs = checkBeat(parseBeat(`outcome: x
+times: 00:40 = the records request for the Room 4 intake log came from upstairs; 09:00 = the review was missed; 01:00 = the post-Recall review in Room 9B was held
+changes: something`), g.state, ctx);
+  assert.ok(errs.some((e) => /fixed at Day 2 \(Tuesday\), 00:19/.test(e)), errs.join("\n"));
+  assert.ok(errs.some((e) => /told as past, but .*09:00 is still ahead/.test(e)), errs.join("\n"));
+  assert.ok(errs.some((e) => /UPCOMING/.test(e)), errs.join("\n"));
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\ntimes: 00:19 = a records request for the Room 4 intake log came from upstairs\nchanges: y"), g.state, ctx), []);
+});
+
+test("re-telling an established specific differently is rejected; reveals need a source; the familiar's channel is private", () => {
+  const g = setup();
+  addCanon(g.state, "the old man's ladle: hangs on the hook by the stockpot");
+  const errs = checkBeat(parseBeat(`outcome: x
+new: the old man's ladle = a wooden spoon in the drawer
+reveals: Odette: the vault is Tessaly Sound <- overheard the player's familiar; Wen: Bao went out at ten <- none
+changes: y`), g.state, ctx);
+  assert.ok(errs.some((e) => /record already says: "the old man's ladle/.test(e)), errs.join("\n"));
+  assert.ok(errs.some((e) => /Odette can't know .* from the player's familiar/.test(e)), errs.join("\n"));
+  assert.ok(errs.some((e) => /Wen reveals .* how do they know/.test(e)), errs.join("\n"));
+});
+
+test("a turn where nothing changes, or the same thing as the last two turns, is a stall", () => {
+  const g = setup();
+  assert.match(checkBeat(parseBeat("outcome: she refuses\nchanges: none"), g.state, ctx).join(), /something must change/);
+  const same = "the clerk refuses again without a signed request from the director";
+  assert.match(checkBeat(parseBeat(`outcome: no\nchanges: ${same}`), g.state, { action: true, recentChanges: [same, "the clerk refuses without a signed request from the director"] }).join(), /same as the last two turns/);
+  // a question to the game itself isn't held to that
+  assert.deepEqual(checkBeat(parseBeat("outcome: answered\nchanges: none"), g.state, { action: false, recentChanges: [] }), []);
+});
+
+test("an accepted beat is committed in the narrator's own words; prose times it didn't decide are caught", () => {
+  const g = setup();
+  const b = parseBeat("outcome: x\nnew: request reference = RQ-4471\ntimes: 00:19 = a records request came from upstairs\nchanges: y");
+  commitBeat(b, g.state);
+  assert.ok(g.state.sim.canon!.some((c) => c.fact === "request reference: RQ-4471"));
+  assert.ok(g.state.sim.timeline!.some((e) => e.at === at(2, 0, 19)));
+  assert.deepEqual(unvettedTimes("The request came at 00:19, and it's 01:30 now.", b, g.state), []);
+  assert.deepEqual(unvettedTimes("A second request came at 00:52.", b, g.state), ["00:52"]);
+});
+
+function fakeClient(replies: string[]) {
+  const requests: any[] = [];
+  const client = {
+    messages: {
+      stream(req: any) {
+        requests.push(JSON.parse(JSON.stringify(req)));
+        const text = replies[Math.min(requests.length - 1, replies.length - 1)];
+        const handlers: Array<(t: string) => void> = [];
+        let aborted = false;
+        return {
+          on(ev: string, h: (t: string) => void) {
+            if (ev === "text") handlers.push(h);
+            return this;
+          },
+          abort() {
+            aborted = true;
+          },
+          async finalMessage() {
+            // stream in small pieces, like the API
+            for (let i = 0; i < text.length && !aborted; i += 7) handlers.forEach((h) => h(text.slice(i, i + 7)));
+            if (aborted) throw new Error("aborted");
+            return { content: [{ type: "text", text }], stop_reason: "end_turn" };
+          },
+        };
+      },
+    },
+  } as any;
+  return { client, requests };
+}
+
+test("live turn: the beat is hidden, a bad beat is redone unseen, and the good one is committed", async () => {
+  const g = setup();
+  addTimeline(g.state, at(2, 0, 19), "a records request for the Room 4 intake log came from upstairs");
+  const prose = "The night carer turns her slate so you can see the queue. One line near the top is struck through: a request for the Room 4 intake log, sent from upstairs at 00:19 and cancelled three minutes later by the sender. She taps the cancelled line with one finger and doesn't say whose name was on it. Behind her, the clinic's voice hums and says nothing at all.";
+  const { client, requests } = fakeClient([
+    `<beat>\noutcome: she shows the queue\ntimes: 00:40 = a records request for the Room 4 intake log came from upstairs\nchanges: the player sees the cancelled request\n</beat>\nWRONG PROSE THE PLAYER MUST NEVER SEE`,
+    `<beat>\noutcome: she shows the queue\nnew: the cancelled line = struck through near the top of the queue\ntimes: 00:19 = a records request for the Room 4 intake log came from upstairs\nreveals: the night carer: the request was cancelled <- she can see the night desk queue\nchanges: the player sees the cancelled request\n</beat>\n${prose}`,
+  ]);
+  let seen = "";
+  const rejected: string[][] = [];
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "talk" }) as any, null, false, null);
+  const out = await dm.turn("I ask the carer whether anyone asked about my file tonight.", { onText: (t) => (seen += t), onBeat: (e) => rejected.push(e) });
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0].join(), /fixed at .*00:19/);
+  assert.doesNotMatch(seen, /beat|WRONG PROSE/);
+  assert.equal(out, prose);
+  assert.match(JSON.stringify(requests[1].messages.at(-1)), /doesn't fit the record/);
+  assert.ok(g.state.sim.canon!.some((c) => /cancelled line: struck through/.test(c.fact)));
+  assert.equal(g.state.history!.at(-1)!.dm, prose, "the remembered narration has no beat in it");
+});

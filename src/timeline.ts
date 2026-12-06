@@ -102,6 +102,15 @@ const overlap = (a: string, b: string) => {
  * Book a timed event. Returns a correction when the story already put the same
  * event at a clearly different time (the newer telling slipped).
  */
+/** The established entry this telling contradicts (the same event at a clearly different time), if any. */
+export function timelineConflict(state: GameState, at: number, what: string, approx = false): TimelineEntry | null {
+  const text = what.replace(/\s+/g, " ").trim();
+  const same = (state.sim.timeline ?? []).find((e) => overlap(e.what, text) >= 0.7);
+  if (!same || Math.abs(same.at - at) <= 20) return null;
+  if ((same.approx || approx) && Math.floor(same.at / 1440) === Math.floor(at / 1440)) return null;
+  return same;
+}
+
 export function addTimeline(state: GameState, at: number, what: string, opts: { hidden?: boolean; approx?: boolean } = {}): string | null {
   const tl = (state.sim.timeline ??= []);
   const text = what.replace(/\s+/g, " ").trim().slice(0, 240);

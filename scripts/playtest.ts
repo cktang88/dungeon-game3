@@ -75,7 +75,7 @@ async function run(n: number) {
   for (let turn = 0; turn <= TURNS; turn++) {
     let d: string;
     try {
-      d = await withRetry(() => dm.turn(action, { onText: () => {} }, { system: turn === 0 }), `run ${n} dm`);
+      d = await withRetry(() => dm.turn(action, { onText: () => {}, onBeat: (e) => console.log(`[run ${n}] T${turn} beat rejected: ${e.join(" | ").slice(0, 400)}`) }, { system: turn === 0 }), `run ${n} dm`);
     } catch (e) {
       d = `(DM ERROR: ${e instanceof Error ? e.message : String(e)})`;
     }
