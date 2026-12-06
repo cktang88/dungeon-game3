@@ -146,3 +146,8 @@ test("a new specific is only checked against one committed under the same name",
   addCanon(g.state, "familiar's contact record: pod housing office and Wickham Stack dispatch depot only");
   assert.deepEqual(checkBeat(parseBeat("outcome: x\nnew: Wickham Stack pod run = about twenty minutes to Carrow Yard\nchanges: y"), g.state, ctx), []);
 });
+
+test("this turn's own events may run ahead of the starting clock; people know things about themselves", () => {
+  const g = setup();
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\ntimes: 01:36 = the ticket query was filed\nreveals: Odette: she doesn't handle facilities <- none\nchanges: y"), g.state, ctx), []);
+});

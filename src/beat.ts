@@ -84,7 +84,8 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     if (!pw) continue;
     const clash = timelineConflict(state, pw.at, t.what, pw.approx);
     if (clash) errs.push(`times: "${t.when} = ${t.what}" contradicts the timeline: it's fixed at ${whenEntry(clash)} ("${clash.what}")${clash.at > nowAt ? ", which is UPCOMING: it hasn't happened yet" : ""}. Use that time (if someone misremembers, let it be corrected).`);
-    else if (pw.at > nowAt + 5 && PAST.test(t.what) && !/\b(will|due|scheduled|booked for|expected|planned)\b/i.test(t.what)) errs.push(`times: "${t.when} = ${t.what}" is told as past, but ${whenEntry({ at: pw.at, approx: pw.approx })} is still ahead (it's ${whenEntry({ at: nowAt })}).`);
+    // this turn's own events may run ahead of the clock it started at (the narration advances it)
+    else if (pw.at > nowAt + Math.max(60, state.sim.turnCap ?? 0) && PAST.test(t.what) && !/\b(will|due|scheduled|booked for|expected|planned)\b/i.test(t.what)) errs.push(`times: "${t.when} = ${t.what}" is told as past, but ${whenEntry({ at: pw.at, approx: pw.approx })} is still ahead (it's ${whenEntry({ at: nowAt })}).`);
     else {
       const upcoming = (state.sim.timeline ?? []).find((e) => e.at > nowAt && overlap(e.what, t.what) >= 0.6);
       if (upcoming && pw.at <= nowAt && PAST.test(t.what)) errs.push(`times: "${t.what}" is UPCOMING (${whenEntry(upcoming)}); it hasn't happened yet.`);
@@ -104,6 +105,8 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
   for (const r of b.reveals) {
     // only a "who: what" reveal can be held to a source; a stray gesture or note isn't one
     if (!r.who || !r.what || r.who.split(/\s+/).length > 5 || /^(the )?(player|you)$/i.test(r.who)) continue;
+    // about themselves ("she has no access to the roster", "I work nights") they know first-hand
+    if (/^(she|he|they|i|her|his|their|my|i'm|she's|he's|they're)\b/i.test(r.what) || /^(their own|themselves|first-hand|her own|his own)/i.test(r.source)) continue;
     if (none(r.source)) errs.push(`reveals: ${r.who} reveals "${r.what}" but how do they know it? Give the source (saw it, was told by whom, their job, a record), or they don't know it.`);
     else if (!/familiar/i.test(r.who) && /\b(the player's|your|their) (familiar|earpiece|lens(es)?)\b|\boverheard (the|your) familiar\b/i.test(r.source)) errs.push(`reveals: ${r.who} can't know "${r.what}" from the player's familiar: it speaks privately in the player's ear.`);
   }
