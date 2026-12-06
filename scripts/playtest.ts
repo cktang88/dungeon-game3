@@ -82,7 +82,8 @@ async function run(n: number) {
     game.save();
     const c = game.state.clock;
     hist.push({ p: turn === 0 ? "(opening)" : action, d, at: `Day ${c.day} ${String(Math.floor(c.minute / 60)).padStart(2, "0")}:${String(c.minute % 60).padStart(2, "0")}` });
-    console.log(`[run ${n}] T${turn} ${hist.at(-1)!.at}`);
+    const beat = (game.state.sim.beats ?? []).at(-1);
+    console.log(`[run ${n}] T${turn} ${hist.at(-1)!.at}${beat?.t === game.state.turn - 1 ? ` decided: ${beat.changes.slice(0, 120)}` : " (no decision)"}`);
     fs.writeFileSync(path.join(dir, "transcript.md"), `# Playtest (${PERSONA}) run ${n}\n\n${hist.map((h, i) => `## T${i}\n\n**PLAYER:** ${h.p}\n\n**GAME:** ${h.d}\n`).join("\n")}`);
     if (turn === TURNS) break;
     action = await withRetry(() => playerMove(hist.slice(turn === 0 ? 0 : 0).map((h) => ({ p: h.p, d: h.d })), turn + 1), `run ${n} player`);
