@@ -231,6 +231,12 @@ export class NameGate {
           if (head.endsWith(prefix) && /(^|[^\p{L}\p{N}])$/u.test(head.slice(0, head.length - prefix.length))) cut = Math.min(cut, head.length - prefix.length);
         }
       }
+    // hold back "the Wynn" at the end: whether it reads "the laundry owner" or "the laundry owner's laundry" depends on the next word
+    for (const h of this.hidden)
+      for (const f of h.forms) {
+        const m = new RegExp(`(?<![\\p{L}])(the|a|an|this|that)\\s+${esc(f)}\\s*$`, "iu").exec(this.buf.slice(0, cut));
+        if (m) cut = Math.min(cut, m.index);
+      }
     // hold back a descriptor followed by a comma or bracket: an appositive name may come next
     // ("the night carer, Odette Pell, ...") and the echo can only be dropped while both are unsent
     {
@@ -355,7 +361,13 @@ export class NameGate {
         if (!/\s/.test(m) && (/^\s+\p{Lu}/u.test(whole.slice(offset + m.length)) || /\p{Lu}[\p{L}'-]*$/u.test(prior) && !/[.!?:\n—]$/.test(prior))) return m;
         // a sentence or paragraph start, including after closing speech: '..." \n\nOdette' -> 'The night carer'
         const start = !prior || /\n\s*$/.test(rawPrior) || /[.!?:\n—]["”’')\]]*$/.test(prior);
-        const d = h.p.descriptor || "the stranger";
+        let d = h.p.descriptor || "the stranger";
+        // "the Marrow laundry": the name was used as a noun modifier after an article
+        // -> "the laundry owner's laundry", never "the the laundry owner laundry"
+        if (/\b(the|a|an|this|that)$/i.test(prior)) {
+          d = d.replace(/^(the|a|an)\s+/i, "");
+          if (/^\s+\p{Ll}/u.test(whole.slice(offset + m.length)) && !/^['’]s\b/.test(whole.slice(offset + m.length))) d += "'s";
+        }
         return start ? d.charAt(0).toUpperCase() + d.slice(1) : d;
       });
     }

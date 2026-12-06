@@ -315,3 +315,9 @@ test("a hidden name at a sentence start after closing speech is capitalised", ()
   assert.match(shown, /\n\nThe night carer doesn't turn around/);
   assert.match(shown, /"Fine\." The night carer sighs/);
 });
+
+test("gate: a name used as a noun modifier after an article reads as a possessive, never 'the the'", () => {
+  const p = [person("Jessa Wynn", "the laundry owner")];
+  assert.equal(gateNames("The run ends in a lane behind the Wynn laundry.", p).text, "The run ends in a lane behind the laundry owner's laundry.");
+  assert.equal(gateNames("You find the Wynn woman at the counter.", p).text.includes("the the"), false);
+});

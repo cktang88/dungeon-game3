@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { checkBeat, commitBeat, parseBeat, unvettedTimes } from "../src/beat.js";
+import { beatFromInput, checkBeat, commitBeat, parseBeat, proseDefect, unvettedTimes } from "../src/beat.js";
+import { whereLine } from "../src/continuity.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
 import { syncPeople } from "../src/people.js";
@@ -187,4 +188,28 @@ test("a one-word name doesn't match a longer specific that shares the word", () 
   const g = setup();
   addCanon(g.state, "the night carer's vitals round: she comes to Recovery Room 4 at 00:35 with a tablet");
   assert.deepEqual(checkBeat(parseBeat("outcome: x\nnew: NIGHT-3 = shared night-rota dispatch code\nchanges: y"), g.state, ctx), []);
+});
+
+test("the decision commits where the player stands and what they paid; the balance stays code's", () => {
+  const g = setup();
+  g.state.player.credits = 90;
+  const b = beatFromInput({ outcome: "the clerk reads the log", changes: "the consignee is named", player_at: "at the gate clerk's grille, Tallow stacks", cycles_change: -40 });
+  assert.deepEqual(checkBeat(b, g.state, { ...ctx, startCredits: 90 }), []);
+  const now = commitBeat(b, g.state, 90);
+  assert.equal(g.state.player.credits, 50);
+  assert.match(now, /grille.*balance 50 cycles/);
+  assert.equal(g.state.sim.spot?.at, "at the gate clerk's grille, Tallow stacks");
+  assert.match(whereLine(g.state, g.world), /RIGHT NOW the player is at the gate clerk's grille/);
+  // code already took the money: the decision must agree, and isn't applied twice
+  const b2 = beatFromInput({ outcome: "x", changes: "y", player_at: "same", cycles_change: -30 });
+  assert.match(checkBeat(b2, g.state, { ...ctx, startCredits: 90 }).join(), /already moved the balance by -40/);
+  // can't pay what they don't have
+  assert.match(checkBeat(beatFromInput({ outcome: "x", changes: "y", cycles_change: -80 }), g.state, { ...ctx, startCredits: 50 }).join(), /only 50 cycles/);
+});
+
+test("unshowable prose: markup, first-person narration, doubled articles; dialogue in the first person is fine", () => {
+  assert.match(proseDefect('<run_code>{"code":"x"}</run_code> You wait.') ?? "", /tool call/);
+  assert.match(proseDefect("I'd like the night carer to hear that you're staying, so I asked the voice.") ?? "", /first person/);
+  assert.match(proseDefect("The lane runs behind the the laundry.") ?? "", /doubled article/);
+  assert.equal(proseDefect('She looks up. "I know who you are," she says. "I saw you come in."'), null);
 });

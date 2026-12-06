@@ -223,6 +223,8 @@ export interface Sim {
   beats?: Array<{ t: number; changes: string; outcome: string }>;
   /** off-screen happenings for the narrator's next turn (shown once) */
   worldNotes?: string[];
+  /** exactly where the player is within their location, from the last accepted decision (src/beat.ts) */
+  spot?: { loc: string; at: string; t: number };
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
   moveLock?: boolean;
   /** The last midnight economy tick, shown to the DM once (director brief). */
@@ -645,6 +647,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
     return [k, { goal: String(o.goal ?? "").slice(0, 120), steps, planned: Math.round(fin(o.planned, 0)), mem: Math.round(fin(o.mem, 0)) }];
   })) : {};
   s.beats = (Array.isArray(s.beats) ? s.beats : []).filter((b) => isObj(b) && typeof b.changes === "string").map((b) => ({ t: Math.round(fin(b.t, 0)), changes: String(b.changes).slice(0, 200), outcome: String(b.outcome ?? "").slice(0, 200) })).slice(-6);
+  if (!isObj(s.spot) || typeof s.spot.at !== "string" || typeof s.spot.loc !== "string") delete s.spot;
   s.worldNotes = (Array.isArray(s.worldNotes) ? s.worldNotes : []).filter((x): x is string => typeof x === "string").slice(-6);
   s.visits = isObj(s.visits) ? Object.fromEntries(Object.entries(s.visits).filter(([k, v]) => typeof k === "string" && Number.isFinite(v)).slice(-200)) as Record<string, number> : {};
   s.turnSpent = Math.max(0, fin(s.turnSpent, 0));

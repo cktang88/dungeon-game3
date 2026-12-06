@@ -269,6 +269,7 @@ export function whereLine(state: GameState, world: World): string {
   const people = state.sim.people && Object.keys(state.sim.people).length ? peopleHere(state, here) : presentNpcs(world, here, 8, state);
   return [
     `WHERE: ${locName(world, here)} (${here})${addressOf(world, here)}${since}${from}.${exitsOf(world, here)} Narrate from HERE: ${from ? "the previous place, its doors, sounds and people are behind the player now unless someone followed on-screen. " : ""}Keep every layout detail you've stated (which way stairs go, what's next door).`,
+    ...(s.spot && s.spot.loc === here ? [`RIGHT NOW the player is ${s.spot.at.replace(/^(the player is|they are|you are)\s+/i, "")} (as of turn ${s.spot.t + 1}). Narrate from exactly there, not from where this place's description starts; they're only somewhere else if they went there on-screen.`] : []),
     `PEOPLE WHOSE DOCUMENT PUTS THEM HERE: ${people.length ? people.join("; ") : "none"}. Anyone else present arrived on-screen; when an NPC moves, patch their location: line. Each person is ONE person: never describe a documented person as a new stranger, and never give a stranger a name the page hasn't heard. How well someone knows the player is exactly as stated: nobody "remembers" the player from before unless it says so.`,
   ].join("\n");
 }

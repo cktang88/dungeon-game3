@@ -27,7 +27,7 @@ import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumors, syncPeople } from "./people.js";
 import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
 import { timelineBlock } from "./timeline.js";
-import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, unvettedTimes, type Beat } from "./beat.js";
+import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, proseDefect, unvettedTimes, type Beat } from "./beat.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
@@ -433,6 +433,7 @@ export class DungeonMaster {
     const beatsOn = BEATS_ENABLED && !creating && !opts.system;
     const beatAction = !command && !ooc && !askOnly;
     let beatRejects = 0;
+    const startCredits = this.state.player.credits;
     let leakNudged = false;
     let acceptedBeat: Beat | null = null;
     let thinNudged = false;
@@ -521,14 +522,15 @@ export class DungeonMaster {
           else messages.push({ role: "user", content: [ask] });
           continue;
         }
-        // a tool call written out as text never ran: the player would see raw markup and nothing happened
-        if (!leakNudged && !lastStep && /<\/?(run_code|decide|beat|function_calls|invoke|tool_use)\b/.test(narration)) {
+        // unshowable prose (markup, first person, a botched substitution): one redo, unseen in the end
+        const defect = !creating && !leakNudged && !lastStep ? proseDefect(narration) : null;
+        if (defect) {
           leakNudged = true;
           hooks.onReset?.();
           gate.reset();
           narration = "";
           if (message.content.length) messages.push({ role: "assistant", content: message.content });
-          const ask: Anthropic.TextBlockParam = { type: "text", text: "That reply wrote a tool call out as text, so it never ran and the player would see the markup. Call tools only as real tool calls (run_code, decide); the narration is prose only. Do it again. The text above is discarded." };
+          const ask: Anthropic.TextBlockParam = { type: "text", text: `That narration can't be shown: ${defect}. Write it again, prose only. The text above is discarded.` };
           const last = messages[messages.length - 1];
           if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
           else messages.push({ role: "user", content: [ask] });
@@ -576,7 +578,7 @@ export class DungeonMaster {
             continue;
           }
           const beat = beatFromInput(tu.input);
-          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes) });
+          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), startCredits });
           if (errs.length && beatRejects < 2) {
             // the decisions don't fit the record: fixed before a word of prose exists
             beatRejects++;
@@ -585,10 +587,10 @@ export class DungeonMaster {
             results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `Not accepted. Fix these and call decide() again:\n- ${errs.join("\n- ")}` });
             continue;
           }
-          commitBeat(beat, this.state);
+          const now = commitBeat(beat, this.state, startCredits);
           acceptedBeat = beat;
           decided = true;
-          results.push({ type: "tool_result", tool_use_id: tu.id, content: "Accepted and recorded. Now write the narration from it: prose only, adding no specifics it didn't decide." });
+          results.push({ type: "tool_result", tool_use_id: tu.id, content: `Accepted and recorded. ${now} Now write the narration from it: prose only, second person, adding no specifics it didn't decide; any balance or place you mention is exactly this.` });
           continue;
         }
         decideOnly = false;

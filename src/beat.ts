@@ -27,6 +27,10 @@ export interface Beat {
   times: Array<{ when: string; what: string }>;
   reveals: Array<{ who: string; what: string; source: string }>;
   changes: string;
+  /** exactly where the player is at the end of the turn */
+  at?: string;
+  /** cycles paid (negative) or received (positive) this turn */
+  cycles?: number;
 }
 
 const none = (v: string) => !v.trim() || /^(none|n\/a|-|nothing|no)\.?$/i.test(v.trim());
@@ -79,6 +83,8 @@ export interface BeatContext {
   action: boolean;
   /** recent beats' "changes", newest last */
   recentChanges: string[];
+  /** the player's balance when the turn began (code may have moved it since) */
+  startCredits?: number;
 }
 
 /**
@@ -121,6 +127,12 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     if (none(r.source) && !onRecord) errs.push(`reveals: ${r.who} reveals "${r.what}" but how do they know it? Give the source (saw it, was told by whom, their job, a record), or they don't know it.`);
     else if (!/familiar/i.test(r.who) && /\b(the player's|your|their) (familiar|earpiece|lens(es)?)\b|\boverheard (the|your) familiar\b/i.test(r.source)) errs.push(`reveals: ${r.who} can't know "${r.what}" from the player's familiar: it speaks privately in the player's ear.`);
   }
+  // money: the balance is code's, and the decision must agree with it
+  if (typeof b.cycles === "number" && ctx.startCredits !== undefined) {
+    const codeDelta = state.player.credits - ctx.startCredits;
+    if (codeDelta !== 0 && b.cycles !== codeDelta) errs.push(`cycles_change: your code already moved the balance by ${codeDelta} this turn (it is ${state.player.credits} now); cycles_change must be ${codeDelta}.`);
+    else if (codeDelta === 0 && b.cycles < 0 && state.player.credits + b.cycles < 0) errs.push(`cycles_change: the player has only ${state.player.credits} cycles; they can't pay ${-b.cycles}. Let the payment fail, or find another way.`);
+  }
   if (ctx.action) {
     if (none(b.changes)) errs.push("changes: something must change for the player this turn: new information, a cost, a consequence, time moving, or another way in. A flat no with nothing else is a stall.");
     else if (ctx.recentChanges.slice(-2).length === 2 && ctx.recentChanges.slice(-2).every((c) => overlap(c, b.changes) >= 0.7)) errs.push(`changes: "${b.changes}" is the same as the last two turns. Move it forward: what it would take, a cost, someone else, a consequence of pushing.`);
@@ -128,8 +140,12 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
   return errs;
 }
 
-/** Record an accepted beat at once: new specifics to canon, times to the timeline, in the narrator's own words. */
-export function commitBeat(b: Beat, state: GameState): void {
+/**
+ * Record an accepted beat at once: new specifics to canon, times to the timeline,
+ * in the narrator's own words; where the player now stands; a payment the code
+ * didn't make. Returns the state the prose must use ("Now: ...; balance N cycles").
+ */
+export function commitBeat(b: Beat, state: GameState, startCredits?: number): string {
   const nowAt = state.clock.day * 1440 + state.clock.minute;
   for (const n of b.news.slice(0, 4)) if (n.thing && n.detail) addCanon(state, `${n.thing}: ${n.detail}`.slice(0, 300));
   for (const t of b.times.slice(0, 4)) {
@@ -138,6 +154,9 @@ export function commitBeat(b: Beat, state: GameState): void {
   }
   const s = state.sim;
   s.beats = [...(s.beats ?? []), { t: state.turn, changes: b.changes.slice(0, 200), outcome: b.outcome.slice(0, 200) }].slice(-6);
+  if (b.at) s.spot = { loc: state.player.location, at: b.at.slice(0, 160), t: state.turn };
+  if (typeof b.cycles === "number" && b.cycles !== 0 && startCredits !== undefined && state.player.credits === startCredits) state.player.credits = Math.max(0, state.player.credits + Math.round(b.cycles));
+  return `Now: ${b.at ? `${b.at}; ` : ""}balance ${state.player.credits} cycles.`;
 }
 
 /**
@@ -171,8 +190,10 @@ export const DECIDE_TOOL = {
         items: { type: "object", properties: { who: { type: "string" }, what: { type: "string" }, source: { type: "string", description: "how they know it: saw it, told by whom, their job, a record" } }, required: ["who", "what", "source"] },
       },
       changes: { type: "string", description: "What is new for the player after this turn: information, a cost, a consequence, an opening, time moving." },
+      player_at: { type: "string", description: "Exactly where the player is at the END of this turn, in a few words (e.g. 'on Kettle Street, at Marrow's half-lowered shutter'). If they walked somewhere, it's where they arrived." },
+      cycles_change: { type: "integer", description: "Cycles the player paid (negative) or received (positive) this turn; 0 if none. Code applies it and tells you the balance." },
     },
-    required: ["outcome", "changes"],
+    required: ["outcome", "changes", "player_at", "cycles_change"],
   },
 };
 
@@ -191,7 +212,23 @@ export function beatFromInput(input: unknown): Beat {
     times: arr(o.times).map((x) => ({ when: str(x.when), what: str(x.what) })).filter((x) => x.when && x.what),
     reveals: arr(o.reveals).map((x) => ({ who: str(x.who), what: str(x.what), source: str(x.source) })).filter((x) => x.who && x.what),
     changes: str(o.changes),
+    at: str(o.player_at) || undefined,
+    cycles: typeof o.cycles_change === "number" && Number.isFinite(o.cycles_change) && Math.abs(o.cycles_change) <= 1e6 ? Math.round(o.cycles_change) : undefined,
   };
+}
+
+/**
+ * What makes a narration unshowable, whatever it says: a tool call written out as
+ * text (it never ran), the narrator speaking as "I" outside dialogue, a doubled
+ * article left by a botched substitution. Returns the reason, or null.
+ */
+export function proseDefect(text: string): string | null {
+  if (/<\/?(run_code|decide|beat|function_calls|invoke|tool_use)\b/.test(text)) return "it wrote a tool call out as text, so it never ran and the player would see the markup. Call tools only as real tool calls (run_code, decide)";
+  const outside = text.replace(/"[^"]*"|“[^”]*”/g, " ");
+  if (/(^|[.!?]\s+|\n\s*)I('d|'m|'ll|'ve|’d|’m|’ll|’ve)?\s+\p{Ll}/mu.test(outside)) return "it is narrated in the first person (\"I ...\") outside dialogue. The narration is second person, present tense: \"you\" are the player; the narrator is never \"I\"";
+  const dbl = /\b(the|a|an)\s+(the|a|an)\b/i.exec(outside);
+  if (dbl) return `it has a doubled article ("${dbl[0]}")`;
+  return null;
 }
 
 const HHMM = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g;
