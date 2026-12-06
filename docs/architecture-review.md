@@ -162,3 +162,30 @@ The beat did what it was for on momentum and pull: a sharper hook, fewer dead tu
 **Diagnosis.** Writing structured markup at the head of the prose pushes the narrator into "markup mode". Tool calls get written as text, the voice wobbles, and a rejection has to abort a live stream. The decisions are data, so they belong in a tool call.
 
 **Fix.** `decide()` is now a real tool, forced before any prose. A tool call written out as text is detected and redone, never shown.
+
+### Round 5: decide() as a tool, against the pre-beat build
+
+Blind A/B, goal persona, 24 turns. The baseline is the round 4 pre-beat transcript.
+
+| | Pre-beat build | decide() |
+|---|---|---|
+| Judge 1 overall | 5 | **5.5** |
+| Judge 2 overall | 5.5 | **6** |
+| Momentum | 3, 4 | **7, 7** |
+| Pull | 4, 4 | **6, 7** |
+| Continuity | **6, 6** | 3, 4 |
+
+- **What worked:** 23 of 23 play turns decided before narrating, and none of them leaked markup. The story moved every turn, with an amended record, the unbadged escorts, a crate, a paid gate log and a lane to search. The old build spent its last third on six "sealed until you sign" walls.
+- **What broke continuity:** state the prose changed but code never held.
+  - The player walked down Kettle Street, but no `move()` was made, so WHERE still said the clinic room. Four turns were then narrated from inside it.
+  - A 40-cycle payment was followed by "your balance is still ninety".
+- **NameGate bug:** a name used as a noun modifier came out as "behind the the laundry owner laundry".
+- **A first-person slip:** "I'd like the night carer to hear...".
+
+**Fix (same principle: code owns the truth).**
+- `decide()` now also commits `player_at` (exactly where the player stands at the end of the turn) and `cycles_change`.
+- Code records the spot, which WHERE shows as "RIGHT NOW the player is ...".
+- Code applies a payment the code didn't make. It rejects one that disagrees with the code or would overdraw.
+- Code hands the resulting place and balance back for the prose to use.
+- Unshowable prose (markup, first person outside dialogue, a doubled article) gets one unseen redo.
+- NameGate holds "the + name" until the next word, so the result reads "the laundry owner's laundry".
