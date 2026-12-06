@@ -124,7 +124,7 @@ One model pass was asked to decide what's true, remember everything and write th
 ### The overhaul: a staged turn, with code owning the truth
 1. **Gather (code).** The record for this scene: the cast with what each person knows and remembers, tracked objects, facts on record, the timeline, people's plans.
 2. **Act (model and tools).** Look things up and roll dice.
-3. **Decide (model, hidden).** The narration opens with a `<beat>` (src/beat.ts):
+3. **Decide (model, hidden).** The narrator calls a `decide()` tool (src/beat.ts) before it may write prose:
    - outcome;
    - new specifics as "thing = exact detail";
    - times as "when = what";
@@ -137,8 +137,28 @@ One model pass was asked to decide what's true, remember everything and write th
    - a reveal with no source, or through the player's familiar;
    - a turn where nothing changes, or the same change as the last two turns.
 
-   A rejected beat is aborted and redone unseen (at most twice). An accepted beat is committed at once, in the narrator's exact words: specifics to canon, times to the timeline.
-5. **Write (model, streamed).** Prose from the accepted beat. The beat itself never reaches the player or the remembered conversation.
+   A rejected decision comes back as a tool error and is redone unseen (at most twice). An accepted one is committed at once, in the narrator's exact words: specifics to canon, times to the timeline.
+5. **Write (model, streamed).** Prose from the accepted decision. The decision never reaches the player or the remembered conversation.
 6. **Verify (code).** A time in the prose that the beat didn't decide is caught. The ledger, post-check and lint stay on as the backstop, no longer the main defence.
 
-Stages 3–5 are one streamed call, so the added latency is only the beat (~100 tokens) before the first visible word. `BEATS=off` restores the old pipeline.
+Until a decision is accepted, the request uses `tool_choice: any`, so the model can look things up and roll, but can't narrate. That costs one extra short round trip per turn. `BEATS=off` restores the old pipeline.
+
+### Round 4: the beat as text lost; the beat as a tool call
+
+The first version wrote the beat as a `<beat>` block at the head of the streamed narration. Blind A/B against the pre-beat build (goal persona, 24 turns):
+
+| | Pre-beat build | Text beat |
+|---|---|---|
+| Judge 1 overall | **6** | 5 |
+| Judge 2 overall | **7** | 5 |
+| Judge 2 continuity | **7** | 4 |
+| Judge 2 pull | 5 | **7** |
+
+The beat did what it was for on momentum and pull: a sharper hook, fewer dead turns. But the text format broke other things:
+- raw `<run_code>` blocks leaked into the prose;
+- a turn came out in first person;
+- the stamp order, the form's whereabouts and a gate's state were re-told differently. These were mostly details the beat never listed.
+
+**Diagnosis.** Writing structured markup at the head of the prose pushes the narrator into "markup mode". Tool calls get written as text, the voice wobbles, and a rejection has to abort a live stream. The decisions are data, so they belong in a tool call.
+
+**Fix.** `decide()` is now a real tool, forced before any prose. A tool call written out as text is detected and redone, never shown.
