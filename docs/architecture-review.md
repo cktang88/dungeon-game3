@@ -103,3 +103,42 @@ All three are fixed, and timeLint now flags "this morning" treated as past in th
 | Pull | 4, 5 | **7, 7** |
 
 The new build's last turn collapsed into one bookkeeping line ("The fibre is logged in your jacket pocket, and it's 02:47."). A real action narrated in under 25 words now gets one redo.
+
+## Round 3: why the mistakes happen, and the overhaul
+
+### The mistakes, grouped
+- **Invented specifics drift.** Times are re-told differently or in the wrong order. A ladle becomes a spoon. A satchel goes from the drawer to the table. A pod is "readied" after it was logged at the depot.
+- **People know what they couldn't.** They react to the familiar's private channel, or recall things nobody said.
+- **Loops and stalls.** Six "No"s in a row; every lead is "one signature away"; the same gatekeeper beat over and over.
+- **Output slips.** First person, "the player might ask next", past tense, a one-line turn.
+
+### Root causes
+1. Specifics are invented inside the prose and recorded afterwards, if at all. The ledger reconstructs them later, in its own words.
+2. Consistency depends on Haiku re-reading a transcript of up to ~100k tokens and *noticing* that 23:12, or the ladle, was already established.
+3. Every check runs after the player has read the text: referee notes, ledger audit, post-check, lint. Fixes land a turn late, as visible retcons.
+4. The rules conflict ("restricted stays restricted" vs "never a dead end"). The model can't see its own pattern across turns, so it falls back to the safe refusal.
+
+### The cause underneath
+One model pass was asked to decide what's true, remember everything and write the prose, all at once. Truth was a by-product of prose. Every safety system sat downstream of publishing.
+
+### The overhaul: a staged turn, with code owning the truth
+1. **Gather (code).** The record for this scene: the cast with what each person knows and remembers, tracked objects, facts on record, the timeline, people's plans.
+2. **Act (model and tools).** Look things up and roll dice.
+3. **Decide (model, hidden).** The narration opens with a `<beat>` (src/beat.ts):
+   - outcome;
+   - new specifics as "thing = exact detail";
+   - times as "when = what";
+   - reveals as "who: what <- how they know it";
+   - what changes for the player.
+4. **Check and record (code, before a word is shown).** The beat is rejected for:
+   - a time that contradicts the timeline;
+   - the future told as past, or an UPCOMING event treated as done;
+   - an established specific re-told differently;
+   - a reveal with no source, or through the player's familiar;
+   - a turn where nothing changes, or the same change as the last two turns.
+
+   A rejected beat is aborted and redone unseen (at most twice). An accepted beat is committed at once, in the narrator's exact words: specifics to canon, times to the timeline.
+5. **Write (model, streamed).** Prose from the accepted beat. The beat itself never reaches the player or the remembered conversation.
+6. **Verify (code).** A time in the prose that the beat didn't decide is caught. The ledger, post-check and lint stay on as the backstop, no longer the main defence.
+
+Stages 3–5 are one streamed call, so the added latency is only the beat (~100 tokens) before the first visible word. `BEATS=off` restores the old pipeline.
