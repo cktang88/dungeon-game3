@@ -85,28 +85,24 @@ test("an accepted beat is committed in the narrator's own words; prose times it 
   assert.deepEqual(unvettedTimes("A second request came at 00:52.", b, g.state), ["00:52"]);
 });
 
-function fakeClient(replies: string[]) {
+type Reply = string | { decide: Record<string, unknown> };
+function fakeClient(replies: Reply[]) {
   const requests: any[] = [];
   const client = {
     messages: {
       stream(req: any) {
         requests.push(JSON.parse(JSON.stringify(req)));
-        const text = replies[Math.min(requests.length - 1, replies.length - 1)];
+        const r = replies[Math.min(requests.length - 1, replies.length - 1)];
         const handlers: Array<(t: string) => void> = [];
-        let aborted = false;
         return {
           on(ev: string, h: (t: string) => void) {
             if (ev === "text") handlers.push(h);
             return this;
           },
-          abort() {
-            aborted = true;
-          },
           async finalMessage() {
-            // stream in small pieces, like the API
-            for (let i = 0; i < text.length && !aborted; i += 7) handlers.forEach((h) => h(text.slice(i, i + 7)));
-            if (aborted) throw new Error("aborted");
-            return { content: [{ type: "text", text }], stop_reason: "end_turn" };
+            if (typeof r !== "string") return { content: [{ type: "tool_use", id: `tu${requests.length}`, name: "decide", input: r.decide }], stop_reason: "tool_use" };
+            for (let i = 0; i < r.length; i += 7) handlers.forEach((h) => h(r.slice(i, i + 7)));
+            return { content: [{ type: "text", text: r }], stop_reason: "end_turn" };
           },
         };
       },
@@ -115,13 +111,22 @@ function fakeClient(replies: string[]) {
   return { client, requests };
 }
 
-test("live turn: the beat is hidden, a bad beat is redone unseen, and the good one is committed", async () => {
+test("live turn: decide() comes first, a bad decision is redone unseen, and the good one is committed", async () => {
   const g = setup();
   addTimeline(g.state, at(2, 0, 19), "a records request for the Room 4 intake log came from upstairs");
   const prose = "The night carer turns her slate so you can see the queue. One line near the top is struck through: a request for the Room 4 intake log, sent from upstairs at 00:19 and cancelled three minutes later by the sender. She taps the cancelled line with one finger and doesn't say whose name was on it. Behind her, the clinic's voice hums and says nothing at all.";
   const { client, requests } = fakeClient([
-    `<beat>\noutcome: she shows the queue\ntimes: 00:40 = a records request for the Room 4 intake log came from upstairs\nchanges: the player sees the cancelled request\n</beat>\nWRONG PROSE THE PLAYER MUST NEVER SEE`,
-    `<beat>\noutcome: she shows the queue\nnew: the cancelled line = struck through near the top of the queue\ntimes: 00:19 = a records request for the Room 4 intake log came from upstairs\nreveals: the night carer: the request was cancelled <- she can see the night desk queue\nchanges: the player sees the cancelled request\n</beat>\n${prose}`,
+    { decide: { outcome: "she shows the queue", times: [{ when: "00:40", what: "a records request for the Room 4 intake log came from upstairs" }], changes: "the player sees the cancelled request" } },
+    {
+      decide: {
+        outcome: "she shows the queue",
+        new: [{ thing: "the cancelled line", detail: "struck through near the top of the queue" }],
+        times: [{ when: "00:19", what: "a records request for the Room 4 intake log came from upstairs" }],
+        reveals: [{ who: "the night carer", what: "the request was cancelled", source: "she can see the night desk queue" }],
+        changes: "the player sees the cancelled request",
+      },
+    },
+    prose,
   ]);
   let seen = "";
   const rejected: string[][] = [];
@@ -129,11 +134,26 @@ test("live turn: the beat is hidden, a bad beat is redone unseen, and the good o
   const out = await dm.turn("I ask the carer whether anyone asked about my file tonight.", { onText: (t) => (seen += t), onBeat: (e) => rejected.push(e) });
   assert.equal(rejected.length, 1);
   assert.match(rejected[0].join(), /fixed at .*00:19/);
-  assert.doesNotMatch(seen, /beat|WRONG PROSE/);
+  assert.equal(seen, prose);
   assert.equal(out, prose);
-  assert.match(JSON.stringify(requests[1].messages.at(-1)), /doesn't fit the record/);
+  // forced to decide until accepted, free to write after
+  assert.deepEqual(requests.map((r) => r.tool_choice.type), ["any", "any", "auto"]);
+  assert.equal(requests[0].tools[0].name, "decide");
+  assert.match(JSON.stringify(requests[1].messages.at(-1)), /Not accepted/);
+  assert.match(JSON.stringify(requests[2].messages.at(-1)), /Accepted and recorded/);
   assert.ok(g.state.sim.canon!.some((c) => /cancelled line: struck through/.test(c.fact)));
-  assert.equal(g.state.history!.at(-1)!.dm, prose, "the remembered narration has no beat in it");
+  assert.equal(g.state.history!.at(-1)!.dm, prose, "the remembered narration is the prose alone");
+});
+
+test("a tool call written out as text is redone, never shown", async () => {
+  const g = setup();
+  const prose = "You set the cup down. The carer glances at it, then at the door, and goes back to her slate without a word; the queue scrolls on, line after line of night requests nobody upstairs will read before morning.";
+  const { client } = fakeClient(['<run_code>{"code":"return 1"}</run_code> You set the cup down.', prose]);
+  let seen = "";
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "act" }) as any, null, false, null);
+  const out = await dm.turn("I put the cup down.", { onText: (t) => (seen += t), onReset: () => (seen = "") });
+  assert.equal(out, prose);
+  assert.doesNotMatch(seen, /run_code/);
 });
 
 test("a reveals line that isn't a 'who: what' reveal is not held to a source", () => {

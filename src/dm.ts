@@ -27,7 +27,7 @@ import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumors, syncPeople } from "./people.js";
 import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
 import { timelineBlock } from "./timeline.js";
-import { BEAT_FORMAT, checkBeat, commitBeat, parseBeat, unvettedTimes, type Beat } from "./beat.js";
+import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, unvettedTimes, type Beat } from "./beat.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
 import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
@@ -72,7 +72,7 @@ const TOOLS: Anthropic.Tool[] = [
 ];
 
 export interface TurnHooks {
-  /** a beat was rejected before any prose was shown (what didn't fit the record) */
+  /** a decide() call was rejected before any prose existed (what didn't fit the record) */
   onBeat?: (errors: string[]) => void;
   onText(delta: string): void;
   /** The streamed text so far was discarded (a step is being retried); clear it. */
@@ -413,7 +413,7 @@ export class DungeonMaster {
         role: "user",
         content: [
           { type: "text", text: this.sceneContext(), cache_control: { type: "ephemeral" } }, // reused across this turn's tool steps
-          { type: "text", text: `${refereeBlock}${notesBlock}\n\n<player_action>\n${action}\n</player_action>${BEATS_ENABLED && !creating && !opts.system ? `\n\n<turn_format>\n${BEAT_FORMAT}\n</turn_format>` : ""}` },
+          { type: "text", text: `${refereeBlock}${notesBlock}\n\n<player_action>\n${action}\n</player_action>${BEATS_ENABLED && !creating && !opts.system ? `\n\n<turn_format>\n${DECIDE_NOTE}\n</turn_format>` : ""}` },
         ],
       },
     ];
@@ -432,8 +432,8 @@ export class DungeonMaster {
     // the beat (src/beat.ts): decisions checked before prose, for turns in play
     const beatsOn = BEATS_ENABLED && !creating && !opts.system;
     const beatAction = !command && !ooc && !askOnly;
-    let beatRejected: { raw: string; errs: string[] } | null = null;
     let beatRejects = 0;
+    let leakNudged = false;
     let acceptedBeat: Beat | null = null;
     let thinNudged = false;
     const violent = notes.some((n) => n.startsWith("VIOLENCE"));
@@ -452,16 +452,15 @@ export class DungeonMaster {
         model: MODEL,
         max_tokens: 16000,
         system: [{ type: "text", text: LEAN && !creating ? SYSTEM_PROMPT_LEAN : SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-        tools: TOOLS,
-        tool_choice: lastStep ? { type: "none" } : { type: "auto" },
+        tools: beatsOn ? [DECIDE_TOOL, ...TOOLS] : TOOLS,
+        // decide first, then write: until the turn's decisions are accepted, the reply must be a tool call
+        tool_choice: lastStep ? { type: "none" } : beatsOn && !acceptedBeat ? { type: "any" } : { type: "auto" },
         ...(EFFORT === "none" ? {} : { output_config: { effort: EFFORT } }),
         messages,
       });
       let text = "";
       shown = "";
       gate.beginStep();
-      let beatPhase: "probe" | "in" | "pass" = beatsOn ? "probe" : "pass";
-      let pending = "";
       stream.on("text", (d) => {
         // Prose written before a tool call is superseded by the final narration: the player sees one answer, not two.
         if (!text && narration.trim()) {
@@ -469,58 +468,15 @@ export class DungeonMaster {
           narration = "";
         }
         text += d;
-        if (beatPhase === "pass") return void gate.push(d);
-        // decide first, then write: the hidden <beat> is held back, checked against the record, and only then does prose flow
-        pending += d;
-        if (beatPhase === "probe") {
-          const t = pending.trimStart();
-          if (t.length < 6 && "<beat>".startsWith(t)) return;
-          if (!t.startsWith("<beat")) {
-            beatPhase = "pass";
-            gate.push(pending);
-            pending = "";
-            return;
-          }
-          beatPhase = "in";
-        }
-        const end = pending.indexOf("</beat>");
-        if (end < 0) return;
-        const beat = parseBeat(pending.slice(pending.indexOf(">") + 1, end));
-        const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes) });
-        if (errs.length && beatRejects < 2) {
-          beatRejected = { raw: pending.slice(0, end + 7), errs };
-          stream.abort();
-          return;
-        }
-        commitBeat(beat, this.state);
-        acceptedBeat = beat;
-        const rest = pending.slice(end + 7).replace(/^\s+/, "");
-        beatPhase = "pass";
-        pending = "";
-        if (rest) gate.push(rest);
+        gate.push(d);
       });
 
       let message: Anthropic.Message;
       try {
         message = await stream.finalMessage();
-        // a reply that never opened a beat (or was too short to tell) is plain narration
-        if (beatPhase === "probe" && pending) gate.push(pending);
         gate.flush();
         retries = 0;
       } catch (err) {
-        const rejected = beatRejected as { raw: string; errs: string[] } | null; // set inside the stream callback
-        if (rejected) {
-          // the decisions didn't fit the record: fixed before the player sees a word
-          const { raw, errs } = rejected;
-          beatRejected = null;
-          beatRejects++;
-          gate.reset();
-          hooks.onBeat?.(errs);
-          messages.push({ role: "assistant", content: [{ type: "text", text: raw }] });
-          messages.push({ role: "user", content: [{ type: "text", text: `That beat doesn't fit the record. Fix these before writing anything:\n- ${errs.join("\n- ")}\nWrite the corrected <beat>, then the narration.` }] });
-          step--;
-          continue;
-        }
         // Retry: unparseable tool input, dropped connections, and errors that
         // arrive mid-stream (overloaded/api_error events carry no HTTP status).
         // Real request errors (auth, bad request, rate limit, credits) go up.
@@ -565,6 +521,19 @@ export class DungeonMaster {
           else messages.push({ role: "user", content: [ask] });
           continue;
         }
+        // a tool call written out as text never ran: the player would see raw markup and nothing happened
+        if (!leakNudged && !lastStep && /<\/?(run_code|decide|beat|function_calls|invoke|tool_use)\b/.test(narration)) {
+          leakNudged = true;
+          hooks.onReset?.();
+          gate.reset();
+          narration = "";
+          if (message.content.length) messages.push({ role: "assistant", content: message.content });
+          const ask: Anthropic.TextBlockParam = { type: "text", text: "That reply wrote a tool call out as text, so it never ran and the player would see the markup. Call tools only as real tool calls (run_code, decide); the narration is prose only. Do it again. The text above is discarded." };
+          const last = messages[messages.length - 1];
+          if (last.role === "user" && Array.isArray(last.content)) last.content.push(ask);
+          else messages.push({ role: "user", content: [ask] });
+          continue;
+        }
         // a real action answered with a bookkeeping line ("The fibre is logged, and it's 02:47."): one redo
         const thin = narration.trim().split(/\s+/).filter(Boolean).length < 25;
         if (thin && this.post && !thinNudged && !lastStep && !creating && !command && !opts.system && !ooc && !askOnly) {
@@ -598,14 +567,38 @@ export class DungeonMaster {
 
       messages.push({ role: "assistant", content: message.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
+      let decideOnly = true;
+      let decided = false; // this step rejected or accepted a decision (not a repeat after acceptance)
       for (const tu of toolUses) {
+        if (tu.name === "decide" && beatsOn) {
+          if (acceptedBeat) {
+            results.push({ type: "tool_result", tool_use_id: tu.id, content: "Already decided this turn. Write the narration now." });
+            continue;
+          }
+          const beat = beatFromInput(tu.input);
+          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes) });
+          if (errs.length && beatRejects < 2) {
+            // the decisions don't fit the record: fixed before a word of prose exists
+            beatRejects++;
+            decided = true;
+            hooks.onBeat?.(errs);
+            results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `Not accepted. Fix these and call decide() again:\n- ${errs.join("\n- ")}` });
+            continue;
+          }
+          commitBeat(beat, this.state);
+          acceptedBeat = beat;
+          decided = true;
+          results.push({ type: "tool_result", tool_use_id: tu.id, content: "Accepted and recorded. Now write the narration from it: prose only, adding no specifics it didn't decide." });
+          continue;
+        }
+        decideOnly = false;
         const parsed = RunCodeInput.safeParse(tu.input);
         if (tu.name !== "run_code" || !parsed.success) {
           results.push({
             type: "tool_result",
             tool_use_id: tu.id,
             is_error: true,
-            content: `Invalid call. run_code takes {code: string}. Got: ${JSON.stringify(tu.input).slice(0, 300)}`,
+            content: `Invalid call. run_code takes {code: string}${beatsOn ? "; decide takes the turn's decisions" : ""}. Got: ${JSON.stringify(tu.input).slice(0, 300)}`,
           });
           continue;
         }
@@ -615,6 +608,8 @@ export class DungeonMaster {
         results.push({ type: "tool_result", tool_use_id: tu.id, is_error: !res.ok, content: res.output });
       }
       messages.push({ role: "user", content: results });
+      // deciding isn't one of the turn's code calls (rejections are capped above)
+      if (decideOnly && decided) step--;
       // the code may have written or renamed people: gate their names from the next step on
       if (!creating) gate.setPeople(Object.values(syncPeople(this.state, this.world)));
     }
@@ -630,7 +625,7 @@ export class DungeonMaster {
       const tod = this.state.player.realm === "physical" && !this.lastOoc ? timeLint(finalText, startMinute % 1440, (startMinute % 1440) + (endMinute - startMinute)) : [];
       if (tod.length) this.state.sim.correction = [this.state.sim.correction, ...tod].filter(Boolean).join(" ").slice(0, 1200);
       const stray = beatsOn ? unvettedTimes(finalText, acceptedBeat, this.state) : [];
-      if (stray.length) this.state.sim.correction = [this.state.sim.correction, `The narration stated ${stray.join(", ")}, which weren't in your beat or the timeline: decide times in the beat first. If they're wrong, correct them in-fiction.`].filter(Boolean).join(" ").slice(0, 1200);
+      if (stray.length) this.state.sim.correction = [this.state.sim.correction, `The narration stated ${stray.join(", ")}, which weren't in your decide() call or the timeline: decide times first. If they're wrong, correct them in-fiction.`].filter(Boolean).join(" ").slice(0, 1200);
       afterNarration(this.state, finalText, gate.learned, command ? "" : playerInput);
       const named = opts.system ? [] : inventedNames(finalText, this.state, this.world);
       if (named.length) this.state.sim.correction = [this.state.sim.correction, `The narration named ${named.map((n) => `"${n}"`).join(", ")} outside dialogue though nobody had introduced them. Strangers stay descriptions ("a broad man in a linesman's jacket") until they give a name aloud; if this person matters, write their npcs/ document with a descriptor: field.`].filter(Boolean).join(" ").slice(0, 1200);

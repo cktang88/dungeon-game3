@@ -3,19 +3,19 @@
  *
  * The narrator used to decide what was true WHILE writing prose, and every check
  * (ledger, post-check, lint) ran after the player had read it, so mistakes
- * reached the screen and were patched a turn later. Now each narration opens with
- * a short hidden <beat>: the turn's decisions, in structured form. Code checks it
- * against the record BEFORE any prose is shown; a rejected beat is redone unseen,
- * and an accepted beat is committed at once in the narrator's exact words (new
- * specifics to canon, times to the timeline). The prose is then written from it.
+ * reached the screen and were patched a turn later. Now every turn in play first
+ * calls decide(): the turn's decisions, in structured form. Code checks them
+ * against the record BEFORE any prose exists; a rejected decision comes back as a
+ * tool error and is redone unseen, and an accepted one is committed at once in the
+ * narrator's exact words (new specifics to canon, times to the timeline). The
+ * prose is then written from it.
  *
- *   <beat>
+ * parseBeat() reads the same decisions written as text (tests, debugging):
  *   outcome: what happens as a result of the player's action
  *   new: thing = exact detail; thing = exact detail   (or none)
  *   times: 00:19 = the records request came from upstairs; three days ago = ...   (or none)
  *   reveals: Odette: the 03:10 intake <- she was on shift   (or none)
- *   changes: what is new for the player this turn (information, a cost, a consequence, an opening)
- *   </beat>
+ *   changes: what is new for the player this turn
  */
 import { addCanon, type GameState } from "./state.js";
 import { addTimeline, parseWhenX, sameEvent, timelineConflict, whenEntry } from "./timeline.js";
@@ -32,7 +32,7 @@ export interface Beat {
 const none = (v: string) => !v.trim() || /^(none|n\/a|-|nothing|no)\.?$/i.test(v.trim());
 const items = (v: string) => (none(v) ? [] : v.split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean));
 
-/** Read a beat block (the text between <beat> and </beat>). Fields may be missing. */
+/** Read decisions written as text (see the header). Fields may be missing. */
 export function parseBeat(raw: string): Beat {
   const field = (k: string) => new RegExp(`^\\s*${k}\\s*:\\s*(.*)$`, "im").exec(raw)?.[1]?.trim() ?? "";
   const split = (x: string, sep: RegExp) => {
@@ -140,16 +140,59 @@ export function commitBeat(b: Beat, state: GameState): void {
   s.beats = [...(s.beats ?? []), { t: state.turn, changes: b.changes.slice(0, 200), outcome: b.outcome.slice(0, 200) }].slice(-6);
 }
 
-/** What the narrator is told about the beat (per turn, after the action). */
-export const BEAT_FORMAT = `Before the narration, write your decisions for this turn in a hidden block (the player never sees it; code checks it against the record first, then you write the prose from it, adding no other specifics):
-<beat>
-outcome: what happens as a result of what the player did (the rolled result, if you rolled)
-new: each specific you invent now that must stay true, "thing = exact detail" separated by ";" (a code, an object and where it is, a name, an amount, a layout detail), or none
-times: each time, date or "N days ago" the narration will state, "when = what happened or is due", or none
-reveals: each thing someone tells the player, "who: what <- how they know it" (saw it, was told by whom, their job, a record), or none
-changes: what is new for the player after this turn (information, a cost, a consequence, an opening, time moving)
-</beat>
-Then the narration.`;
+/**
+ * The decide() tool. The beat is data, so it travels as a tool call, never in the
+ * prose stream: a structured block written at the head of the narration pulled the
+ * model into "markup mode" (tool calls leaked as text, first-person slips), and a
+ * rejection had to abort a live stream. As a tool call it is checked like any other
+ * tool result, before a word of prose exists.
+ */
+export const DECIDE_TOOL = {
+  name: "decide",
+  description:
+    "Decide this turn before narrating it (required once per turn, after any lookups or rolls, before any prose). Code checks your decisions against the record (timeline, facts on record, who knows what) and either accepts them, committing them at once, or tells you what to fix. Then narrate from the accepted decisions, adding no other specifics. The player never sees this.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      outcome: { type: "string", description: "What happens as a result of what the player did (the rolled result, if you rolled)." },
+      new: {
+        type: "array",
+        description: "Each specific you invent now that must stay true: a code, an object and where it is, a name, an amount, a layout detail. Empty if none.",
+        items: { type: "object", properties: { thing: { type: "string" }, detail: { type: "string", description: "the exact detail" } }, required: ["thing", "detail"] },
+      },
+      times: {
+        type: "array",
+        description: "Each time, date or 'N days ago' the narration will state. Empty if none.",
+        items: { type: "object", properties: { when: { type: "string", description: "e.g. '00:19', 'three days ago', 'Friday 03:10'" }, what: { type: "string", description: "what happened or is due then" } }, required: ["when", "what"] },
+      },
+      reveals: {
+        type: "array",
+        description: "Each thing someone tells the player. Empty if none.",
+        items: { type: "object", properties: { who: { type: "string" }, what: { type: "string" }, source: { type: "string", description: "how they know it: saw it, told by whom, their job, a record" } }, required: ["who", "what", "source"] },
+      },
+      changes: { type: "string", description: "What is new for the player after this turn: information, a cost, a consequence, an opening, time moving." },
+    },
+    required: ["outcome", "changes"],
+  },
+};
+
+/** The turn's instruction (after the action). */
+export const DECIDE_NOTE = "Call decide() before you write any narration (look things up and roll first if you need to). Then narrate from the accepted decision: second person, present tense, prose only, adding no specifics it didn't decide. Never write tool calls or tags as text.";
+
+/** A decide() call's input as a Beat (tolerant of missing or malformed fields). */
+export function beatFromInput(input: unknown): Beat {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Array<Record<string, unknown>> : []);
+  return {
+    raw: JSON.stringify(o).slice(0, 2000),
+    outcome: str(o.outcome),
+    news: arr(o.new).map((x) => ({ thing: str(x.thing), detail: str(x.detail) })).filter((x) => x.thing && !none(x.detail)),
+    times: arr(o.times).map((x) => ({ when: str(x.when), what: str(x.what) })).filter((x) => x.when && x.what),
+    reveals: arr(o.reveals).map((x) => ({ who: str(x.who), what: str(x.what), source: str(x.source) })).filter((x) => x.who && x.what),
+    changes: str(o.changes),
+  };
+}
 
 const HHMM = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g;
 /** Clock times the prose states that the beat didn't decide and the record doesn't hold (only checked when a beat was written). */
