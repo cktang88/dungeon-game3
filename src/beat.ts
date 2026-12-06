@@ -29,6 +29,8 @@ export interface Beat {
   changes: string;
   /** exactly where the player is at the end of the turn */
   at?: string;
+  /** what the player now HAS that they didn't (a fact, an item, access, a real lead), or none */
+  progress?: string;
   /** cycles paid (negative) or received (positive) this turn */
   cycles?: number;
 }
@@ -83,6 +85,8 @@ export interface BeatContext {
   action: boolean;
   /** recent beats' "changes", newest last */
   recentChanges: string[];
+  /** recent action turns' progress, newest last ("" = none) */
+  recentProgress?: string[];
   /** the player's balance when the turn began (code may have moved it since) */
   startCredits?: number;
 }
@@ -135,6 +139,8 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
   }
   if (ctx.action) {
     if (none(b.changes)) errs.push("changes: something must change for the player this turn: new information, a cost, a consequence, time moving, or another way in. A flat no with nothing else is a stall.");
+    // the substance, not the wording: three action turns running with nothing gained is a wall, whoever says no
+    else if (b.progress !== undefined && none(b.progress) && (ctx.recentProgress ?? []).slice(-2).length === 2 && (ctx.recentProgress ?? []).slice(-2).every((p) => none(p))) errs.push("progress: this is the third turn running where the player gains nothing (refusals and redirections to another gatekeeper don't count). This turn something must give: a door opens, someone slips, a cost buys a real answer, the obstacle itself turns out to be a clue, or the opposition acts and reveals itself.");
     else if (ctx.recentChanges.slice(-2).length === 2 && ctx.recentChanges.slice(-2).every((c) => overlap(c, b.changes) >= 0.7)) errs.push(`changes: "${b.changes}" is the same as the last two turns. Move it forward: what it would take, a cost, someone else, a consequence of pushing.`);
   }
   return errs;
@@ -153,7 +159,7 @@ export function commitBeat(b: Beat, state: GameState, startCredits?: number): st
     if (pw && t.what) addTimeline(state, pw.at, t.what, { approx: pw.approx });
   }
   const s = state.sim;
-  s.beats = [...(s.beats ?? []), { t: state.turn, changes: b.changes.slice(0, 200), outcome: b.outcome.slice(0, 200) }].slice(-6);
+  s.beats = [...(s.beats ?? []), { t: state.turn, changes: b.changes.slice(0, 200), outcome: b.outcome.slice(0, 200), ...(b.progress !== undefined ? { progress: b.progress.slice(0, 200) } : {}) }].slice(-6);
   if (b.at) s.spot = { loc: state.player.location, at: b.at.slice(0, 160), t: state.turn };
   if (typeof b.cycles === "number" && b.cycles !== 0 && startCredits !== undefined && state.player.credits === startCredits) state.player.credits = Math.max(0, state.player.credits + Math.round(b.cycles));
   return `Now: ${b.at ? `${b.at}; ` : ""}balance ${state.player.credits} cycles.`;
@@ -190,10 +196,11 @@ export const DECIDE_TOOL = {
         items: { type: "object", properties: { who: { type: "string" }, what: { type: "string" }, source: { type: "string", description: "how they know it: saw it, told by whom, their job, a record" } }, required: ["who", "what", "source"] },
       },
       changes: { type: "string", description: "What is new for the player after this turn: information, a cost, a consequence, an opening, time moving." },
+      progress: { type: "string", description: "What the player now HAS that they didn't before this turn: a new fact, an item, access, a name with a reason to see them. Being refused, redirected to another gatekeeper, or told what paperwork is needed is 'none'." },
       player_at: { type: "string", description: "Exactly where the player is at the END of this turn, in a few words (e.g. 'on Kettle Street, at Marrow's half-lowered shutter'). If they walked somewhere, it's where they arrived." },
       cycles_change: { type: "integer", description: "Cycles the player paid (negative) or received (positive) this turn; 0 if none. Code applies it and tells you the balance." },
     },
-    required: ["outcome", "changes", "player_at", "cycles_change"],
+    required: ["outcome", "changes", "progress", "player_at", "cycles_change"],
   },
 };
 
@@ -213,6 +220,7 @@ export function beatFromInput(input: unknown): Beat {
     reveals: arr(o.reveals).map((x) => ({ who: str(x.who), what: str(x.what), source: str(x.source) })).filter((x) => x.who && x.what),
     changes: str(o.changes),
     at: str(o.player_at) || undefined,
+    progress: typeof o.progress === "string" ? o.progress.trim() : undefined,
     cycles: typeof o.cycles_change === "number" && Number.isFinite(o.cycles_change) && Math.abs(o.cycles_change) <= 1e6 ? Math.round(o.cycles_change) : undefined,
   };
 }

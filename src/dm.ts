@@ -26,7 +26,7 @@ import { EFFORT, MODEL, PROVIDER, makeClient } from "./config.js";
 import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumors, syncPeople } from "./people.js";
 import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
-import { timelineBlock } from "./timeline.js";
+import { dueBetween, timelineBlock, whenEntry } from "./timeline.js";
 import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, proseDefect, unvettedTimes, type Beat } from "./beat.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
@@ -434,6 +434,7 @@ export class DungeonMaster {
     const beatAction = !command && !ooc && !askOnly;
     let beatRejects = 0;
     const startCredits = this.state.player.credits;
+    const surfaced = new Set<string>(); // due events already handed to the narrator this turn
     let leakNudged = false;
     let acceptedBeat: Beat | null = null;
     let thinNudged = false;
@@ -578,7 +579,7 @@ export class DungeonMaster {
             continue;
           }
           const beat = beatFromInput(tu.input);
-          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), startCredits });
+          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), recentProgress: (this.state.sim.beats ?? []).filter((b) => b.progress !== undefined).map((b) => b.progress!), startCredits });
           if (errs.length && beatRejects < 2) {
             // the decisions don't fit the record: fixed before a word of prose exists
             beatRejects++;
@@ -587,7 +588,14 @@ export class DungeonMaster {
             results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `Not accepted. Fix these and call decide() again:\n- ${errs.join("\n- ")}` });
             continue;
           }
-          const now = commitBeat(beat, this.state, startCredits);
+          let now = commitBeat(beat, this.state, startCredits);
+          // the clock is code's: say where it stands, how far it moved, and what came due on the way
+          const nowAt = this.state.clock.day * 1440 + this.state.clock.minute;
+          const passed = nowAt - startMinute;
+          now += ` Clock: ${clockLong(this.state.clock)}${passed >= 60 ? `, ${Math.floor(passed / 60)} h ${passed % 60} min after the turn began: show that time passing (the wait, the light, who comes and goes), never as if it were still ${clockString({ day: Math.floor(startMinute / 1440), minute: startMinute % 1440 })}` : ""}.`;
+          const due = dueBetween(this.state, startMinute, nowAt).filter((e) => !surfaced.has(e.what));
+          due.forEach((e) => surfaced.add(e.what));
+          if (due.length) now += ` CAME DUE while it passed (the story set these up; show whether each happened and how the player learns it, never let one silently vanish): ${due.map((e) => `${whenEntry(e)}: ${e.what}`).join("; ")}.`;
           acceptedBeat = beat;
           decided = true;
           results.push({ type: "tool_result", tool_use_id: tu.id, content: `Accepted and recorded. ${now} Now write the narration from it: prose only, second person, adding no specifics it didn't decide; any balance or place you mention is exactly this.` });
@@ -645,6 +653,9 @@ export class DungeonMaster {
         const reg = this.state.sim.people ?? {};
         const inScene = new Set(Object.values(reg).filter((x) => x.location === this.state.player.location && onPage(x, finalText)).map((x) => x.id));
         const notes = tickSchedules(this.state, this.world, inScene);
+        // booked events whose time came during this turn but weren't handed to the narrator: next turn they must land
+        const endAt = this.state.clock.day * 1440 + this.state.clock.minute;
+        for (const e of dueBetween(this.state, startMinute, endAt, this.state.turn - 1)) if (!surfaced.has(e.what)) notes.push(`CAME DUE (the story set it up for ${whenEntry(e)}; it's past now): ${e.what}. Show whether it happened and how the player learns it; don't let it silently vanish.`);
         if (notes.length) this.state.sim.worldNotes = [...(this.state.sim.worldNotes ?? []), ...notes].slice(-6);
       } catch {
         /* the world's own life is texture; never break a turn */

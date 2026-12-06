@@ -189,6 +189,16 @@ export function timelineBlock(state: GameState, focus: string, maxChars = 1400):
   return `TIMELINE (what happened when, in order; Day 1 is the night the player woke. Every time, date or "N days ago" anyone states must fit this. UPCOMING things haven't happened yet: nobody has missed them or done them. Never give an hour that isn't listed; "before"/"after" follow this order. Only put a time on something when it matters):\n${lines.join("\n")}`;
 }
 
+/**
+ * Booked events whose time came in (from, to]: things the story said would happen
+ * (a filing at 07:10, a shift change, a delivery). Each needs an owner when its time
+ * comes, or it silently never happens.
+ */
+export function dueBetween(state: GameState, from: number, to: number, bookedBefore = state.turn): TimelineEntry[] {
+  // only promises made on earlier turns: this turn's own bookings are what it narrated
+  return (state.sim.timeline ?? []).filter((e) => !e.hidden && e.at > from && e.at <= to && e.t < bookedBefore);
+}
+
 /** The player's own backstory times, fixed at the start so nobody invents conflicting ones. */
 export function seedTimeline(state: GameState): void {
   if ((state.sim.timeline ?? []).length) return;

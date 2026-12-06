@@ -213,3 +213,36 @@ test("unshowable prose: markup, first-person narration, doubled articles; dialog
   assert.match(proseDefect("The lane runs behind the the laundry.") ?? "", /doubled article/);
   assert.equal(proseDefect('She looks up. "I know who you are," she says. "I saw you come in."'), null);
 });
+
+test("a wait that skips hours is handed to the narrator with what came due on the way", async () => {
+  const g = setup(); // Day 2 01:30
+  addTimeline(g.state, at(2, 7, 10), "the director's compliance query will be filed");
+  g.state.turn = 5;
+  const prose = "You sit with the night carer through the slow hours. The windows grey, the kitchens across the street light up one by one, and at ten past seven a tone sounds upstairs: the query has gone in. She hears it too, and looks at you, and goes back to her slate without a word, her beads quiet in her lap.";
+  const { client, requests } = fakeClient([
+    { decide: { outcome: "you wait", changes: "the morning comes", player_at: "on the ground floor beside the carer", cycles_change: 0 } },
+    prose,
+  ]);
+  // the model's code advanced the clock before deciding
+  const fake = client.messages.stream;
+  let first = true;
+  client.messages.stream = (req: any) => {
+    if (first) {
+      first = false;
+      g.state.clock = { day: 2, minute: 7 * 60 + 15 } as typeof g.state.clock;
+    }
+    return fake(req);
+  };
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "act" }) as any, null, false, null);
+  await dm.turn("I go down and wait with her until seven.", { onText: () => {} });
+  const result = JSON.stringify(requests[1].messages.at(-1));
+  assert.match(result, /5 h 45 min after the turn began: show that time passing/);
+  assert.match(result, /CAME DUE.*compliance query will be filed/);
+});
+
+test("three action turns running with no progress is a wall, however each refusal is worded", () => {
+  const g = setup();
+  const b = beatFromInput({ outcome: "the clerk says a staff signer is needed", changes: "the player is sent to the floor supervisor", progress: "none", player_at: "at the desk", cycles_change: 0 });
+  assert.match(checkBeat(b, g.state, { ...ctx, recentProgress: ["none", "none"] }).join(), /third turn running/);
+  assert.deepEqual(checkBeat(b, g.state, { ...ctx, recentProgress: ["the amendment's timestamp", "none"] }), []);
+});

@@ -220,7 +220,7 @@ export interface Sim {
   /** each tracked person's plan for the next day or so (src/schedule.ts) */
   schedules?: Record<string, import("./schedule.js").Schedule>;
   /** the last few accepted beats (src/beat.ts): what changed for the player, to catch stalls */
-  beats?: Array<{ t: number; changes: string; outcome: string }>;
+  beats?: Array<{ t: number; changes: string; outcome: string; progress?: string }>;
   /** off-screen happenings for the narrator's next turn (shown once) */
   worldNotes?: string[];
   /** exactly where the player is within their location, from the last accepted decision (src/beat.ts) */
@@ -646,7 +646,7 @@ export function repairState(state: GameState, defaults: { location: string }): v
     const steps = o.steps.filter((x): x is { at: number; what: string; where?: unknown; done?: unknown; warned?: unknown } => isObj(x) && Number.isFinite((x as { at?: unknown }).at) && typeof (x as { what?: unknown }).what === "string").map((x) => ({ at: Number(x.at), what: String(x.what).slice(0, 200), ...(typeof x.where === "string" ? { where: x.where } : {}), ...(x.done === true ? { done: true } : {}), ...(x.warned === true ? { warned: true } : {}) })).slice(0, 8);
     return [k, { goal: String(o.goal ?? "").slice(0, 120), steps, planned: Math.round(fin(o.planned, 0)), mem: Math.round(fin(o.mem, 0)) }];
   })) : {};
-  s.beats = (Array.isArray(s.beats) ? s.beats : []).filter((b) => isObj(b) && typeof b.changes === "string").map((b) => ({ t: Math.round(fin(b.t, 0)), changes: String(b.changes).slice(0, 200), outcome: String(b.outcome ?? "").slice(0, 200) })).slice(-6);
+  s.beats = (Array.isArray(s.beats) ? s.beats : []).filter((b) => isObj(b) && typeof b.changes === "string").map((b) => ({ t: Math.round(fin(b.t, 0)), changes: String(b.changes).slice(0, 200), outcome: String(b.outcome ?? "").slice(0, 200), ...(typeof b.progress === "string" ? { progress: b.progress.slice(0, 200) } : {}) })).slice(-6);
   if (!isObj(s.spot) || typeof s.spot.at !== "string" || typeof s.spot.loc !== "string") delete s.spot;
   s.worldNotes = (Array.isArray(s.worldNotes) ? s.worldNotes : []).filter((x): x is string => typeof x === "string").slice(-6);
   s.visits = isObj(s.visits) ? Object.fromEntries(Object.entries(s.visits).filter(([k, v]) => typeof k === "string" && Number.isFinite(v)).slice(-200)) as Record<string, number> : {};
