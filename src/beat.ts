@@ -94,8 +94,12 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
   const canon = state.sim.canon ?? [];
   for (const n of b.news) {
     if (!n.thing || !n.detail) continue;
-    const fact = canon.find((c) => overlap(c.fact, n.thing) >= 0.8 && words(n.thing).size >= 1);
-    if (fact && overlap(fact.fact, `${n.thing} ${n.detail}`) < 0.5 && overlap(fact.fact, n.detail) === 0) errs.push(`new: "${n.thing} = ${n.detail}" — the record already says: "${fact.fact}". Keep what's established, or show it change on-screen.`);
+    // only against a specific committed under the same name ("thing: detail"), never a fact that merely shares words
+    const fact = canon.find((c) => {
+      const head = /^([^:]{2,80}):\s/.exec(c.fact)?.[1];
+      return !!head && overlap(head, n.thing) >= 0.8 && overlap(n.thing, head) >= 0.8;
+    });
+    if (fact && overlap(fact.fact.replace(/^[^:]*:\s*/, ""), n.detail) === 0) errs.push(`new: "${n.thing} = ${n.detail}" — the record already says: "${fact.fact}". Keep what's established, or show it change on-screen.`);
   }
   for (const r of b.reveals) {
     // only a "who: what" reveal can be held to a source; a stray gesture or note isn't one

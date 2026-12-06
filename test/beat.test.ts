@@ -140,3 +140,9 @@ test("a reveals line that isn't a 'who: what' reveal is not held to a source", (
   const g = setup();
   assert.deepEqual(checkBeat(parseBeat("outcome: x\nreveals: she turns the screen away after a glance at a line she doesn't read aloud\nchanges: y"), g.state, ctx), []);
 });
+
+test("a new specific is only checked against one committed under the same name", () => {
+  const g = setup();
+  addCanon(g.state, "familiar's contact record: pod housing office and Wickham Stack dispatch depot only");
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\nnew: Wickham Stack pod run = about twenty minutes to Carrow Yard\nchanges: y"), g.state, ctx), []);
+});
