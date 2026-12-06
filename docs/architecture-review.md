@@ -211,3 +211,27 @@ The place and money slips were gone, and there was no leaked markup or doubled a
    - Kray, Odette, Tomas and the clerk each said "needs a signer".
    - The stall check compared the wording of `changes`, and each refusal was worded differently.
    - **Fix:** `decide()` now states `progress`, meaning what the player gained. Refusals and redirections count as none. A third action turn running with nothing gained is rejected.
+
+### Round 7: with the clock, due events and progress committed
+
+| | Pre-beat build | decide() + state + clock + progress |
+|---|---|---|
+| Judge 1 overall | 5 | **6** |
+| Judge 2 overall | 5 | **6** |
+| Continuity | 5, **6** | 5, 5 |
+| Momentum | 4, 4 | **6, 7** |
+| Pull | 4, 4 | **6, 7** |
+| World | 5, 6 | **7, 7** |
+
+Continuity is now roughly level with the old build. In rounds 5 and 6 it trailed by 2–3 points. The new build keeps its clear lead on momentum, pull and world.
+- **Clock:** both judges found it clean once the morning began, with no unshown jumps.
+- **Money:** adds up whenever it is stated. One tram fare was "logged" without an amount.
+- **Prose:** no leaks, and no wrong person or tense.
+
+#### What's left, and the next lever
+1. **The drip-fed wall.** The progress check now forces something every third turn. The model meets it with one convenient breadcrumb a turn: a clerk mis-speaks, a slip sits on a belt. Real reveals should be bought with trade, trickery or risk.
+2. **Dropped hooks.** "Your record was amended", Kray's insiders and Odette's promise are set up and never come back. Due *times* now have an owner; open *threads* don't. The next lever is a thread ledger that code owns:
+   - `decide()` opens a thread ("the amended record: who amended it") and closes it when answered.
+   - The ledger shows the open threads, oldest first.
+   - A thread untouched for N turns is pushed back into play.
+3. **Small logic slips inside a scene.** Examples: a badge the player doesn't have, a supervisor "called" while already present. These are per-scene object and person positions that no record holds yet.
