@@ -63,6 +63,15 @@ const overlap = (a: string, b: string) => {
   for (const w of A) if (B.has(w)) n++;
   return n / Math.min(A.size, B.size);
 };
+/** Shared words over all words: "NIGHT-3" is not "the night carer's vitals round". */
+const jaccard = (a: string, b: string) => {
+  const A = words(a);
+  const B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / (A.size + B.size - n);
+};
 const PAST = /\b(was|were|came|went|left|arrived|logged|filed|sent|signed|opened|closed|happened|missed|did|had|took|brought|ran|made|called|met|saw|stamped|sealed|booked)\b/i;
 
 export interface BeatContext {
@@ -98,7 +107,7 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     // only against a specific committed under the same name ("thing: detail"), never a fact that merely shares words
     const fact = canon.find((c) => {
       const head = /^([^:]{2,80}):\s/.exec(c.fact)?.[1];
-      return !!head && overlap(head, n.thing) >= 0.8 && overlap(n.thing, head) >= 0.8;
+      return !!head && jaccard(head, n.thing) >= 0.6;
     });
     if (fact && overlap(fact.fact.replace(/^[^:]*:\s*/, ""), n.detail) === 0) errs.push(`new: "${n.thing} = ${n.detail}" — the record already says: "${fact.fact}". Keep what's established, or show it change on-screen.`);
   }

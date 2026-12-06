@@ -162,3 +162,9 @@ test("one shared word doesn't make two events the same", () => {
   addTimeline(g.state, at(2, 0, 41), "ticket query filed from Recovery Room 4");
   assert.deepEqual(checkBeat(parseBeat("outcome: x\ntimes: 01:15 = this query\nchanges: y"), g.state, ctx), []);
 });
+
+test("a one-word name doesn't match a longer specific that shares the word", () => {
+  const g = setup();
+  addCanon(g.state, "the night carer's vitals round: she comes to Recovery Room 4 at 00:35 with a tablet");
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\nnew: NIGHT-3 = shared night-rota dispatch code\nchanges: y"), g.state, ctx), []);
+});
