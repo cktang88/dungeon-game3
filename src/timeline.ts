@@ -67,6 +67,15 @@ function parseWhenRaw(text: string, nowAt: number): number | null {
   const today = Math.floor(nowAt / 1440);
   const d = /\bday\s*(-?\d+)\b/.exec(t);
   if (d) return Number(d[1]) * 1440 + (tod ?? 12 * 60);
+  // "Friday 02:55", "last Friday", "next Monday": the nearest such day (past unless it says next/coming/this)
+  const wd = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.exec(t);
+  if (wd) {
+    const ahead = /\b(next|coming|this)\s+\w*day\b|\b(on|by|until)\s+\w*day\b/.test(t) && !/\blast\b/.test(t);
+    for (let k = 0; k < 7; k++) {
+      const day = ahead ? today + k : today - k;
+      if (weekday(day).toLowerCase() === wd[1]) return day * 1440 + (tod ?? 12 * 60);
+    }
+  }
   const ago = new RegExp(`\\b(\\d+|${DAY_WORDS})\\s+(minutes?|mins?|hours?|days?|nights?|weeks?)\\s+(ago|back|earlier|before)\\b`).exec(t);
   if (ago) {
     const n = num(ago[1]);

@@ -151,3 +151,8 @@ test("this turn's own events may run ahead of the starting clock; people know th
   const g = setup();
   assert.deepEqual(checkBeat(parseBeat("outcome: x\ntimes: 01:36 = the ticket query was filed\nreveals: Odette: she doesn't handle facilities <- none\nchanges: y"), g.state, ctx), []);
 });
+
+test("reading something off a record in front of them is its own source", () => {
+  const g = setup();
+  assert.deepEqual(checkBeat(parseBeat("outcome: x\nreveals: night clerk: the Friday 03:04 override has no badge and no name on the slate\nchanges: y"), g.state, ctx), []);
+});

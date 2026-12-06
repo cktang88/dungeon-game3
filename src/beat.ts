@@ -107,7 +107,9 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     if (!r.who || !r.what || r.who.split(/\s+/).length > 5 || /^(the )?(player|you)$/i.test(r.who)) continue;
     // about themselves ("she has no access to the roster", "I work nights") they know first-hand
     if (/^(she|he|they|i|her|his|their|my|i'm|she's|he's|they're)\b/i.test(r.what) || /^(their own|themselves|first-hand|her own|his own)/i.test(r.source)) continue;
-    if (none(r.source)) errs.push(`reveals: ${r.who} reveals "${r.what}" but how do they know it? Give the source (saw it, was told by whom, their job, a record), or they don't know it.`);
+    // reading it off something in front of them is its own source
+    const onRecord = /\b(slate|log|logs|record|records|screen|board|file|roster|queue|tag|sign|notice|registry|ledger|readout|display|form|sheet|receipt|manifest)\b/i.test(r.what);
+    if (none(r.source) && !onRecord) errs.push(`reveals: ${r.who} reveals "${r.what}" but how do they know it? Give the source (saw it, was told by whom, their job, a record), or they don't know it.`);
     else if (!/familiar/i.test(r.who) && /\b(the player's|your|their) (familiar|earpiece|lens(es)?)\b|\boverheard (the|your) familiar\b/i.test(r.source)) errs.push(`reveals: ${r.who} can't know "${r.what}" from the player's familiar: it speaks privately in the player's ear.`);
   }
   if (ctx.action) {

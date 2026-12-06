@@ -180,3 +180,11 @@ test("a real action answered with one bookkeeping line is redone once, fully nar
   assert.match(JSON.stringify(requests[1].messages.at(-1)), /too thin/);
   assert.match(out, /follow them with the torch held low/);
 });
+
+test("weekday names resolve to the nearest such day", () => {
+  const now = 2 * 1440 + 90; // Day 2 (Tuesday) 01:30
+  assert.equal(parseWhen("Friday 02:55", now), -2 * 1440 + 2 * 60 + 55);
+  assert.equal(parseWhen("last Monday", now), 1 * 1440 + 12 * 60);
+  assert.equal(parseWhen("next Thursday 09:00", now), 4 * 1440 + 9 * 60);
+  assert.equal(parseWhenX("Friday 02:55", now)!.approx, false);
+});
