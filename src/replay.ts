@@ -31,6 +31,12 @@ const OPS: Record<string, (s: GameState, a: unknown[]) => void> = {
   "hook.open": (s, a) => void openHook(s, String(a[0] ?? "")),
   "hook.touch": (s, a) => void touchHook(s, String(a[0] ?? "")),
   "hook.close": (s, a) => void closeHook(s, String(a[0] ?? ""), String(a[1] ?? "")),
+  // a pre-log save's story state, exactly as it was (migration): never re-derived, so nothing in it collapses
+  snapshot: (s, a) => {
+    const v = JSON.parse(JSON.stringify(a[0] ?? {})) as Partial<GameState["sim"]>;
+    for (const k of ["canon", "chronicle", "timeline", "beats", "hooks"] as const) if (Array.isArray(v[k])) (s.sim as unknown as Record<string, unknown>)[k] = v[k];
+    if (v.spot) s.sim.spot = v.spot;
+  },
   // a person's memory lives in their document (which the narrator's code also edits): logged for the record, never replayed into it
   memory: () => {},
 };
@@ -70,7 +76,8 @@ function apply(s: GameState, ops: Op[]): number {
 export function rebuild(s: GameState, world: World): { turns: number; ops: number; skipped: number } {
   const turn = s.turn;
   const pending = s.sim.ops ?? [];
-  const rows = storyTurns(world);
+  // only turns this state has reached: a row logged just before a crash (state not yet saved) is replayed when the turn is
+  const rows = storyTurns(world, -Infinity, turn - 1);
   resetDerived(s);
   let n = 0;
   let skipped = 0;
@@ -92,27 +99,30 @@ export function rebuild(s: GameState, world: World): { turns: number; ops: numbe
 export function migrateToLog(s: GameState, world: World): boolean {
   if (storyCount(world) > 0) return false;
   const sim = s.sim;
-  const ops: Op[] = [
-    ...(sim.chronicle ?? []).map((c) => ({ op: "chron", t: c.t, a: [c.text] })),
-    ...(sim.canon ?? []).map((c) => ({ op: "canon", t: c.t, a: [c.fact] })),
-    ...(sim.timeline ?? []).map((e) => ({ op: "time", t: e.t, a: [e.at, e.what, { ...(e.hidden ? { hidden: true } : {}), ...(e.approx ? { approx: true } : {}) }] })),
-    ...(sim.beats ?? []).map((b) => ({ op: "beat", t: b.t, a: [{ changes: b.changes, outcome: b.outcome, ...(b.progress !== undefined ? { progress: b.progress } : {}) }] })),
-    ...(sim.spot ? [{ op: "spot", t: sim.spot.t, a: [sim.spot.loc, sim.spot.at] }] : []),
-  ];
+  const has = ["canon", "chronicle", "timeline", "beats", "hooks"].some((k) => ((sim as unknown as Record<string, unknown>)[k] as unknown[] | undefined)?.length) || !!sim.spot;
   const history = s.history ?? [];
-  if (!ops.length && !history.length && !(sim.ops ?? []).length) return false;
-  const turn = s.turn;
   const pending = sim.ops ?? [];
-  const nowAt = s.clock.day * 1440 + s.clock.minute;
-  // the base row: everything the save already knew, then any ops it was holding
-  sim.ops = [...ops, ...pending];
-  logTurn(world, s, { turn: -1, start: nowAt, player: "", dm: "" });
-  for (const h of history) {
-    sim.ops = [];
-    logTurn(world, s, { turn: h.t, start: nowAt, player: h.player, dm: h.dm });
+  if (!has && !history.length && !pending.length) return false;
+  // the base row: the save's story state as one snapshot (exact), then the ops it was holding
+  const snapshot: Op = { op: "snapshot", t: -1, a: [{ canon: sim.canon ?? [], chronicle: sim.chronicle ?? [], timeline: sim.timeline ?? [], beats: sim.beats ?? [], hooks: sim.hooks ?? [], ...(sim.spot ? { spot: sim.spot } : {}) }] };
+  // all or nothing: a crash part-way leaves no rows, so the migration runs again next time
+  world.db.exec("savepoint migrate");
+  try {
+    sim.ops = [...(has ? [snapshot] : []), ...pending];
+    logTurn(world, s, { turn: -1, start: -1, end: -1, loc: "", player: "", dm: "" });
+    for (const h of history) {
+      sim.ops = [];
+      // the old history numbered a turn after it ended; the log numbers it by the turn its changes ran on
+      logTurn(world, s, { turn: h.t - 1, start: -1, end: -1, loc: "", player: h.player, dm: h.dm });
+    }
+    world.db.exec("release migrate");
+  } catch (e) {
+    world.db.exec("rollback to migrate");
+    world.db.exec("release migrate");
+    sim.ops = pending;
+    throw e;
   }
   sim.ops = [];
-  s.turn = turn;
   delete s.history;
   return true;
 }
@@ -121,14 +131,15 @@ export function migrateToLog(s: GameState, world: World): boolean {
 export function writeViews(s: GameState, world: World): void {
   const head = (title: string) => `---\ntype: story-view\nname: ${title}\n---\n# ${title}\n(Generated from the story log every turn: don't edit; it will be overwritten.)\n\n`;
   const now = s.clock.day * 1440 + s.clock.minute;
-  const tl = (s.sim.timeline ?? []).map((e) => `- ${whenEntry(e)}${e.at > now ? " (upcoming)" : ""}: ${e.what}${e.hidden ? " (hidden from the player)" : ""} [T${e.t}]`);
+  // nothing here depends on the clock, so the document only changes when the record does
+  const tl = (s.sim.timeline ?? []).map((e) => `- ${whenEntry(e)}: ${e.what}${e.hidden ? " (hidden from the player)" : ""} [T${e.t}]`);
   const facts = (s.sim.canon ?? []).map((c) => `- ${c.fact} [T${c.t}]`);
   const open = openHooks(s).map((h) => `- ${h.id}: ${h.q} (opened T${h.opened}, last moved T${h.last})`);
   const closed = (s.sim.hooks ?? []).filter((h) => h.closed).map((h) => `- ${h.id}: ${h.q} → ${h.closed!.answer} [T${h.closed!.t}]`);
   const put = (path: string, body: string) => {
     if (world.read(path) !== body) world.write(path, body);
   };
-  put("story/timeline.md", `${head("Timeline")}Now: ${whenLong(now)}\n\n${tl.join("\n") || "(nothing yet)"}\n`);
+  put("story/timeline.md", `${head("Timeline")}${tl.join("\n") || "(nothing yet)"}\n`);
   put("story/facts.md", `${head("Facts on record")}${facts.join("\n") || "(nothing yet)"}\n`);
   put("story/hooks.md", `${head("Hooks")}## Open\n${open.join("\n") || "(none)"}\n\n## Answered\n${closed.join("\n") || "(none)"}\n`);
 }

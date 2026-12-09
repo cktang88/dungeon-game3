@@ -34,7 +34,7 @@ function playSome(g: ReturnType<typeof setup>) {
   const turn = (player: string, dm: string, f: () => void) => {
     f();
     g.state.turn += 1;
-    logTurn(g.world, g.state, { turn: g.state.turn, start: 0, player, dm });
+    logTurn(g.world, g.state, { turn: g.state.turn - 1, start: 0, player, dm }); // as the DM logs: the turn the changes ran on
   };
   turn("I ask about the queue.", "The carer turns the slate: a request at 00:19, cancelled.", () => {
     addCanon(g.state, "request reference: RQ-4471");
@@ -121,7 +121,8 @@ test("an unknown op in the log is skipped, never fatal", () => {
   const g = setup();
   record(g.state, "from.the.future", [1, 2]);
   addCanon(g.state, "a real fact stays");
-  logTurn(g.world, g.state, { turn: 1, start: 0, player: "x", dm: "y" });
+  logTurn(g.world, g.state, { turn: 0, start: 0, player: "x", dm: "y" });
+  g.state.turn = 1;
   const r = rebuild(g.state, g.world);
   assert.equal(r.skipped, 1);
   assert.ok(g.state.sim.canon!.some((c) => c.fact === "a real fact stays"));
@@ -158,7 +159,8 @@ test("reopening a save keeps the log; a new game's seeds reach the log with its 
   const g = setup();
   assert.ok(g.state.sim.ops!.some((o) => o.op === "time"), "the backstory times are recorded");
   assert.ok(g.state.sim.ops!.some((o) => o.op === "hook.open"), "the premise hook is recorded");
-  logTurn(g.world, g.state, { turn: 1, start: 0, player: "(the game begins)", dm: "You wake." });
+  logTurn(g.world, g.state, { turn: 0, start: 0, player: "(the game begins)", dm: "You wake." });
+  g.state.turn = 1;
   g.save();
   g.world.close();
   const g2 = openGame(g.dir); // reopen, not fresh
@@ -300,4 +302,167 @@ test("live turns: each is logged with its decision and ops, and the next turn re
   const before = derived(g.state);
   rebuild(g.state, g.world);
   assert.deepEqual(derived(g.state), before, "two real turns rebuild exactly");
+});
+
+// ---- review findings ----
+
+test("a long decision (well past 2000 characters) completes the turn and is logged whole", async () => {
+  const g = setup();
+  const prose = "The night carer reads every line of the queue to you, slowly, one finger on the slate, and the list goes on longer than either of you expected, request after request, all of them cancelled before morning by the same unnamed sender upstairs.";
+  const news = Array.from({ length: 30 }, (_, i) => ({ thing: `queue line ${i + 1}`, detail: `a cancelled request for a records pull, number ${1000 + i}, struck through in grey` }));
+  const decide = { outcome: "she reads out the whole queue", changes: "the player sees thirty cancelled requests", progress: "the queue", player_at: "at the night desk", cycles_change: 0, new: news };
+  assert.ok(JSON.stringify(decide).length > 2000);
+  const { client } = fakeClient([{ decide }, prose]);
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "talk" }) as any, null, false, null);
+  const out = await dm.turn("I ask her to read me the whole queue.", { onText: () => {} });
+  assert.equal(out, prose);
+  assert.equal((storyTurns(g.world).at(-1)!.decision as { new: unknown[] }).new.length, 30);
+});
+
+test("the DM's code can read the story record through sim but never change it unrecorded", async () => {
+  const g = setup();
+  addCanon(g.state, "the ladle: hangs on the hook");
+  const before = derived(g.state);
+  const read = await runCode("return sim.canon.length + ' ' + sim.timeline.length", g.world, g.state);
+  assert.equal(read.ok, true);
+  for (const code of ["sim.canon.push({ t: 0, fact: 'forged' })", "sim.canon = []", "sim.hooks[0].closed = { t: 0, answer: 'x' }", "delete sim.timeline", "sim.ops = []", "sim.spot = { loc: 'x', at: 'y', t: 0 }"]) {
+    const r = await runCode(code, g.world, g.state);
+    assert.equal(r.ok, false, code);
+  }
+  assert.deepEqual(derived(g.state), before, "nothing changed");
+  const other = await runCode("sim.mysteryPull = 2; return sim.mysteryPull", g.world, g.state);
+  assert.equal(other.ok, true, "the rest of sim stays writable");
+});
+
+test("an overdue hook sends a decision back once a turn, without using up the retries for real errors", async () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  g.state.turn = 1;
+  openHook(g.state, "who amended the intake record");
+  g.state.turn = 1 + DEAD_TURNS;
+  addTimeline(g.state, at(2, 0, 19), "a records request for the Room 4 intake log came from upstairs");
+  const prose = "She turns the slate toward you without a word. The struck-through line is still there, a request sent from upstairs and withdrawn before anyone could act on it, and below it the blank space where the sender's name should be.";
+  const bad = { outcome: "x", changes: "the player sees the request", progress: "the request", player_at: "at the desk", cycles_change: 0, times: [{ when: "00:40", what: "a records request for the Room 4 intake log came from upstairs" }] };
+  const good = { ...bad, times: [{ when: "00:19", what: "a records request for the Room 4 intake log came from upstairs" }] };
+  // real error + overdue hook, real error again (the hook isn't repeated), then right and accepted
+  const { client, requests } = fakeClient([{ decide: bad }, { decide: bad }, { decide: good }, prose]);
+  const rejected: string[][] = [];
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "act" }) as any, null, false, null);
+  await dm.turn("I look at the queue.", { onText: () => {}, onBeat: (e) => rejected.push(e) });
+  assert.equal(rejected.length, 2, "two for the time; the hook rode along with the first");
+  assert.ok(rejected[0].some((e) => /00:19/.test(e)) && rejected[0].some((e) => /^hooks:/.test(e)));
+  assert.ok(rejected[1].some((e) => /00:19/.test(e)) && !rejected[1].some((e) => /^hooks:/.test(e)), "the hook isn't raised twice");
+  assert.equal(requests.at(-1).tool_choice.type, "auto", "then accepted");
+});
+
+test("re-raising an overdue hook in other words brings it back", () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  g.state.turn = 1;
+  openHook(g.state, "who amended the intake record");
+  g.state.turn = 1 + DEAD_TURNS;
+  assert.deepEqual(checkHooks({ opened: ["who amended the intake record, and when"], touched: [], closed: [] }, g.state, true), []);
+});
+
+test("a short or loose reference doesn't match the wrong hook", () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  openHook(g.state, "who holds the courier's debt to Marrow");
+  assert.equal(findHook(g.state, "the debt"), null, "one shared word isn't the same hook");
+  assert.equal(openHook(g.state, "the debt collector at the gate"), "H2", "a new question isn't folded into an old one");
+  assert.equal(touchHook(g.state, "debt"), false);
+  assert.equal(findHook(g.state, "the courier's debt to Marrow")?.id, "H1");
+});
+
+test("pruning a long hook list drops only old closed hooks, never an open one", () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  g.state.turn = 0;
+  openHook(g.state, "what happened in the removed hours");
+  const topics = Array.from({ length: 70 }, (_, i) => `ledger entry number ${i} for warehouse ${String.fromCharCode(97 + (i % 26))}${i}`);
+  for (const [i, q] of topics.entries()) {
+    g.state.turn = 100 + i;
+    const id = openHook(g.state, q)!;
+    closeHook(g.state, id, "answered");
+  }
+  assert.ok(findHook(g.state, "H1"), "the premise hook survives");
+  assert.ok(g.state.sim.hooks!.length <= 61);
+});
+
+test("closing a hook records one op; replay doesn't apply its fact twice", () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  openHook(g.state, "who amended the intake record");
+  g.state.sim.ops = [];
+  closeHook(g.state, "H1", "Dr. Kray");
+  assert.deepEqual(g.state.sim.ops!.map((o) => o.op), ["hook.close"]);
+});
+
+test("migration is exact (near-duplicates are kept as they were) and all-or-nothing", () => {
+  const g = setup();
+  g.world.db.exec("delete from story; delete from story_fts;");
+  g.state.sim.ops = [];
+  // near-duplicates a repaired old save can hold, which addCanon would collapse
+  g.state.sim.canon = [{ t: 1, fact: "the gate code is 4417 on the north door" }, { t: 2, fact: "the gate code is 4417 on the north side door" }];
+  g.state.history = [{ t: 1, player: "x", dm: "y" }, { t: 2, player: {} as unknown as string, dm: "z" }]; // the second can't be stored
+  assert.throws(() => migrateToLog(g.state, g.world));
+  assert.equal(storyCount(g.world), 0, "nothing half-migrated");
+  assert.ok(g.state.history, "the conversation is still in the save");
+  g.state.history = [{ t: 1, player: "x", dm: "y" }];
+  const before = derived(g.state);
+  assert.equal(migrateToLog(g.state, g.world), true);
+  g.state.turn = 5;
+  rebuild(g.state, g.world);
+  assert.deepEqual(derived(g.state), before);
+  assert.equal(storyTurns(g.world, 0, 0)[0].dm, "y", "old history numbered after the turn: logged under the turn it was");
+});
+
+test("rebuild skips a row logged for a turn the saved state never reached (crash before save)", () => {
+  const g = setup();
+  g.state.sim.ops = [];
+  g.state.turn = 3;
+  addCanon(g.state, "logged but never saved");
+  logTurn(g.world, g.state, { turn: 3, start: 0, player: "x", dm: "y" });
+  rebuild(g.state, g.world);
+  assert.ok(!g.state.sim.canon!.some((c) => c.fact === "logged but never saved"));
+});
+
+test("a turn's row carries the turn number its changes ran under", async () => {
+  const g = setup();
+  const prose = "She turns the slate toward you. One line is struck through near the top: a request for your intake log, sent from upstairs at 00:19 and cancelled minutes later by the sender, whose name she doesn't read aloud.";
+  const decide = { outcome: "she shows the queue", changes: "c", progress: "the request", player_at: "at the desk", cycles_change: 0 };
+  const { client } = fakeClient([{ decide }, prose]);
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "talk" }) as any, null, false, null);
+  const t = g.state.turn;
+  await dm.turn("I ask.", { onText: () => {} });
+  const row = storyTurns(g.world).at(-1)!;
+  assert.equal(row.turn, t);
+  assert.ok(row.ops.filter((o) => o.op === "beat").every((o) => o.t === row.turn));
+});
+
+test("recall() searches every turn played, for the narrator's code", async () => {
+  const g = setup();
+  logTurn(g.world, g.state, { turn: 0, start: 0, player: "I take the ladle.", dm: "The ladle hangs on the hook by the stockpot." });
+  logTurn(g.world, g.state, { turn: 1, start: 0, player: "I leave.", dm: "The street is wet." });
+  const r = await runCode("return recall('ladle stockpot')", g.world, g.state);
+  assert.equal(r.ok, true);
+  assert.match(r.output, /T0: .*\[ladle\]/);
+  assert.deepEqual(searchStory(g.world, "!!"), [], "no searchable words: no results, no error");
+  assert.deepEqual(searchStory(g.world, 'ladle" OR 1=1 --'), searchStory(g.world, "ladle 1=1"), "query syntax can't be injected");
+});
+
+test("an overdue hook alone sends a decision back once, then it's accepted", async () => {
+  const g = setup();
+  g.state.sim.hooks = [];
+  g.state.turn = 1;
+  openHook(g.state, "who amended the intake record");
+  g.state.turn = 1 + DEAD_TURNS;
+  const prose = "You set the cup down on the counter. The carer glances at it, then at the door, and goes back to her slate; somewhere above, the lift settles with a long tired sigh and doesn't move again.";
+  const d = { outcome: "x", changes: "the player rests", progress: "rest", player_at: "at the counter", cycles_change: 0 };
+  const { client } = fakeClient([{ decide: d }, { decide: d }, prose]);
+  const rejected: string[][] = [];
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "act" }) as any, null, false, null);
+  assert.equal(await dm.turn("I set the cup down.", { onText: () => {}, onBeat: (e) => rejected.push(e) }), prose);
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0][0], /^hooks: H1/);
 });

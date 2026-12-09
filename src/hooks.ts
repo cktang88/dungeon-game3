@@ -12,7 +12,7 @@
  * the list is rebuilt from the story log like everything else.
  */
 import { addCanon, type GameState } from "./state.js";
-import { record } from "./story.js";
+import { record, replayingDo } from "./story.js";
 
 export interface Hook {
   /** short id shown to the narrator: "H3" */
@@ -35,14 +35,19 @@ export const MAX_OPEN_FOR_TEST = MAX_OPEN;
 
 const STOP = new Set(["that", "this", "with", "from", "into", "they", "their", "them", "were", "have", "been", "when", "then", "than", "what", "player", "your", "about", "after", "before", "says", "said", "there", "still", "just", "will", "would", "whether", "where", "which", "does", "who", "why", "how"]);
 const words = (t: string) => new Set((t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 4 && !STOP.has(w)));
-const overlap = (a: string, b: string) => {
+/**
+ * How alike two tellings of a hook are: shared words over the LARGER set, and at
+ * least two shared. "the debt" alone is not "who holds the courier's debt to Marrow".
+ */
+export const hookSimilarity = (a: string, b: string) => {
   const A = words(a);
   const B = words(b);
   if (!A.size || !B.size) return 0;
   let n = 0;
   for (const w of A) if (B.has(w)) n++;
-  return n / Math.min(A.size, B.size);
+  return n < 2 ? 0 : n / Math.max(A.size, B.size);
 };
+const SAME_AT = 0.5;
 
 export const openHooks = (s: GameState): Hook[] => (s.sim.hooks ?? []).filter((h) => !h.closed);
 
@@ -56,10 +61,10 @@ export function findHook(s: GameState, ref: string): Hook | null {
   let best: Hook | null = null;
   let score = 0;
   for (const h of open) {
-    const o = overlap(h.q, r);
+    const o = hookSimilarity(h.q, r);
     if (o > score) [best, score] = [h, o];
   }
-  return score >= 0.6 ? best : null;
+  return score >= SAME_AT ? best : null;
 }
 
 /** Open a hook (already open under other words: it counts as moved). Returns its id. */
@@ -78,8 +83,12 @@ export function openHook(s: GameState, q: string): string | null {
   // too many open: the quietest are left behind (the record says so; never silently)
   const open = openHooks(s);
   if (open.length > MAX_OPEN) for (const h of [...open].sort((a, b) => a.last - b.last || a.opened - b.opened).slice(0, open.length - MAX_OPEN)) h.closed = { t: s.turn, answer: "(left behind: too many open)" };
-  // closed hooks age out of state (the log keeps them)
-  if (all.length > 60) s.sim.hooks = all.filter((h) => !h.closed || h.closed.t > s.turn - 40).slice(-60);
+  // closed hooks age out of state (the log keeps them); an open hook is never dropped
+  if (all.length > 60) {
+    const closed = all.filter((h) => h.closed).sort((a, b) => a.closed!.t - b.closed!.t);
+    const drop = new Set(closed.slice(0, all.length - 60));
+    s.sim.hooks = all.filter((h) => !drop.has(h));
+  }
   return `H${n}`;
 }
 
@@ -98,7 +107,8 @@ export function closeHook(s: GameState, ref: string, answer: string): boolean {
   const a = String(answer ?? "").replace(/\s+/g, " ").trim();
   if (!h || !a) return false;
   h.closed = { t: s.turn, answer: a.slice(0, 200) };
-  addCanon(s, `${h.q}: ${a}`);
+  // part of this op: replaying hook.close re-makes the fact, so it isn't recorded twice
+  replayingDo(() => addCanon(s, `${h.q}: ${a}`));
   return true;
 }
 
@@ -121,7 +131,8 @@ export function checkHooks(m: HookMoves, s: GameState, action: boolean): string[
   // a hook quiet for DEAD_TURNS comes back: someone raises it, a consequence lands, it's answered or dropped on-screen
   const dead = quietHooks(s, DEAD_TURNS);
   if (action && dead.length) {
-    const moved = new Set([...m.touched, ...m.closed.map((c) => c.hook)].map((r) => findHook(s, r)?.id).filter(Boolean));
+    // re-raising it (hooks_opened in other words) counts as bringing it back, as openHook treats it
+    const moved = new Set([...m.touched, ...m.opened, ...m.closed.map((c) => c.hook)].map((r) => findHook(s, r)?.id).filter(Boolean));
     if (!dead.some((h) => moved.has(h.id))) errs.push(`hooks: ${dead[0].id} "${dead[0].q}" has been quiet for ${s.turn - dead[0].last} turns. Bring it back into this turn (someone raises it, a consequence of it lands, the world moves on it) and list it in hooks_touched, or close it on-screen.`);
   }
   return errs;

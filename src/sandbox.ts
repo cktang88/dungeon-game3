@@ -41,6 +41,38 @@ import { transition, type GameEvent } from "./machine.js";
 import { WEEKDAYS, weekday, COMPASS_AXES, REG_KINDS, addCanon, retireCanon, clockString, compassLabel, hasOwn, normId, regGet, register, repairState, tierOf, type CompassAxis, type RegKind, type Asset, type Clock, type GameState, type Occupation, type Thread } from "./state.js";
 import { achieve, writeCareerDoc } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
+import { searchStory } from "./story.js";
+
+/** The parts of sim that are the story record: derived from the log, changed only through recorded mutators. */
+const STORY_KEYS = new Set(["canon", "chronicle", "timeline", "beats", "spot", "hooks", "ops"]);
+/**
+ * sim as the DM's code sees it: everything readable, the story record read-only
+ * (a frozen copy), so no code can change it without the change being recorded in
+ * the story log. The rest of sim (factions, clocks, threads...) stays writable.
+ */
+function storyGuard<T extends object>(sim: T): T {
+  const refuse = (k: string) => {
+    throw new Error(`sim.${k} is the story record, kept from the story log: change it through the API (canon(), unfact(), the clock, decide()), never directly.`);
+  };
+  return new Proxy(sim, {
+    get(t, k, r) {
+      const v = Reflect.get(t, k, r);
+      return typeof k === "string" && STORY_KEYS.has(k) && v && typeof v === "object" ? deepFreeze(structuredClone(v)) : v;
+    },
+    set(t, k, v, r) {
+      if (typeof k === "string" && STORY_KEYS.has(k)) refuse(k);
+      return Reflect.set(t, k, v, r);
+    },
+    deleteProperty(t, k) {
+      if (typeof k === "string" && STORY_KEYS.has(k)) refuse(k);
+      return Reflect.deleteProperty(t, k);
+    },
+    defineProperty(t, k, d) {
+      if (typeof k === "string" && STORY_KEYS.has(k)) refuse(k);
+      return Reflect.defineProperty(t, k, d);
+    },
+  });
+}
 
 const STORY_VIEW = "story/ documents are generated from the story log every turn: read them, but record changes through decide() and the API (canon(), clock, ...), never by editing the view.";
 
@@ -139,6 +171,8 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     grep: (pattern: string, opts?: { dir?: string; ignoreCase?: boolean; max?: number }) => world.grep(pattern, opts),
     search: (query: string, opts?: { type?: string; dir?: string; limit?: number }) => world.search(query, opts),
     links: (path: string) => world.links(path),
+    /** Search every turn played so far (the player's words and the narration): "T12: ...the [ladle] on the hook..." */
+    recall: (words: string, limit = 6) => searchStory(world, String(words ?? ""), Math.max(1, Math.min(20, Number(limit) || 6))).map((r) => `T${r.turn}: ${r.snippet}`),
     write: (path: string, markdown: string) => {
       const key = world.canon(path);
       if (key.startsWith("story/")) throw new Error(STORY_VIEW);
@@ -503,7 +537,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
 
     // ---- the Director: factions, clocks, threads, events ----------------
     get sim() {
-      return sim;
+      return storyGuard(sim);
     },
     /** Reveal a deeper layer (0-3) of a faction to the player, with what they learned. */
     reveal(faction: string, layer: number, what: string) {

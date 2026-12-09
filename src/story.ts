@@ -66,22 +66,24 @@ function ensure(world: World): void {
 }
 
 const at = (s: GameState) => s.clock.day * 1440 + s.clock.minute;
+const ROWID_OFFSET = 10;
 
 /**
  * Append a turn to the log, with the ops recorded since the last append. A turn
  * number already logged (a retried turn, a migration) is replaced, so the log
  * always reads as the story as played.
  */
-export function logTurn(world: World, state: GameState, t: { turn: number; start: number; player: string; dm: string; decision?: unknown }): void {
+export function logTurn(world: World, state: GameState, t: { turn: number; start: number; end?: number; loc?: string; player: string; dm: string; decision?: unknown }): void {
   ensure(world);
   const ops = state.sim.ops ?? [];
-  const row = [t.turn, t.start, at(state), state.player.location ?? "", t.player, t.dm, t.decision === undefined ? null : JSON.stringify(t.decision), JSON.stringify(ops)];
+  const row = [t.turn, t.start, t.end ?? at(state), t.loc ?? state.player.location ?? "", t.player, t.dm, t.decision === undefined ? null : JSON.stringify(t.decision), JSON.stringify(ops)];
   world.db.exec("savepoint story");
   try {
     world.db.prepare(`insert into story(turn, start, "end", loc, player, dm, decision, ops) values (?, ?, ?, ?, ?, ?, ?, ?)
       on conflict(turn) do update set start = excluded.start, "end" = excluded."end", loc = excluded.loc, player = excluded.player, dm = excluded.dm, decision = excluded.decision, ops = excluded.ops`).run(...(row as [number, number, number, string, string, string, string | null, string]));
-    world.db.prepare("delete from story_fts where turn = ?").run(t.turn);
-    world.db.prepare("insert into story_fts(turn, player, dm) values (?, ?, ?)").run(t.turn, t.player, t.dm);
+    // the index row is keyed by rowid (turn + ROWID_OFFSET, positive): replacing it is a lookup, not a scan
+    world.db.prepare("delete from story_fts where rowid = ?").run(t.turn + ROWID_OFFSET);
+    world.db.prepare("insert into story_fts(rowid, turn, player, dm) values (?, ?, ?, ?)").run(t.turn + ROWID_OFFSET, t.turn, t.player, t.dm);
     world.db.exec("release story");
   } catch (e) {
     world.db.exec("rollback to story");
@@ -134,6 +136,12 @@ export function recentTurns(world: World, maxChars: number): StoryTurn[] {
   return out.reverse();
 }
 
+/** Just the narration of every played turn, oldest first (cheap: no ops, no decisions). */
+export function narrations(world: World): Array<{ t: number; dm: string }> {
+  ensure(world);
+  return (world.db.prepare("select turn, dm from story where turn >= 0 and dm != '' order by turn").all() as Array<{ turn: number; dm: string }>).map((r) => ({ t: Number(r.turn), dm: String(r.dm) }));
+}
+
 /** Full-text search over everything said and narrated: best matches first. */
 export function searchStory(world: World, query: string, limit = 8): Array<{ turn: number; snippet: string }> {
   ensure(world);
@@ -141,7 +149,7 @@ export function searchStory(world: World, query: string, limit = 8): Array<{ tur
   if (!terms.length) return [];
   const q = terms.map((w) => `"${w}"`).join(" OR ");
   try {
-    return (world.db.prepare("select turn, snippet(story_fts, 2, '[', ']', '…', 16) as snippet from story_fts where story_fts match ? order by rank limit ?").all(q, limit) as Array<{ turn: number; snippet: string }>).map((r) => ({ turn: Number(r.turn), snippet: String(r.snippet) }));
+    return (world.db.prepare("select turn, snippet(story_fts, -1, '[', ']', '…', 16) as snippet from story_fts where story_fts match ? order by rank limit ?").all(q, limit) as Array<{ turn: number; snippet: string }>).map((r) => ({ turn: Number(r.turn), snippet: String(r.snippet) }));
   } catch {
     return [];
   }

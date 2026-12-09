@@ -238,7 +238,7 @@ export function beatFromInput(input: unknown): Beat {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Array<Record<string, unknown>> : []);
   return {
-    raw: JSON.stringify(o).slice(0, 2000),
+    raw: JSON.stringify(o), // logged whole: a long decision is still one parseable record
     outcome: str(o.outcome),
     news: arr(o.new).map((x) => ({ thing: str(x.thing), detail: str(x.detail) })).filter((x) => x.thing && !none(x.detail)),
     times: arr(o.times).map((x) => ({ when: str(x.when), what: str(x.what) })).filter((x) => x.when && x.what),

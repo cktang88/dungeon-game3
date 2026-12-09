@@ -28,7 +28,7 @@ import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumor
 import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
 import { dueBetween, timelineBlock, whenEntry } from "./timeline.js";
 import { hooksBlock } from "./hooks.js";
-import { logTurn, recentTurns, storyTurns } from "./story.js";
+import { logTurn, narrations, recentTurns } from "./story.js";
 import { writeViews } from "./replay.js";
 import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, proseDefect, unvettedTimes, type Beat } from "./beat.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
@@ -166,8 +166,9 @@ export class DungeonMaster {
     }
     const locRaw = this.world.read(p.location) ?? "";
     const locBody = publicText(locRaw).replace(/^---[\s\S]*?---\s*/, "").split(/\n## /)[0].trim().slice(0, 700);
-    const first = recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? 1;
-    const older = first > 1 ? memoryBlocks(s, 0, first) : []; // only what has scrolled out of the conversation
+    // chronicle lines are numbered after their turn (turn + 1): those up to `first` are turns before the conversation window
+    const first = recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? 0;
+    const older = first > 0 ? memoryBlocks(s, 0, first + 1) : []; // only what has scrolled out of the conversation
     const sheet = [
       `${p.name || "(unnamed)"} (${p.pronouns}); hp ${p.hp}/${p.maxHp}; cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""}`,
       `carrying: ${p.inventory.map((i) => `${i.qty > 1 ? `${i.qty}x ` : ""}${i.name}`).join(", ") || "nothing"}`,
@@ -196,9 +197,11 @@ export class DungeonMaster {
       .join("\n");
   }
 
-  /** Every narration so far, oldest first, from the story log. */
+  /** Every narration so far, oldest first, from the story log (read once per turn). */
+  private pastCache: { turn: number; past: Past } | null = null;
   private past(): Past {
-    return storyTurns(this.world, 0).map((r) => ({ t: r.turn, dm: r.dm }));
+    if (this.pastCache?.turn !== this.state.turn) this.pastCache = { turn: this.state.turn, past: narrations(this.world) };
+    return this.pastCache.past;
   }
 
   /** Long-context mode: the played conversation as real turns (the stable, cached prefix). */
@@ -260,7 +263,7 @@ export class DungeonMaster {
         return t ? [`<tracked note="what the ledger and your code have recorded about everything in this scene (attrs table). Honour it: who holds, wears, owes, feels what. Change it only by showing the change; record changes with attr().">\n${t}\n</tracked>`] : [];
       })(),
       `<director>\n${[whereLine(s, this.world), timelineBlock(s, this.turnInput), hooksBlock(s), s.sim.worldNotes?.length ? `MEANWHILE: ${s.sim.worldNotes.join(" ")}` : "", s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
-      ...(LONG_CONTEXT ? memoryBlocks(s, 0, recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? s.turn + 1) : memoryBlocks(s, RECENT_TURNS)),
+      ...(LONG_CONTEXT ? memoryBlocks(s, 0, (recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? s.turn) + 1) : memoryBlocks(s, RECENT_TURNS)),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
@@ -443,6 +446,7 @@ export class DungeonMaster {
     const beatsOn = BEATS_ENABLED && !creating && !opts.system;
     const beatAction = !command && !ooc && !askOnly;
     let beatRejects = 0;
+    let hookRejected = false; // an overdue hook may send a decision back once a turn, apart from real errors
     const startCredits = this.state.player.credits;
     const surfaced = new Set<string>(); // due events already handed to the narrator this turn
     let leakNudged = false;
@@ -589,10 +593,14 @@ export class DungeonMaster {
             continue;
           }
           const beat = beatFromInput(tu.input);
-          const errs = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), recentProgress: (this.state.sim.beats ?? []).filter((b) => b.progress !== undefined).map((b) => b.progress!), startCredits });
-          if (errs.length && beatRejects < 2) {
+          const all = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), recentProgress: (this.state.sim.beats ?? []).filter((b) => b.progress !== undefined).map((b) => b.progress!), startCredits });
+          const errs = hookRejected ? all.filter((e) => !/^hooks:/.test(e)) : all;
+          const hookOnly = errs.length > 0 && errs.every((e) => /^hooks:/.test(e));
+          if (errs.length && (hookOnly ? !hookRejected : beatRejects < 2)) {
             // the decisions don't fit the record: fixed before a word of prose exists
-            beatRejects++;
+            // the hook is raised once a turn (alone or alongside real errors); real errors keep their own two retries
+            if (errs.some((e) => /^hooks:/.test(e))) hookRejected = true;
+            if (!hookOnly) beatRejects++;
             decided = true;
             hooks.onBeat?.(errs);
             results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `Not accepted. Fix these and call decide() again:\n- ${errs.join("\n- ")}` });
@@ -685,7 +693,7 @@ export class DungeonMaster {
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
     // the turn joins the story log: the conversation, the decision, and every change it made to the record
     logTurn(this.world, this.state, {
-      turn: this.state.turn,
+      turn: this.state.turn - 1, // the turn this was (its changes were recorded under it)
       start: startMinute,
       player: opts.system ? "(the game begins)" : command ? `(${command.toUpperCase()})` : playerInput.slice(0, 4100),
       dm: finalText,
@@ -783,6 +791,14 @@ export class DungeonMaster {
         }
       });
     }
+    // the story views include what the background work just recorded (the ledger's facts, people's plans)
+    if (!creating) chain = chain.then(() => {
+      try {
+        writeViews(this.state, this.world);
+      } catch {
+        /* views are a convenience; never break play */
+      }
+    });
     this.pendingAudit = chain;
   }
 }
