@@ -108,8 +108,13 @@ async function pool<T>(jobs: Array<() => Promise<T>>, n: number): Promise<T[]> {
   return out;
 }
 
-const runs = (d: string) =>
-  fs.readdirSync(d).filter((x) => /^run-\d+$/.test(x) && fs.existsSync(path.join(d, x, "transcript.md"))).map((x) => path.join(d, x, "transcript.md"));
+// Every transcript under d: run-N/transcript.md at any depth, or loose *.md files.
+const runs = (d: string): string[] =>
+  fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) return runs(p);
+    return e.name.endsWith(".md") ? [p] : [];
+  });
 
 async function main() {
   const arms: Array<{ name: string; files: string[] }> = [];
