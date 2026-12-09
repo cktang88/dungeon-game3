@@ -279,3 +279,18 @@ Calibration first. Used as a *judge*, the free model reversed the careful judges
 2. **T1 re-narrates T0's waking scene** in every run, on both builds.
 3. **Meta leaks.** "Day -5" and "Day 1" turned up in the prose. `proseDefect` now catches them and sends the prose back for a redo.
 4. **NPCs named before they are introduced** (Mara). This is a people-gate miss.
+
+### The free model as DM: effort and routing
+- **Speed.** Measured with `scripts/turnbench.ts`: 9 real turns per configuration on one mid-game save, with referees on. Median full turn:
+
+  | Config | Median turn |
+  |---|---|
+  | Ember low | 4.9 s |
+  | Ember medium | 5.5 s |
+  | Haiku | 7.2 s |
+  | Ember high | 9.2 s |
+
+  Its tokens per second run 2–3× Haiku's, but hidden reasoning means it emits more tokens, so the totals come out close. Its text arrives in one burst after the reasoning.
+- **Quality.** Four blind three-way sets (24 turns each), Haiku vs Ember low vs Ember high. Haiku ranked first in all four. Ember high ranked last in three, with a mean overall of 4.4 against 5.1 for Ember low and 7.25 for Haiku. More reasoning didn't fix its main weakness, empty checks and gatekeeper loops.
+- **As a judge.** On the 12 round-8 pairs it agreed with the in-session judges on 9 at low effort and 8 at high.
+- **Forced tools.** Meta's endpoint for the model accepts only `tool_choice: auto`, so the forced `decide()` request is routed to Vertex. With `auto`, the model wrote prose before deciding in 8–9 of 10 tries, so dropping the force would cost a retry on most turns. The force stays.
