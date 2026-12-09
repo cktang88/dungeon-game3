@@ -355,6 +355,20 @@ test("an overdue hook sends a decision back once a turn, without using up the re
   assert.equal(requests.at(-1).tool_choice.type, "auto", "then accepted");
 });
 
+test("a slid position is sent back once a turn, then the model's answer stands", async () => {
+  const g = setup();
+  setSpot(g.state, g.state.player.location, "inside a clinic-booked pod, leaving Kettle Street for Wickham Stack");
+  const prose = "Your familiar answers in your ear. The address on the booking is your own pod, twenty-one floors up in a Dividend tower, and the key-phrase in your jacket matches it. It cannot see who asked the clinic to send you there.";
+  const slid = { outcome: "x", changes: "the player learns the address", progress: "the address", player_at: "Recovery Room 4, standing by the door", cycles_change: 0 };
+  const { client, requests } = fakeClient([{ decide: slid }, { decide: slid }, prose]);
+  const rejected: string[][] = [];
+  const dm = new DungeonMaster(g.world, g.state, client, async () => ({ ms: 1, intent: "act" }) as any, null, false, null);
+  await dm.turn("ask familiar about the wickham address", { onText: () => {}, onBeat: (e) => rejected.push(e) });
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0][0], /^player_at:/);
+  assert.equal(requests.at(-1).tool_choice.type, "auto", "the second ask is accepted");
+});
+
 test("re-raising an overdue hook in other words brings it back", () => {
   const g = setup();
   g.state.sim.hooks = [];

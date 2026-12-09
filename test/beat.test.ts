@@ -248,3 +248,19 @@ test("three action turns running with no progress is a wall, however each refusa
   assert.match(checkBeat(b, g.state, { ...ctx, recentProgress: ["none", "none"] }).join(), /third turn running/);
   assert.deepEqual(checkBeat(b, g.state, { ...ctx, recentProgress: ["the amendment's timestamp", "none"] }), []);
 });
+
+test("a position the player's input doesn't explain is sent back (the pod-to-clinic slide)", () => {
+  const g = setup();
+  const b = (at: string) => beatFromInput({ outcome: "x", changes: "y", progress: "z", player_at: at, cycles_change: 0 });
+  // they rode off in a pod last turn
+  commitBeat(b("inside a clinic-booked pod, leaving Kettle Street for Wickham Stack"), g.state);
+  const ctx = (input: string) => ({ action: true, recentChanges: [], input });
+  // asking a question doesn't put them back in the room they left
+  assert.match(checkBeat(b("Ninefold Recall Clinic — Recovery Room 4, standing by the door"), g.state, ctx("ask familiar about the wickham address")).join(), /^player_at:/);
+  // restating the same place in other words is fine
+  assert.deepEqual(checkBeat(b("in the clinic-booked pod bound for Wickham Stack"), g.state, ctx("ask familiar about the wickham address")), []);
+  // moving is fine
+  assert.deepEqual(checkBeat(b("the lobby of Wickham Stack"), g.state, ctx("get out of the pod and go inside")), []);
+  // without the input, nothing to judge by
+  assert.deepEqual(checkBeat(b("Recovery Room 4"), g.state, { action: true, recentChanges: [] }), []);
+});

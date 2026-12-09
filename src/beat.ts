@@ -93,7 +93,14 @@ export interface BeatContext {
   recentProgress?: string[];
   /** the player's balance when the turn began (code may have moved it since) */
   startCredits?: number;
+  /** the player's input this turn (a position change it doesn't explain is a slip) */
+  input?: string;
 }
+
+/** Words in the player's input that can carry them somewhere. */
+const MOVES = /\b(go|goes|going|went|walk|walks|head|heads|leave|leaves|exit|enter|enters|step|steps|climb|take|takes|ride|board|follow|follows|return|run|runs|cross|move|moves|travel|back|out|inside|outside|into|onto|upstairs|downstairs|up|down|sleep|wait|hide|approach|sit|stand|lie|duck|slip|wander|drive|hop|jump|catch|get|towards?|through|over|across|home|away|pod|tram|lift|stairs?|door|check|search|look|examine|inspect|open|try|grab|pick|reach|touch)\b/i;
+/** "walking toward X", "leaving A for X": arriving at X is the same move finishing. */
+const bound = (at: string) => /\b(?:toward|towards|bound for|heading (?:to|for)|on (?:the|their|your) way to|for|to)\s+(.+)$/i.exec(at)?.[1] ?? "";
 
 /**
  * Check a beat against the record. Returns what must be fixed before any prose
@@ -142,6 +149,10 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     else if (codeDelta === 0 && b.cycles < 0 && state.player.credits + b.cycles < 0) errs.push(`cycles_change: the player has only ${state.player.credits} cycles; they can't pay ${-b.cycles}. Let the payment fail, or find another way.`);
   }
   if (b.hooks) errs.push(...checkHooks(b.hooks, state, ctx.action));
+  // position: the player stays where they were unless something carried them (the model restates it every turn and can slide back to a stale one)
+  const spot = state.sim.spot;
+  if (b.at && spot && spot.loc === state.player.location && ctx.input !== undefined && !MOVES.test(ctx.input) && overlap(spot.at, b.at) < 0.34 && !(bound(spot.at) && overlap(bound(spot.at), b.at) > 0))
+    errs.push(`player_at: "${b.at}" puts the player somewhere new, but they were ${spot.at} and this turn ("${ctx.input.slice(0, 80)}") doesn't move them. Keep them where they are (copy it), unless something in the scene carried them; then say what.`);
   if (ctx.action) {
     if (none(b.changes)) errs.push("changes: something must change for the player this turn: new information, a cost, a consequence, time moving, or another way in. A flat no with nothing else is a stall.");
     // the substance, not the wording: three action turns running with nothing gained is a wall, whoever says no

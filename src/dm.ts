@@ -446,7 +446,7 @@ export class DungeonMaster {
     const beatsOn = BEATS_ENABLED && !creating && !opts.system;
     const beatAction = !command && !ooc && !askOnly;
     let beatRejects = 0;
-    let hookRejected = false; // an overdue hook may send a decision back once a turn, apart from real errors
+    let softRejected = false; // an overdue hook or a slid position may send a decision back once a turn, apart from real errors
     const startCredits = this.state.player.credits;
     const surfaced = new Set<string>(); // due events already handed to the narrator this turn
     let leakNudged = false;
@@ -593,14 +593,15 @@ export class DungeonMaster {
             continue;
           }
           const beat = beatFromInput(tu.input);
-          const all = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), recentProgress: (this.state.sim.beats ?? []).filter((b) => b.progress !== undefined).map((b) => b.progress!), startCredits });
-          const errs = hookRejected ? all.filter((e) => !/^hooks:/.test(e)) : all;
-          const hookOnly = errs.length > 0 && errs.every((e) => /^hooks:/.test(e));
-          if (errs.length && (hookOnly ? !hookRejected : beatRejects < 2)) {
+          const all = checkBeat(beat, this.state, { action: beatAction, recentChanges: (this.state.sim.beats ?? []).map((b) => b.changes), recentProgress: (this.state.sim.beats ?? []).filter((b) => b.progress !== undefined).map((b) => b.progress!), startCredits, input: playerInput });
+          const soft = (e: string) => /^(hooks|player_at):/.test(e);
+          const errs = softRejected ? all.filter((e) => !soft(e)) : all;
+          const softOnly = errs.length > 0 && errs.every(soft);
+          if (errs.length && (softOnly ? !softRejected : beatRejects < 2)) {
             // the decisions don't fit the record: fixed before a word of prose exists
-            // the hook is raised once a turn (alone or alongside real errors); real errors keep their own two retries
-            if (errs.some((e) => /^hooks:/.test(e))) hookRejected = true;
-            if (!hookOnly) beatRejects++;
+            // soft checks are raised once a turn (alone or alongside real errors); real errors keep their own two retries
+            if (errs.some(soft)) softRejected = true;
+            if (!softOnly) beatRejects++;
             decided = true;
             hooks.onBeat?.(errs);
             results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `Not accepted. Fix these and call decide() again:\n- ${errs.join("\n- ")}` });
