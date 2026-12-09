@@ -264,3 +264,10 @@ test("a position the player's input doesn't explain is sent back (the pod-to-cli
   // without the input, nothing to judge by
   assert.deepEqual(checkBeat(b("Recovery Room 4"), g.state, { action: true, recentChanges: [] }), []);
 });
+
+test("the record's internal day numbers don't reach the prose", () => {
+  assert.match(proseDefect("The notice came from Depot Dispatch, Day -5 at 02:47.") ?? "", /internal day number/);
+  assert.match(proseDefect("It came in at 23:52 on Day 1. Ninefold thanks you.") ?? "", /internal day number/);
+  assert.equal(proseDefect("It came in at 23:52 on Friday. Ninefold thanks you."), null);
+  assert.equal(proseDefect("Day breaks over the dry canal, and 1 drone hums past."), null);
+});

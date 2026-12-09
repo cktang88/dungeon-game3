@@ -235,3 +235,47 @@ Continuity is now roughly level with the old build. In rounds 5 and 6 it trailed
    - The ledger shows the open threads, oldest first.
    - A thread untouched for N turns is pushed back into play.
 3. **Small logic slips inside a scene.** Examples: a badge the player doesn't have, a supervisor "called" while already present. These are per-scene object and person positions that no record holds yet.
+
+## Round 8: one story log, everything else derived
+
+**The problem.** Each fix in rounds 4–7 added another array to the save: canon, chronicle, timeline, beats, spot, history. Each one was written in its own place and could drift from the others. A thread ledger would have added one more.
+
+**The change.** Event sourcing: one append-only log, with every other view derived from it.
+- **The log.** A SQLite table `story(turn, start, end, loc, player, dm, decision, ops)` gets one row per turn, plus an FTS5 index over the player and DM text.
+  - Every leaf mutator (`addCanon`, `addChronicle`, `retireCanon`, `addTimeline`, `pushBeat`, `setSpot`, the hook moves, `addMemory`) calls `record(op, args)`.
+  - `logTurn` writes the turn's ops with its row.
+- **Derived state.** `rebuild()` replays the ops through the same functions, and the state they produce is only a cache. `npx tsx scripts/rebuild.ts <save>` regenerates it. A real round-7 save migrates (in one transaction, through a `snapshot` op) and rebuilds byte-identically.
+- **Views.** `story/timeline.md`, `facts.md` and `hooks.md` are materialized for the DM to read, and are read-only to its code. The sandbox's sim proxy throws on writes to logged state. `recall(words)` runs a full-text search over every past turn.
+- **History.** The DM's history and its continuity check read from the log (`recentTurns`, `narrations`), not from a copy kept in the state.
+- **Hooks.** These are the thread ledger, built on the same log.
+  - `decide()` takes `hooks_opened`, `hooks_touched` and `hooks_closed`.
+  - A hook untouched for 6 turns is listed as quiet. At 12 turns it is overdue, and the decision is sent back at most once a turn, separately from the two retries for real errors.
+- **Review.** A subagent reviewed architecture and bugs and found nine issues, all now fixed. Among them: truncated raw decisions aborted turns; hook rejections used up the retries; fuzzy matching hit the wrong hook; turn numbering was off by one; migration was not atomic; a rebuild during a crash window applied a turn that never happened.
+- **Tests.** About 30 new ones, covering record, replay, migration, rebuild equivalence, hooks and the sandbox guard.
+
+### Round 8 validation: large free eval
+
+Setup:
+- **Player.** A free, fast reasoning model on OpenRouter played the simulated player. It took 1.5 s per decision at low effort, and 30 parallel calls ran without rate limits.
+- **Runs.** 20 runs of 24 turns: 4 personas (goal, social, explorer, bored), with 2 runs each for the new build and the round-7 build, and 1 run each with that model as DM.
+- **Judging.** Four blind in-session judges scored 12 randomized pairs.
+
+Calibration first. Used as a *judge*, the free model reversed the careful judges on momentum and preference: it preferred the old build 17 times out of 18. Its per-turn stall rate swung from 0.21 to 0.54 on the same transcript. The one thing it measured reliably was objective prose defects. So it plays the player and counts defects, and in-session judges give the verdicts.
+
+| | New (log + hooks) | Round-7 build |
+|---|---|---|
+| Blind pairs won | 3 of 8 | 5 of 8 |
+| Mean overall | 5.7 | 6.3 |
+| Prose defects per run (3-sample audit) | **0.71** | 1.75 |
+
+- **Verdict.** The split is within noise (sign test p≈0.7, and judges disagree by 2–3 points on the same transcript). The consolidation was meant to keep behaviour the same, and on this sample it is neither better nor clearly worse. It does produce fewer prose defects.
+- **Model as DM.** The new build beat it 3 to 1, with a mean overall of 6.6 against 4.75. It turns out empty checks and gatekeeper loops ("Nothing shifted", "Sender identity sealed").
+- **Worst new-side defect: a position slide.** After the player rode off in a pod, a question turn's `player_at` put them back in Recovery Room 4. Every later turn trusted that record (pairs 5 and 11, both flagged by their judges). The old build had the mirror bug: "still on Kettle Street" for six turns during a pod ride.
+  - The cause: `player_at` is restated on every turn, so a stale value from the location doc can overwrite the truth.
+  - **Fix.** `checkBeat` now sends back a new position that shares nothing with the current one when the player's input carries no movement (arriving where they were bound is allowed). It uses the hooks' soft once-a-turn budget. On the 231 logged turns it flags the real slide plus one other turn, a correction, which costs a single retry.
+
+### What's left
+1. **Gatekeeper and empty-check loops** are still the main reason a run loses, on both builds. Judges named them in 9 of 12 pairs. The progress check forces *something* every third turn. It does not stop a familiar that answers "I won't guess" five times.
+2. **T1 re-narrates T0's waking scene** in every run, on both builds.
+3. **Meta leaks.** "Day -5" and "Day 1" turned up in the prose. `proseDefect` now catches them and sends the prose back for a redo.
+4. **NPCs named before they are introduced** (Mara). This is a people-gate miss.

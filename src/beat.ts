@@ -277,6 +277,9 @@ export function proseDefect(text: string): string | null {
   if (/(^|[.!?]\s+|\n\s*)I('d|'m|'ll|'ve|’d|’m|’ll|’ve)?\s+\p{Ll}/mu.test(outside)) return "it is narrated in the first person (\"I ...\") outside dialogue. The narration is second person, present tense: \"you\" are the player; the narrator is never \"I\"";
   const dbl = /\b(the|a|an)\s+(the|a|an)\b/i.exec(outside);
   if (dbl) return `it has a doubled article ("${dbl[0]}")`;
+  // the record's day numbers are bookkeeping; people say "Friday", "three nights ago"
+  const day = /\bDay\s*-\d+\b|\b(?:on|of|since|from|until|by|before|after) Day \d+\b|\bDay \d+,? (?:at )?\d{1,2}:\d{2}\b/.exec(text);
+  if (day) return `it says "${day[0]}", the record's internal day number. In the story, say the weekday or how long ago ("Friday", "three nights back")`;
   return null;
 }
 
