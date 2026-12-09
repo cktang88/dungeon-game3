@@ -71,7 +71,7 @@ async function judgeOnce(i: number, first: string, second: string, order: "AB" |
       const r = await client.messages.create({
         model: MODEL,
         max_tokens: 12000,
-        output_config: { effort: "low" } as never,
+        output_config: { effort: process.env.JUDGE_EFFORT ?? "low" } as never,
         system: SYSTEM,
         messages: [{ role: "user", content: `TRANSCRIPT A\n\n${strip(A)}\n\n=====\n\nTRANSCRIPT B\n\n${strip(B)}\n\nJudge them. JSON only.` }],
       }, { timeout: 240_000, maxRetries: 2 });

@@ -79,7 +79,7 @@ async function audit(file: string): Promise<TurnLabel[] | null> {
       const r = await client.messages.create({
         model: MODEL,
         max_tokens: 16000,
-        output_config: { effort: "low" } as never,
+        output_config: { effort: process.env.JUDGE_EFFORT ?? "low" } as never,
         system: SYSTEM,
         messages: [{ role: "user", content: `${text}\n\nAudit every GAME turn. JSON only.` }],
       }, { timeout: 240_000, maxRetries: 2 });
