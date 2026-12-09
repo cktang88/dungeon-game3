@@ -18,6 +18,8 @@
  *   changes: what is new for the player this turn
  */
 import { addCanon, type GameState } from "./state.js";
+import { record } from "./story.js";
+import { checkHooks, commitHooks, type HookMoves } from "./hooks.js";
 import { addTimeline, parseWhenX, sameEvent, timelineConflict, whenEntry } from "./timeline.js";
 
 export interface Beat {
@@ -33,6 +35,8 @@ export interface Beat {
   progress?: string;
   /** cycles paid (negative) or received (positive) this turn */
   cycles?: number;
+  /** hooks raised, moved and answered this turn (src/hooks.ts) */
+  hooks?: HookMoves;
 }
 
 const none = (v: string) => !v.trim() || /^(none|n\/a|-|nothing|no)\.?$/i.test(v.trim());
@@ -137,6 +141,7 @@ export function checkBeat(b: Beat, state: GameState, ctx: BeatContext): string[]
     if (codeDelta !== 0 && b.cycles !== codeDelta) errs.push(`cycles_change: your code already moved the balance by ${codeDelta} this turn (it is ${state.player.credits} now); cycles_change must be ${codeDelta}.`);
     else if (codeDelta === 0 && b.cycles < 0 && state.player.credits + b.cycles < 0) errs.push(`cycles_change: the player has only ${state.player.credits} cycles; they can't pay ${-b.cycles}. Let the payment fail, or find another way.`);
   }
+  if (b.hooks) errs.push(...checkHooks(b.hooks, state, ctx.action));
   if (ctx.action) {
     if (none(b.changes)) errs.push("changes: something must change for the player this turn: new information, a cost, a consequence, time moving, or another way in. A flat no with nothing else is a stall.");
     // the substance, not the wording: three action turns running with nothing gained is a wall, whoever says no
@@ -158,11 +163,24 @@ export function commitBeat(b: Beat, state: GameState, startCredits?: number): st
     const pw = parseWhenX(t.when, nowAt);
     if (pw && t.what) addTimeline(state, pw.at, t.what, { approx: pw.approx });
   }
-  const s = state.sim;
-  s.beats = [...(s.beats ?? []), { t: state.turn, changes: b.changes.slice(0, 200), outcome: b.outcome.slice(0, 200), ...(b.progress !== undefined ? { progress: b.progress.slice(0, 200) } : {}) }].slice(-6);
-  if (b.at) s.spot = { loc: state.player.location, at: b.at.slice(0, 160), t: state.turn };
+  pushBeat(state, { changes: b.changes, outcome: b.outcome, ...(b.progress !== undefined ? { progress: b.progress } : {}) });
+  if (b.at) setSpot(state, state.player.location, b.at);
+  const hooks = b.hooks ? commitHooks(b.hooks, state) : "";
   if (typeof b.cycles === "number" && b.cycles !== 0 && startCredits !== undefined && state.player.credits === startCredits) state.player.credits = Math.max(0, state.player.credits + Math.round(b.cycles));
-  return `Now: ${b.at ? `${b.at}; ` : ""}balance ${state.player.credits} cycles.`;
+  return `Now: ${b.at ? `${b.at}; ` : ""}balance ${state.player.credits} cycles.${hooks ? ` ${hooks}` : ""}`;
+}
+
+/** Remember an accepted decision's summary (the last few catch stalls). */
+export function pushBeat(state: GameState, b: { changes: string; outcome: string; progress?: string }): void {
+  record(state, "beat", [b]);
+  const s = state.sim;
+  s.beats = [...(s.beats ?? []), { t: state.turn, changes: String(b.changes ?? "").slice(0, 200), outcome: String(b.outcome ?? "").slice(0, 200), ...(typeof b.progress === "string" ? { progress: b.progress.slice(0, 200) } : {}) }].slice(-6);
+}
+
+/** Where exactly the player stands within a location. */
+export function setSpot(state: GameState, loc: string, at: string): void {
+  record(state, "spot", [loc, at]);
+  state.sim.spot = { loc, at: String(at ?? "").slice(0, 160), t: state.turn };
 }
 
 /**
@@ -197,6 +215,13 @@ export const DECIDE_TOOL = {
       },
       changes: { type: "string", description: "What is new for the player after this turn: information, a cost, a consequence, an opening, time moving." },
       progress: { type: "string", description: "What the player now HAS that they didn't before this turn: a new fact, an item, access, a name with a reason to see them. Being refused, redirected to another gatekeeper, or told what paperwork is needed is 'none'." },
+      hooks_opened: { type: "array", items: { type: "string" }, description: "Each NEW open question or promise this turn raises that the story must come back to (a record someone amended, a meeting set for 07:00, someone who promised to call), a few words each. Empty if none." },
+      hooks_touched: { type: "array", items: { type: "string" }, description: "Ids from OPEN HOOKS (e.g. 'H2') that this turn moves forward or brings back into play. Empty if none." },
+      hooks_closed: {
+        type: "array",
+        description: "OPEN HOOKS this turn answers on-screen. Empty if none.",
+        items: { type: "object", properties: { hook: { type: "string", description: "its id, e.g. 'H2'" }, answer: { type: "string", description: "the answer the player now has" } }, required: ["hook", "answer"] },
+      },
       player_at: { type: "string", description: "Exactly where the player is at the END of this turn, in a few words (e.g. 'on Kettle Street, at Marrow's half-lowered shutter'). If they walked somewhere, it's where they arrived." },
       cycles_change: { type: "integer", description: "Cycles the player paid (negative) or received (positive) this turn; 0 if none. Code applies it and tells you the balance." },
     },
@@ -221,6 +246,11 @@ export function beatFromInput(input: unknown): Beat {
     changes: str(o.changes),
     at: str(o.player_at) || undefined,
     progress: typeof o.progress === "string" ? o.progress.trim() : undefined,
+    hooks: {
+      opened: (Array.isArray(o.hooks_opened) ? o.hooks_opened : []).map(str).filter(Boolean),
+      touched: (Array.isArray(o.hooks_touched) ? o.hooks_touched : []).map(str).filter(Boolean),
+      closed: arr(o.hooks_closed).map((x) => ({ hook: str(x.hook), answer: str(x.answer) })).filter((x) => x.hook),
+    },
     cycles: typeof o.cycles_change === "number" && Number.isFinite(o.cycles_change) && Math.abs(o.cycles_change) <= 1e6 ? Math.round(o.cycles_change) : undefined,
   };
 }

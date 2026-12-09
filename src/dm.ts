@@ -27,10 +27,13 @@ import { sceneAttrs } from "./attrs.js";
 import { NameGate, afterNarration, castBlock, inventedNames, onPage, spreadRumors, syncPeople } from "./people.js";
 import { needsPlan, planSchedule, tickSchedules } from "./schedule.js";
 import { dueBetween, timelineBlock, whenEntry } from "./timeline.js";
+import { hooksBlock } from "./hooks.js";
+import { logTurn, recentTurns, storyTurns } from "./story.js";
+import { writeViews } from "./replay.js";
 import { DECIDE_NOTE, DECIDE_TOOL, beatFromInput, checkBeat, commitBeat, proseDefect, unvettedTimes, type Beat } from "./beat.js";
 import { FLAG_AT, cantHappen, postCheck, postFindings, referee, verdictHint, type RefereeVerdict } from "./referee.js";
 import { publicText } from "./public.js";
-import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command } from "./continuity.js";
+import { actionNotes, locName, commandText, turnTimeCap, scopeNotes, readTurn, presentNpcs, exitNames, historyText, misquotes, relevantFacts, sheetText, unsupportedClaim, chronicleTurn, memoryBlocks, parseCommand, sanitizeInput, whereLine, type Command, type Past } from "./continuity.js";
 export { MODEL };
 const MAX_STEPS = 10; // code calls per turn
 const RECENT_TURNS = 6;
@@ -163,7 +166,8 @@ export class DungeonMaster {
     }
     const locRaw = this.world.read(p.location) ?? "";
     const locBody = publicText(locRaw).replace(/^---[\s\S]*?---\s*/, "").split(/\n## /)[0].trim().slice(0, 700);
-    const older = (s.history?.[0]?.t ?? 1) > 1 ? memoryBlocks(s, 0, s.history?.[0]?.t) : []; // only what has scrolled out of the conversation
+    const first = recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? 1;
+    const older = first > 1 ? memoryBlocks(s, 0, first) : []; // only what has scrolled out of the conversation
     const sheet = [
       `${p.name || "(unnamed)"} (${p.pronouns}); hp ${p.hp}/${p.maxHp}; cycles ${p.credits}${p.debt ? `, debt ${p.debt}` : ""}`,
       `carrying: ${p.inventory.map((i) => `${i.qty > 1 ? `${i.qty}x ` : ""}${i.name}`).join(", ") || "nothing"}`,
@@ -179,6 +183,7 @@ export class DungeonMaster {
       castBlock(s, this.world, p.location, this.turnInput, s.recent.at(-1)?.dm ?? ""),
       s.sim.worldNotes?.length ? `MEANWHILE (people's own business, from their plans; show what happens here in passing, never aimed at the player):\n${s.sim.worldNotes.map((n) => `- ${n}`).join("\n")}` : "",
       timelineBlock(s, `${this.turnInput} ${hereNames} ${locName(this.world, p.location)}`),
+      hooksBlock(s),
       locBody ? `THIS PLACE: ${locBody}` : "",
       tracked ? `TRACKED HERE:\n${tracked}` : "",
       facts.length ? `FACTS ON RECORD (exact; reuse these codes, times, names and amounts verbatim):\n${facts.join("\n")}` : "",
@@ -191,9 +196,14 @@ export class DungeonMaster {
       .join("\n");
   }
 
+  /** Every narration so far, oldest first, from the story log. */
+  private past(): Past {
+    return storyTurns(this.world, 0).map((r) => ({ t: r.turn, dm: r.dm }));
+  }
+
   /** Long-context mode: the played conversation as real turns (the stable, cached prefix). */
   private historyMessages(): Anthropic.MessageParam[] {
-    const h = this.state.history ?? [];
+    const h = recentTurns(this.world, HISTORY_CHARS).map((r) => ({ t: r.turn, player: r.player, dm: r.dm }));
     const out: Anthropic.MessageParam[] = [];
     h.forEach((x, i) => {
       out.push({ role: "user", content: [{ type: "text", text: `<player_action turn="${x.t}">\n${x.player || "(the game begins)"}\n</player_action>` }] });
@@ -249,8 +259,8 @@ export class DungeonMaster {
         const t = sceneAttrs(this.world, s);
         return t ? [`<tracked note="what the ledger and your code have recorded about everything in this scene (attrs table). Honour it: who holds, wears, owes, feels what. Change it only by showing the change; record changes with attr().">\n${t}\n</tracked>`] : [];
       })(),
-      `<director>\n${[whereLine(s, this.world), timelineBlock(s, this.turnInput), s.sim.worldNotes?.length ? `MEANWHILE: ${s.sim.worldNotes.join(" ")}` : "", s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
-      ...(LONG_CONTEXT ? memoryBlocks(s, 0, s.history?.[0]?.t ?? s.turn + 1) : memoryBlocks(s, RECENT_TURNS)),
+      `<director>\n${[whereLine(s, this.world), timelineBlock(s, this.turnInput), hooksBlock(s), s.sim.worldNotes?.length ? `MEANWHILE: ${s.sim.worldNotes.join(" ")}` : "", s.sim.correction ? `CONTINUITY ERROR IN THE LAST NARRATION (the ledger caught it): ${s.sim.correction} Repair it in-fiction this turn without drawing attention to it, and don't repeat it.` : "", directorBrief(s, this.world)].filter(Boolean).join("\n")}\n</director>`,
+      ...(LONG_CONTEXT ? memoryBlocks(s, 0, recentTurns(this.world, HISTORY_CHARS)[0]?.turn ?? s.turn + 1) : memoryBlocks(s, RECENT_TURNS)),
       `<current_location path="${p.location}">\n${loc}\n</current_location>`,
       npcFile ? `<talking_to path="${(s.mode as { npc: string }).npc}">\n${npcFile}\n</talking_to>` : "",
       journal ? `<journal_tail>\n${journal}\n</journal_tail>` : "",
@@ -276,7 +286,7 @@ export class DungeonMaster {
       conditions: p.conditions,
       lastNarration: s.recent.at(-1)?.dm ?? "",
       sheet: sheetText(s),
-      history: historyText(s, playerInput),
+      history: historyText(s, playerInput, this.past()),
       statValues: Object.entries(p.stats ?? {}).map(([k, v]) => `${k} ${v}`).join(", "),
       present: presentNpcs(this.world, p.location, 8).map((x) => x.replace(/ \(npcs\/.*$/, "")),
       exits: exitNames(this.world, loc),
@@ -355,7 +365,7 @@ export class DungeonMaster {
     this.state.sim.dice = { seed: (Math.random() * 2 ** 32) >>> 0, n: 0 }; // fresh dice each turn; a retried run reuses them
     this.turnInfo = {
       pre: null,
-      historyBefore: historyText(this.state, playerInput),
+      historyBefore: historyText(this.state, playerInput, this.past()),
       trackedBefore: creating ? "" : sceneAttrs(this.world, this.state, 1500),
       sheetBefore: sheetText(this.state),
       credits: this.state.player.credits,
@@ -390,7 +400,7 @@ export class DungeonMaster {
     // What the action IS comes from Jev (readTurn). No verdict (Jev down, or a command) = no limits: never refuse the player for a classifier outage.
     const asked = !opts.system && !creating && !command;
     const read = asked && verdict ? readTurn(verdict) : null;
-    const notes = asked ? [...misquotes(playerInput, this.state), ...actionNotes(playerInput, this.state, this.world, read ?? readTurn(null))] : [];
+    const notes = asked ? [...misquotes(playerInput, this.state, this.past()), ...actionNotes(playerInput, this.state, this.world, read ?? readTurn(null))] : [];
     this.turnInfo.noRecord = asked && !!read && unsupportedClaim(playerInput, this.state, this.world, read);
     const ooc = !!read?.ooc;
     const askOnly = !!read?.asksOnly;
@@ -673,12 +683,15 @@ export class DungeonMaster {
     }
     this.state.recent.push({ player: command ? `(${command.toUpperCase()})` : playerInput, dm: finalText });
     if (this.state.recent.length > 20) this.state.recent.splice(0, this.state.recent.length - 20);
-    if (LONG_CONTEXT) {
-      const h = (this.state.history ??= []);
-      h.push({ t: this.state.turn, player: opts.system ? "(the game begins)" : command ? `(${command.toUpperCase()})` : playerInput.slice(0, 4100), dm: finalText });
-      let size = h.reduce((n, x) => n + x.player.length + x.dm.length, 0);
-      while (h.length > 1 && size > HISTORY_CHARS) size -= h[0].player.length + h.shift()!.dm.length; // the chronicle keeps them
-    }
+    // the turn joins the story log: the conversation, the decision, and every change it made to the record
+    logTurn(this.world, this.state, {
+      turn: this.state.turn,
+      start: startMinute,
+      player: opts.system ? "(the game begins)" : command ? `(${command.toUpperCase()})` : playerInput.slice(0, 4100),
+      dm: finalText,
+      ...(acceptedBeat ? { decision: JSON.parse(acceptedBeat.raw || "null") } : {}),
+    });
+    if (!creating) writeViews(this.state, this.world);
     return finalText;
   }
 

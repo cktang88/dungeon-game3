@@ -366,13 +366,16 @@ export function relevantFacts(facts: string[], input: string): string[] {
   });
 }
 
+/** Past narration, oldest first, as read from the story log (src/story.ts). */
+export type Past = Array<{ t: number; dm: string }>;
+
 /** Sentences from the played narration (verbatim, with turn numbers) that share the most terms with `input`. */
-export function relevantPast(state: GameState, input: string, budget = 1500): string[] {
+export function relevantPast(past: Past, input: string, budget = 1500): string[] {
   const want = terms(input);
   for (const d of digitParts(input)) want.add(d);
   if (!want.size) return [];
   const scored: Array<{ t: number; s: string; score: number }> = [];
-  for (const h of state.history ?? []) {
+  for (const h of past) {
     for (const sentence of h.dm.split(/(?<=[.!?”"])\s+/)) {
       const have = terms(sentence);
       for (const d of digitParts(sentence)) have.add(d);
@@ -395,8 +398,8 @@ export function relevantPast(state: GameState, input: string, budget = 1500): st
  * story established (0609 for 0906): the player misremembers. The DM must not adopt
  * the player's version, and must not invent a second record to reconcile them.
  */
-export function misquotes(input: string, state: GameState): string[] {
-  const known = new Set((state.history ?? []).flatMap((h) => digitParts(h.dm)));
+export function misquotes(input: string, state: GameState, past: Past = []): string[] {
+  const known = new Set(past.flatMap((h) => digitParts(h.dm)));
   for (const c of state.sim.canon ?? []) for (const d of digitParts(c.fact)) known.add(d);
   const out: string[] = [];
   for (const part of new Set(digitParts(input))) {
@@ -407,9 +410,9 @@ export function misquotes(input: string, state: GameState): string[] {
 }
 
 /** What the referee checks claims against: recorded facts, the narration's own words about what the player mentions, the latest chronicle, the agenda. */
-export function historyText(state: GameState, input = ""): string {
+export function historyText(state: GameState, input = "", past: Past = []): string {
   const canon = (state.sim.canon ?? []).slice(-12).map((c) => `- ${c.fact}`);
-  const said = input ? relevantPast(state, input) : [];
+  const said = input ? relevantPast(past, input) : [];
   const chron = (state.sim.chronicle ?? []).filter((c) => !/(^|\] )(player: "|\((NEXT|SKIP)\))/.test(c.text)).slice(-8).map((c) => `- T${c.t}: ${c.text}`);
   const ag = (state.sim.agenda ?? []).slice(0, 5).map((a) => `- scheduled: ${a.text}`);
   return [...canon, ...(said.length ? ["What the story actually said about this (verbatim):", ...said] : []), ...chron, ...ag].join("\n");

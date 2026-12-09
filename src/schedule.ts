@@ -11,7 +11,7 @@
  * player into anything.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { EFFORT, MODEL } from "./config.js";
+import { BG_MODEL, EFFORT } from "./config.js";
 import { firstJsonObject } from "./planner.js";
 import { addMemory, docParts, type Person } from "./people.js";
 import { addTimeline, parseWhen, whenLong } from "./timeline.js";
@@ -76,8 +76,8 @@ export async function planSchedule(client: Pick<Anthropic, "messages">, world: W
   const canon = (state.sim.canon ?? []).filter((c) => c.fact.toLowerCase().includes(p.name.split(/\s+/).at(-1)!.toLowerCase())).slice(-8).map((c) => `- ${c.fact}`).join("\n");
   const content = `NOW: ${whenLong(now(state))}\n\nTHEIR DOCUMENT (${p.id}; currently at ${p.location ?? "unknown"}):\n${raw.slice(0, 4000)}\n\nFACTS ABOUT THEM:\n${canon || "(none)"}\n\nPLACES:\n${places}`;
   const r = await client.messages.create({
-    model: MODEL,
-    max_tokens: 1500,
+    model: BG_MODEL,
+    max_tokens: 3000, // reasoning models spend part of this before answering
     ...(EFFORT === "none" ? {} : { output_config: { effort: "low" as const } }),
     system: SYSTEM,
     messages: [{ role: "user", content }],
@@ -148,7 +148,7 @@ export function tickSchedules(state: GameState, world: World, inScene: Set<strin
       }
       step.done = true;
       const who = p.known ? p.name : p.descriptor;
-      addMemory(world, id, `[${whenLong(step.at)}] (did) ${step.what}`);
+      addMemory(world, id, `[${whenLong(step.at)}] (did) ${step.what}`, state);
       if (leaving) {
         setLocation(world, id, step.where!);
         p.location = step.where;

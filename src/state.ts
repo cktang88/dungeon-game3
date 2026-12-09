@@ -1,4 +1,6 @@
 import type { Mode } from "./machine.js";
+import { record, type Op } from "./story.js";
+import type { Hook } from "./hooks.js";
 
 export const STATS = ["body", "reflex", "tech", "wits", "nerve", "charm"] as const;
 export type Stat = (typeof STATS)[number];
@@ -223,6 +225,10 @@ export interface Sim {
   beats?: Array<{ t: number; changes: string; outcome: string; progress?: string }>;
   /** off-screen happenings for the narrator's next turn (shown once) */
   worldNotes?: string[];
+  /** changes to the story record since the last logged turn (src/story.ts); logged with the next turn */
+  ops?: Op[];
+  /** open questions and promises the story has raised (src/hooks.ts) */
+  hooks?: Hook[];
   /** exactly where the player is within their location, from the last accepted decision (src/beat.ts) */
   spot?: { loc: string; at: string; t: number };
   /** True while a turn runs whose player didn't ask to move: move() refuses unless forced. */
@@ -647,6 +653,8 @@ export function repairState(state: GameState, defaults: { location: string }): v
     return [k, { goal: String(o.goal ?? "").slice(0, 120), steps, planned: Math.round(fin(o.planned, 0)), mem: Math.round(fin(o.mem, 0)) }];
   })) : {};
   s.beats = (Array.isArray(s.beats) ? s.beats : []).filter((b) => isObj(b) && typeof b.changes === "string").map((b) => ({ t: Math.round(fin(b.t, 0)), changes: String(b.changes).slice(0, 200), outcome: String(b.outcome ?? "").slice(0, 200), ...(typeof b.progress === "string" ? { progress: b.progress.slice(0, 200) } : {}) })).slice(-6);
+  s.ops = (Array.isArray(s.ops) ? s.ops : []).filter((o): o is Op => isObj(o) && typeof o.op === "string" && Array.isArray(o.a)).map((o) => ({ op: o.op, t: Math.round(fin(o.t, 0)), a: o.a }));
+  s.hooks = (Array.isArray(s.hooks) ? s.hooks : []).filter((x): x is Hook => isObj(x) && typeof x.id === "string" && typeof x.q === "string").map((x) => ({ id: x.id, q: x.q.slice(0, 160), opened: Math.round(fin(x.opened, 0)), last: Math.round(fin(x.last, 0)), ...(isObj(x.closed) ? { closed: { t: Math.round(fin(x.closed.t, 0)), answer: String(x.closed.answer ?? "").slice(0, 200) } } : {}) }));
   if (!isObj(s.spot) || typeof s.spot.at !== "string" || typeof s.spot.loc !== "string") delete s.spot;
   s.worldNotes = (Array.isArray(s.worldNotes) ? s.worldNotes : []).filter((x): x is string => typeof x === "string").slice(-6);
   s.visits = isObj(s.visits) ? Object.fromEntries(Object.entries(s.visits).filter(([k, v]) => typeof k === "string" && Number.isFinite(v)).slice(-200)) as Record<string, number> : {};
@@ -765,6 +773,7 @@ function overlap(a: string, b: string): number {
 }
 
 export function addChronicle(state: GameState, text: string): void {
+  record(state, "chron", [text]);
   const t = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
   if (!t) return;
   const c = (state.sim.chronicle ??= []);
@@ -775,6 +784,7 @@ export function addChronicle(state: GameState, text: string): void {
 
 /** Record an established fact. A near-duplicate replaces the older wording. Returns false if empty. */
 export function addCanon(state: GameState, fact: string): boolean {
+  record(state, "canon", [fact]);
   const f = String(fact ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (f.length < 4) return false;
   const c = (state.sim.canon ??= []);
@@ -787,6 +797,7 @@ export function addCanon(state: GameState, fact: string): boolean {
 
 /** Retire facts that are no longer true (matched by substring, or by strong word overlap). Returns how many. */
 export function retireCanon(state: GameState, match: string): number {
+  record(state, "retire", [match]);
   const m = normFact(String(match ?? ""));
   if (m.length < 4) return 0;
   const c = state.sim.canon ?? [];

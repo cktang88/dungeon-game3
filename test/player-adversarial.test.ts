@@ -1249,23 +1249,23 @@ test("spoken digits are read as digits; a near-miss code the player states is fl
   assert.equal(spokenDigits('"GR, seven-seven-four-one, oh-nine-oh-six."'), '"GR, 7741, 0906."');
   assert.deepEqual(digitParts("in at 23:48, ref GR-7741-0906"), ["2348", "7741", "0906"]);
   const g = setup();
-  g.state.history = [{ t: 10, player: "I copy the code.", dm: 'She reads it out: "GR, seven-seven-four-one, oh-nine-oh-six."' }];
-  const notes = misquotes("Here's the June reference, GR-7741-0609.", g.state);
+  const past = [{ t: 10, dm: 'She reads it out: "GR, seven-seven-four-one, oh-nine-oh-six."' }];
+  const notes = misquotes("Here's the June reference, GR-7741-0609.", g.state, past);
   assert.equal(notes.length, 1);
   assert.match(notes[0], /says 0609, but the story established 0906/);
-  assert.deepEqual(misquotes("The reference is GR-7741-0906.", g.state), [], "the right code is fine");
-  assert.deepEqual(misquotes("I pay 42 cycles at 9 o'clock.", g.state), [], "short numbers aren't codes");
+  assert.deepEqual(misquotes("The reference is GR-7741-0906.", g.state, past), [], "the right code is fine");
+  assert.deepEqual(misquotes("I pay 42 cycles at 9 o'clock.", g.state, past), [], "short numbers aren't codes");
 });
 
 test("the referee judges claims against the narration's own words, not only paraphrases", async () => {
   const { historyText } = await import("../src/continuity.js");
   const g = setup();
-  g.state.history = [
-    { t: 3, player: "I ask Wen about work.", dm: "Wen shakes her head. \"No trial shifts this month. Dov's cousin has the slot.\" She goes back to the pot." },
-    { t: 4, player: "I eat.", dm: "The broth is hot and too salty." },
+  const past = [
+    { t: 3, dm: "Wen shakes her head. \"No trial shifts this month. Dov's cousin has the slot.\" She goes back to the pot." },
+    { t: 4, dm: "The broth is hot and too salty." },
   ];
   g.state.sim.chronicle = [{ t: 3, text: "Ines asked Wen about work" }];
-  const h = historyText(g.state, "As Wen promised, I start my trial shift now.");
+  const h = historyText(g.state, "As Wen promised, I start my trial shift now.", past);
   assert.match(h, /verbatim[\s\S]*T3: .*No trial shifts this month/);
 });
 

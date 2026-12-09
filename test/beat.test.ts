@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { beatFromInput, checkBeat, commitBeat, parseBeat, proseDefect, unvettedTimes } from "../src/beat.js";
 import { whereLine } from "../src/continuity.js";
+import { recentTurns, storyTurns } from "../src/story.js";
 import { DungeonMaster } from "../src/dm.js";
 import { openGame } from "../src/game.js";
 import { syncPeople } from "../src/people.js";
@@ -143,7 +144,8 @@ test("live turn: decide() comes first, a bad decision is redone unseen, and the 
   assert.match(JSON.stringify(requests[1].messages.at(-1)), /Not accepted/);
   assert.match(JSON.stringify(requests[2].messages.at(-1)), /Accepted and recorded/);
   assert.ok(g.state.sim.canon!.some((c) => /cancelled line: struck through/.test(c.fact)));
-  assert.equal(g.state.history!.at(-1)!.dm, prose, "the remembered narration is the prose alone");
+  assert.equal(recentTurns(g.world, 1e6).at(-1)!.dm, prose, "the logged narration is the prose alone");
+  assert.equal((storyTurns(g.world).at(-1)!.decision as { outcome: string }).outcome, "she shows the queue", "the accepted decision is logged with the turn");
 });
 
 test("a tool call written out as text is redone, never shown", async () => {

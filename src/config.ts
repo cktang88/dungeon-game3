@@ -16,6 +16,14 @@ export const PROVIDER: "openrouter" | "anthropic" =
 export const MODEL =
   process.env.DM_MODEL ?? (PROVIDER === "openrouter" ? "anthropic/claude-haiku-5.5" : "claude-haiku-5-5");
 
+/**
+ * The model for background work that runs every turn but is never shown as prose:
+ * the ledger auditor, people's schedules, the career planner. Defaults to the
+ * DM's model; any OpenRouter model that does tool-free JSON well works (e.g.
+ * meta/muse-ember-1.1:free, a fast reasoning model: keep effort low).
+ */
+export const BG_MODEL = process.env.BG_MODEL ?? MODEL;
+
 /** "none" omits output_config entirely (if a proxy rejects it). */
 const EFFORTS = ["low", "medium", "high", "xhigh", "max", "none"] as const;
 const rawEffort = (process.env.DM_EFFORT ?? "").trim().toLowerCase();

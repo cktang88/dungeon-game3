@@ -10,7 +10,7 @@
  * while the player reads, and fails open.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { EFFORT, MODEL } from "./config.js";
+import { BG_MODEL, EFFORT } from "./config.js";
 import { achieve } from "./planner.js";
 import { makeApi } from "./sandbox.js";
 import { addMemory, tagCanonPerson } from "./people.js";
@@ -116,7 +116,7 @@ export async function audit(
   const canon = (state.sim.canon ?? []).map((c) => `- ${c.fact}`).join("\n") || "(none)";
   const chron = (state.sim.chronicle ?? []).slice(-40).map((c) => `T${c.t}: ${c.text}`).join("\n") || "(none)";
   const r = await client.messages.create({
-    model: MODEL,
+    model: BG_MODEL,
     max_tokens: 3000,
     ...(EFFORT === "none" ? {} : { output_config: { effort: "low" as const } }),
     system: SYSTEM,
@@ -306,7 +306,7 @@ export async function audit(
       logs.push(`(ledger) memory not grounded in the turn: ${short(mm.who, 30)}`);
       continue;
     }
-    safely(() => addMemory(world, id, `[${clockString(state.clock)}]${mm.overheard === true ? " (overheard)" : ""} ${pin(short(String(mm.line), 300))}`));
+    safely(() => addMemory(world, id, `[${clockString(state.clock)}]${mm.overheard === true ? " (overheard)" : ""} ${pin(short(String(mm.line), 300))}`, state));
     if (mm.spreads === true && id.startsWith("npcs/")) {
       const rumors = (state.sim.rumors ??= []);
       rumors.push({ text: pin(short(String(mm.line), 300)), from: id, at: state.clock.day * 1440 + state.clock.minute, reached: [] });

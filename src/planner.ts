@@ -10,7 +10,7 @@
  * never closed. lore/lifepaths.md is a seed library for inspiration only.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { EFFORT, MODEL } from "./config.js";
+import { BG_MODEL, EFFORT } from "./config.js";
 import { arcShape, compassLabel, type Branch, type Career, type GameState } from "./state.js";
 import type { World } from "./world.js";
 
@@ -32,7 +32,7 @@ Output ONLY JSON:
 
 async function ask(client: Pick<Anthropic, "messages">, content: string) {
   const r = await client.messages.create({
-    model: MODEL,
+    model: BG_MODEL,
     max_tokens: 4000,
     ...(EFFORT === "none" ? {} : { output_config: { effort: "low" as const } }),
     system: SYSTEM,

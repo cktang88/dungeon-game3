@@ -42,6 +42,8 @@ import { WEEKDAYS, weekday, COMPASS_AXES, REG_KINDS, addCanon, retireCanon, cloc
 import { achieve, writeCareerDoc } from "./planner.js";
 import { frontmatter, type World } from "./world.js";
 
+const STORY_VIEW = "story/ documents are generated from the story log every turn: read them, but record changes through decide() and the API (canon(), clock, ...), never by editing the view.";
+
 export interface RunResult {
   ok: boolean;
   output: string;
@@ -139,6 +141,7 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
     links: (path: string) => world.links(path),
     write: (path: string, markdown: string) => {
       const key = world.canon(path);
+      if (key.startsWith("story/")) throw new Error(STORY_VIEW);
       // one person, one document: "npcs/the-carer.md" for someone who is already npcs/odette-pell.md is refused
       if (key.startsWith("npcs/") && !world.exists(key) && !/^distinct_from:/m.test(String(markdown))) {
         const dup = sameAs(state, world, key, String(markdown ?? ""));
@@ -159,8 +162,14 @@ export function makeApi(world: World, state: GameState, logs: string[]) {
       }
       return written;
     },
-    append: (path: string, text: string) => world.append(path, text),
-    patch: (path: string, find: string, replace: string) => world.patch(path, find, replace),
+    append: (path: string, text: string) => {
+      if (world.canon(path).startsWith("story/")) throw new Error(STORY_VIEW);
+      return world.append(path, text);
+    },
+    patch: (path: string, find: string, replace: string) => {
+      if (world.canon(path).startsWith("story/")) throw new Error(STORY_VIEW);
+      return world.patch(path, find, replace);
+    },
 
     // ---- player ----------------------------------------------------------
     player: p,

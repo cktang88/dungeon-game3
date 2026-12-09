@@ -9,6 +9,7 @@
  * re-timed event is caught and corrected.
  */
 import { weekday, type GameState } from "./state.js";
+import { record } from "./story.js";
 
 export interface TimelineEntry {
   /** absolute game minute: day * 1440 + minute of day (days before Day 1 are <= 0) */
@@ -129,6 +130,7 @@ export function timelineConflict(state: GameState, at: number, what: string, app
 }
 
 export function addTimeline(state: GameState, at: number, what: string, opts: { hidden?: boolean; approx?: boolean } = {}): string | null {
+  record(state, "time", [at, what, opts]);
   const tl = (state.sim.timeline ??= []);
   const text = what.replace(/\s+/g, " ").trim().slice(0, 240);
   if (!text || !Number.isFinite(at)) return null;

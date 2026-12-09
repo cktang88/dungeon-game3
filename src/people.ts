@@ -19,6 +19,7 @@
 import type { GameState } from "./state.js";
 import type { World } from "./world.js";
 import { whenLong } from "./timeline.js";
+import { record } from "./story.js";
 
 export interface Person {
   /** the NPC document, e.g. npcs/odette-pell.md */
@@ -587,7 +588,9 @@ export function castBlock(state: GameState, world: World, location: string, inpu
 }
 
 /** Append a line to an NPC's ## Memory (created if missing). Keeps the newest 30. */
-export function addMemory(world: World, id: string, line: string): void {
+export function addMemory(world: World, id: string, line: string, state?: GameState): void {
+  // who learned what, when, is part of the story: logged (src/story.ts); the person's document is where it lives
+  if (state) record(state, "memory", [id, line]);
   const raw = world.read(id);
   if (raw === null) return;
   const entry = `- ${line.replace(/\s+/g, " ").trim()}`;
@@ -621,7 +624,7 @@ export function spreadRumors(state: GameState, world: World): string[] {
     const fac = factionOf(r.from);
     const ties = Object.values(reg).filter((p) => p.id !== r.from && !p.dead && !r.reached.includes(p.id) && ((fac && factionOf(p.id) === fac) || (src.location && p.location === src.location)));
     for (const p of ties.slice(0, RUMOR_REACH - r.reached.length)) {
-      addMemory(world, p.id, `[${clockOf(now)}] (heard from ${src.name}) ${r.text}`);
+      addMemory(world, p.id, `[${clockOf(now)}] (heard from ${src.name}) ${r.text}`, state);
       r.reached.push(p.id);
       out.push(`${p.name} heard from ${src.name}`);
     }
